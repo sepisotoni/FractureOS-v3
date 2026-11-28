@@ -653,6 +653,7 @@
               <div class="field"><label for="profile">Clock mode</label><select id="profile"><option value="minimal">Minimal</option><option value="desk">Desk with host metrics</option><option value="bedside">Bedside — dim and quiet</option></select></div>
               <div class="field"><label for="theme">Color theme</label><input id="theme" list="themeNames" value="teal"><datalist id="themeNames"><option value="midnight"><option value="teal"><option value="amber"><option value="blue"></datalist></div>
               <div class="field"><label for="brightness">Brightness (1–100)</label><input id="brightness" type="number" min="1" max="100" value="30"></div>
+              <div class="field"><label for="clockFormat">Time format</label><select id="clockFormat"><option value="0">Face default</option><option value="12">12 hour (AM/PM)</option><option value="24">24 hour</option></select></div>
               <div class="field"><label for="offset">UTC offset in minutes</label><input id="offset" type="number" min="-720" max="840" value="0"><p class="help">Automatic daylight-saving transitions are not available yet.</p></div>
             </div>
             <div class="buttons"><button class="button primary" id="apply" type="button">Apply clock settings</button></div>
@@ -1069,7 +1070,7 @@
       const th = (liveTheme && Object.keys(liveTheme).length) ? { ...tBase, ...liveTheme } : tBase;
 
       const nowMs = Date.now();
-      const clock = computeClockDisplay(nowMs, s, { format: Number(f.time_format) || 12, colon: !!f.colon, blink: !!f.blink, hourOnly: !!f.hour_only });
+      const clock = computeClockDisplay(nowMs, s, { format: Number(s.clock_format || f.time_format) || 12, colon: !!f.colon, blink: !!f.blink, hourOnly: !!f.hour_only });
       const bedside = s.profile === "bedside";
       const appearance = Number(s.appearance || 0);
       const day = !bedside && (appearance === 1 || (appearance === 2 && clock.hh24 >= 7 && clock.hh24 < 19));
@@ -1212,6 +1213,14 @@
         ctx.textBaseline = "top";
         ctx.fillStyle = labelCol;
         ctx.fillText(clock.ssStr, 308, height - 18);
+      }
+
+      if (Number(s.clock_format || f.time_format) === 12 && (Number(s.clock_format) === 12 || f.show_ampm)) {
+        ctx.font = '600 11px "Segoe UI", monospace';
+        ctx.textAlign = "right";
+        ctx.textBaseline = "top";
+        ctx.fillStyle = labelCol;
+        ctx.fillText(clock.hh24 < 12 ? "AM" : "PM", 308, height - (f.show_seconds ? 38 : 20));
       }
 
       // Bottom Dock (status_draw from device/src/media.h) — pure #000 with 1px divider
@@ -1440,6 +1449,8 @@
       try { liveTheme = JSON.parse(await cmd("theme-get")); } catch {}
       for (const key of ["profile", "theme", "brightness", "offset", "face"]) $(key).value = s[key];
       $("profile").value = s.configured_profile || s.profile;
+      $("clockFormat").value = s.clock_format ?? 0;
+      $("clockFormat").disabled = s.clock_format === undefined;
       $("deviceQuietMode").value = s.quiet_mode ?? 0;
       $("deviceQuietStart").value = minutesText(s.quiet_start ?? 1320);
       $("deviceQuietEnd").value = minutesText(s.quiet_end ?? 420);
@@ -1683,6 +1694,7 @@
     action("refresh", refresh);
     action("apply", async () => {
       for (const key of ["profile","theme","brightness","offset"]) await cmd(`${key} ${$(key).value}`);
+      if (!$("clockFormat").disabled) await cmd("clock-format " + $("clockFormat").value);
       await refresh();
     });
     action("timer", async () => { await cmd(`timer ${Math.round(Number($("minutes").value) * 60)}`); await refresh(); });

@@ -149,7 +149,14 @@ func downloadUpdate(ctx context.Context, offer updateOffer) (string, string, err
 	if err != nil {
 		return "", "", err
 	}
-	base := releaseDownloadURL + url.PathEscape(offer.Version) + "/"
+	return downloadReleaseFile(ctx, offer.Version, name)
+}
+
+func downloadReleaseFile(ctx context.Context, tag, name string) (string, string, error) {
+	if !releaseTag.MatchString(tag) || name == "" || name != filepath.Base(name) {
+		return "", "", errors.New("invalid release asset")
+	}
+	base := releaseDownloadURL + url.PathEscape(tag) + "/"
 	client := updateClient(90 * time.Second)
 	defer client.CloseIdleConnections()
 	fetch := func(target string, limit int64) ([]byte, error) {

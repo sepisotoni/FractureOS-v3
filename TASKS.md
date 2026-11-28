@@ -202,3 +202,10 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [x] Add wallpaper contrast backing and adjustable night dimming. Preserve style when switching presets from Windows.
 - [x] Build Linux, Windows x64/ARM64, and ARMv5. Check overnight schedule boundaries, Quick settings, reminder suppression/deferral, warning visibility, and wallpaper persistence locally. Existing Go and C checks passed, and six native home preview cases matched pixel for pixel.
 - [ ] Validate quiet-hour transitions, Agenda reminders from a live feed, and visuals on the physical TomTom and Windows.
+
+
+- [x] Add a persistent clock format override while retaining per-face hour-only, layout and color settings.
+- [x] Rebuild the native dashboard navigation and paint labels in their own columns. Use a single tray and dashboard process.
+- [x] Read the Windows primary monitor wallpaper and let notification text display before artwork transfer.
+- [x] Keep Windows device deployment available after updating from Setup by verifying and fetching the portable device tools when needed.
+- [ ] Measure actual notification delivery and validate wallpaper selection on the owner's Windows session.

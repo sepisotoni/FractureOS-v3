@@ -50,8 +50,8 @@
 #define W 320
 #define H 240
 #define SOCK "/tmp/fracture-v3.sock"
-typedef struct {int offset,brightness,profile,theme,alarm_hour,alarm_minute,last_alarm_day;char face[32],theme_name[32];int hold_indicator,telemetry,weather,notifications,media,appearance,notice_seconds,menu_timeout;int quiet_mode,quiet_start,quiet_end,muted,bedside_brightness,previous_profile,wallpaper_contrast;} Settings;
-static Settings cfg={0,30,0,0,-1,0,-1,"nunito","teal",1,1,1,1,1,0,10,30,0,1320,420,0,5,0,0};
+typedef struct {int offset,brightness,profile,theme,alarm_hour,alarm_minute,last_alarm_day;char face[32],theme_name[32];int hold_indicator,telemetry,weather,notifications,media,appearance,notice_seconds,menu_timeout;int quiet_mode,quiet_start,quiet_end,muted,bedside_brightness,previous_profile,wallpaper_contrast,clock_format;} Settings;
+static Settings cfg={0,30,0,0,-1,0,-1,"nunito","teal",1,1,1,1,1,0,10,30,0,1320,420,0,5,0,0,0};
 static const char *config_path="/mnt/sdcard/fracture-v3/settings.cfg";
 static const char *assets_path="/mnt/sdcard/fracture-v3/faces";
 static const char *profiles[]={"minimal","desk","bedside"};
@@ -169,6 +169,17 @@ static void center(int y,const char *s,int scale,uint16_t color){text(ui_font?(W
 static void text_fit(int x,int y,const char *s,int width,int scale,uint16_t color){char out[160];size_t n;snprintf(out,sizeof out,"%s",s);if(ui_font){while(scale>1&&ui_width(out,scale)>width)scale--;n=strlen(out);while(n&&ui_width(out,scale)>width)out[--n]=0;if(n<strlen(s)&&n>2){out[n-1]='.';out[n-2]='.';}}else{n=strlen(out);while(n&&(int)n*6*scale>width)out[--n]=0;}text(x,y,out,scale,color);}
 
 static int effective_profile(void);
+static void clock_label(char *out,size_t size,const struct tm *clock){
+ if(cfg.clock_format==12){
+  int hour=clock->tm_hour%12;
+  snprintf(out,size,"%d:%02d %s",hour?hour:12,clock->tm_min,clock->tm_hour<12?"AM":"PM");
+ }else strftime(out,size,"%H:%M",clock);
+}
+static void clock_background(uint16_t bg,int height){
+ if(!menu&&effective_profile()==2){rect(0,0,W,H,bg);return;}
+ wallpaper_bg(bg);
+ if(!menu&&wallpaper&&cfg.wallpaper_contrast)rounded(2,1,W-4,height-2,15,bg);
+}
 #include "themes.h"
 #include "faces.h"
 static void localtime_now(struct tm *out){time_t t=(wall_override?wall_override:time(NULL))+cfg.offset*60;struct tm *v=gmtime(&t);if(v)*out=*v;else memset(out,0,sizeof *out);}
@@ -202,6 +213,7 @@ static int save(void){char tmp[512];FILE *f;int ok;
  fprintf(f,"version=1\noffset=%d\nbrightness=%d\nprofile=%d\ntheme=%d\nalarm_hour=%d\nalarm_minute=%d\nlast_alarm_day=%d\nface=%s\ntheme_name=%s\nhold_indicator=%d\n",cfg.offset,cfg.brightness,cfg.profile,cfg.theme,cfg.alarm_hour,cfg.alarm_minute,cfg.last_alarm_day,cfg.face,cfg.theme_name,cfg.hold_indicator);
  fprintf(f,"telemetry=%d\nweather=%d\nnotifications=%d\nmedia=%d\nappearance=%d\n",cfg.telemetry,cfg.weather,cfg.notifications,cfg.media,cfg.appearance);
  fprintf(f,"quiet_mode=%d\nquiet_start=%d\nquiet_end=%d\nmuted=%d\nbedside_brightness=%d\nprevious_profile=%d\nwallpaper_contrast=%d\n",cfg.quiet_mode,cfg.quiet_start,cfg.quiet_end,cfg.muted,cfg.bedside_brightness,cfg.previous_profile,cfg.wallpaper_contrast);
+ fprintf(f,"clock_format=%d\n",cfg.clock_format);
  fprintf(f,"wallpaper_dim=%d\nwallpaper_blur=%d\n",wallpaper_dim_pct,glass_blur_pct);
  fprintf(f,"notice_seconds=%d\nmenu_timeout=%d\n",cfg.notice_seconds,cfg.menu_timeout);
  ok=fflush(f)==0 && fsync(fileno(f))==0;if(fclose(f))ok=0;
@@ -222,6 +234,7 @@ static void load(void){char line[128],key[40];int n;FILE *f=fopen(config_path,"r
  else if(!strcmp(key,"appearance")&&n>=0&&n<=2)cfg.appearance=n;
  else if(!strcmp(key,"notice_seconds")&&n>=1&&n<=120)cfg.notice_seconds=n;
  else if(!strcmp(key,"menu_timeout")&&n>=0&&n<=600)cfg.menu_timeout=n;
+ else if(!strcmp(key,"clock_format")&&(n==0||n==12||n==24))cfg.clock_format=n;
  else if(!strcmp(key,"quiet_mode")&&n>=0&&n<=2)cfg.quiet_mode=n;
  else if(!strcmp(key,"quiet_start")&&n>=0&&n<=1439)cfg.quiet_start=n;
  else if(!strcmp(key,"quiet_end")&&n>=0&&n<=1439)cfg.quiet_end=n;
@@ -260,10 +273,9 @@ static void render(void){char s[64];int height;struct tm t;uint16_t bg,fg,muted,
  if(menu){navigation_draw();if(notice_live()&&notice_overlay_allowed())notice_draw(H-96);power_draw();return;}
 #endif
  height=H-status_height();
- if(wallpaper&&cfg.wallpaper_contrast&&effective_profile()!=2)rounded(2,1,W-4,height-2,15,bg);
  if(face_ready&&t.tm_year>=120){if(height==H)face_draw(&t);else face_draw_height(&t,height);}
- else if(t.tm_year<120){center(65,"SET TIME",4,accent);center(120,"CONNECT HUB OR USE CLI",1,fg);}
- else{strftime(s,sizeof s,"%H:%M",&t);center(60,s,5,fg);strftime(s,sizeof s,"%a %d %b",&t);center(125,s,2,muted);}
+ else if(t.tm_year<120){clock_background(bg,height);center(65,"SET TIME",4,accent);center(120,"CONNECT HUB OR USE CLI",1,fg);}
+ else{clock_background(bg,height);clock_label(s,sizeof s,&t);center(60,s,5,fg);strftime(s,sizeof s,"%a %d %b",&t);center(125,s,2,muted);}
  if(height<H)status_draw(height);if(!strcmp(cfg.face,"neon"))dashboard_chrome();power_draw();}
 #ifndef FRACTURE_RENDER_ONLY
 #include "home_model.h"
@@ -344,7 +356,7 @@ static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;i
  if(weather_command(name,a,b)||media_command(name,a,b)||agenda_command(name,a)){dirty=1;snprintf(reply,cap,"OK\n");return;}
  if(!strcmp(name,"status")&&!a){localtime_now(&t);snprintf(reply,cap,"{\"version\":\"%s\",\"profile\":\"%s\",\"theme\":\"%s\",\"face\":\"%s\",\"face_loaded\":%s,\"brightness\":%d,\"offset\":%d,\"alarm_hour\":%d,\"alarm_minute\":%d,\"timer_seconds\":%d,\"menu\":%d,\"selection\":%d,\"frames\":%d,\"time_valid\":%s,\"hold_live\":%s,\"power_down\":%d,\"stopwatch_seconds\":%d,\"stopwatch_running\":%s,\"media_view\":%s,\"media_art_loaded\":%d,\"media_seq\":%u,\"media_action\":\"%s\",\"media_arg\":%d,\"media_pending\":%s}\n",FRACTURE_VERSION,profiles[effective_profile()],cfg.theme_name,cfg.face,face_ready?"true":"false",cfg.brightness,cfg.offset,cfg.alarm_hour,cfg.alarm_minute,timer_end>mono()?(int)(timer_end-mono()):0,menu,selected,frame_count,t.tm_year>=120?"true":"false",power_regs?"true":"false",power_down,(int)(watch_elapsed+(watch_start?mono()-watch_start:0)),watch_start?"true":"false",menu==PAGE_PLAYER||menu==PAGE_MEDIA_MORE||menu==PAGE_LYRICS||(menu==PAGE_EDIT&&edit_parent==PAGE_PLAYER)?"true":"false",media_art_loaded,media_sequence,media_action,media_argument,media_sequence!=media_ack&&mono()-media_action_at<10?"true":"false");
  {size_t used=strlen(reply);if(used>=2){snprintf(reply+used-2,cap-used+2,",\"telemetry\":%d,\"weather\":%d,\"notifications\":%d,\"media_enabled\":%d,\"appearance\":%d,\"cpu\":%d,\"ram\":%d,\"disk\":%d,\"traffic\":%d,\"weather_live\":%s,\"weather_code\":%d,\"temperature_tenths\":%d,\"weather_unusual\":%s,\"weather_visible\":%s,\"cpu_temp_tenths\":%d,\"cpu_temp_pc\":%s,\"notification_seconds\":%d,\"menu_timeout\":%d,\"notification_active\":%s,\"lyrics_view\":%s,\"lyrics_page\":%d,\"weather_view\":%s,\"agenda_view\":%s,\"lyrics_index\":%d,\"lyrics_buffer\":%d,\"forecast_saved_at\":%ld}\n",cfg.telemetry,cfg.weather,cfg.notifications,cfg.media,cfg.appearance,metrics_live()?cpu:-1,metrics_live()?ram:-1,metrics_live()?disk_usage:-1,metrics_live()?(net_up>net_down?net_up:net_down):-1,weather_live()?"true":"false",weather_code,weather_temp,weather_unusual?"true":"false",weather_visible()?"true":"false",temperature_live()?cpu_temp:-1000,temp_pc?"true":"false",cfg.notice_seconds,cfg.menu_timeout,notice_live()?"true":"false",menu==PAGE_LYRICS?"true":"false",lyrics_page,weather_page(menu)?"true":"false",menu==PAGE_AGENDA?"true":"false",lyrics_index,lyrics_window?lyrics_window->count:0,forecast_saved);used=strlen(reply);if(used>=2)snprintf(reply+used-2,cap-used+2,",\"audio_blocked\":%s,\"wallpaper_active\":%s}\n",alert?"true":"false",wallpaper?"true":"false");used=strlen(reply);
- if(used>=2)snprintf(reply+used-2,cap-used+2,",\"configured_profile\":\"%s\",\"quiet_mode\":%d,\"quiet_start\":%d,\"quiet_end\":%d,\"muted\":%d,\"notifications_muted\":%s,\"bedside_brightness\":%d,\"weather_warning\":%d,\"weather_ahead\":%d,\"wallpaper_contrast\":%d}\n",profiles[cfg.profile],cfg.quiet_mode,cfg.quiet_start,cfg.quiet_end,cfg.muted,notifications_muted()?"true":"false",cfg.bedside_brightness,weather_live()?weather_warning:0,weather_ahead,cfg.wallpaper_contrast);}}return;}
+ if(used>=2)snprintf(reply+used-2,cap-used+2,",\"configured_profile\":\"%s\",\"quiet_mode\":%d,\"quiet_start\":%d,\"quiet_end\":%d,\"muted\":%d,\"notifications_muted\":%s,\"bedside_brightness\":%d,\"weather_warning\":%d,\"weather_ahead\":%d,\"wallpaper_contrast\":%d,\"clock_format\":%d,\"notice_attach\":true}\n",profiles[cfg.profile],cfg.quiet_mode,cfg.quiet_start,cfg.quiet_end,cfg.muted,notifications_muted()?"true":"false",cfg.bedside_brightness,weather_live()?weather_warning:0,weather_ahead,cfg.wallpaper_contrast,cfg.clock_format);}}return;}
  if(!strcmp(name,"audio-start")&&a&&!b){if(audio_start(a)){memset(a,0,32);snprintf(reply,cap,"OK\n");}else{memset(a,0,strlen(a));snprintf(reply,cap,"ERR audio unavailable or preempted\n");}return;}
  if(!strcmp(name,"audio-stop")&&!a){audio_stop();snprintf(reply,cap,"OK\n");return;}
  if(!strcmp(name,"forecast-reload")&&!a){forecast_header();if(weather_page(menu))forecast_load();dirty=1;snprintf(reply,cap,"OK\n");return;}
@@ -378,6 +390,7 @@ static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;i
   if(sscanf(a,"%d,%d,%d,%d%c",&mode,&start,&end,&level,&tail)!=4||mode<0||mode>2||start<0||start>1439||end<0||end>1439||start==end||level<1||level>100)return;
   cfg.quiet_mode=mode;cfg.quiet_start=start;cfg.quiet_end=end;cfg.bedside_brightness=level;
  }
+ else if(!strcmp(name,"clock-format")&&!b&&integer(a,0,24,&n)&&(n==0||n==12||n==24))cfg.clock_format=n;
  else if(!strcmp(name,"mute")&&!b&&integer(a,0,1,&n))cfg.muted=n;
  else if(!strcmp(name,"wallpaper-contrast")&&!b&&integer(a,0,1,&n))cfg.wallpaper_contrast=n;
  else if(!strcmp(name,"link")&&!b&&integer(a,0,1,&n)){int was=link_live();link_at=n?mono():0;if(was!=link_live())dirty=1;snprintf(reply,cap,"OK\n");return;}

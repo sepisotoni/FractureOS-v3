@@ -85,7 +85,7 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 - **Clock & faces** offers hour-only display at `:00` and menu timeout. Set a positive timeout to return to Home after inactivity. A value of `0` disables this, and the active player and lyrics pages stay open.
 - **Appearance → Wallpaper** stages a preview before applying. In Direct USB, PC wallpaper follows the Windows desktop automatically. With a remote Linux hub, **Use this PC’s wallpaper** sends and saves a copy of the Windows desktop image.
 - Web **Overview → View TomTom screen** captures the current display on request. The Windows Home preview renders locally. **Weather** can search for a city or town, or take coordinates directly.
-- For intentional device updates, run `fracture device install` from the Linux host installation. The v0.1.18.1 Windows portable ZIP also includes the USB deployment files for `fracture.exe device install` with Python 3. Updating the Windows dashboard and updating the TomTom are separate steps.
+- For intentional device updates, run `fracture device install` from the Linux host installation. From v0.1.19 on Windows, run `fracture.exe device install` with Python 3 and the TomTom connected over USB. The installed app fetches the matching portable ZIP and checks its published SHA-256. The portable ZIP already contains the tools. Updating the companion and updating the TomTom are separate actions.
 
 ---
 
@@ -117,8 +117,10 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 - **Home Screen**: Short **Power** press opens **Apps** (`Home`, `Clock`, `Media`, `Weather`, `Today`, `Settings`). Tap screen opens **Quick settings** (brightness, theme, battery/charging & hub link state).
 - **Power Hold Gestures** *(acts on release)*: `< 1.5s` selects · `1.5–3s` goes back · `3–4.5s` returns Home · `4.5–7s` cancels · `7s+` requests suspend. Double Power press returns Home.
 
-### In development for v0.1.19
+### New in v0.1.19
 
+- **Time format** is available under TomTom **Settings**, web **Device**, and Windows **Clock & faces**. Choose 12-hour with AM/PM, 24-hour, or each face's own format. This preserves the hour-only display at `:00`.
+- **Windows dashboard** opens from the tray or Start menu. Closing the window releases its controls and preview and leaves the tray running. Use **Exit** in the tray menu to stop the app.
 - **TomTom Quick settings** opens with a tap from Home. Adjust brightness, mute notifications, or toggle Bedside. **More** opens Theme, Weather, Agenda, and Settings. Tap to move between tiles and press Power to select.
 - **Device → Quiet hours and bedside** sets a schedule in TomTom local time. Choose notification mute or automatic Bedside. Bedside uses its own brightness and a clean face. Timers and alarms still show visual alerts. On Windows, open **Clock & faces → Quiet hours and bedside**.
 - **Weather** shows a warning for a current condition or one expected within six hours. **Unusual conditions only** limits the home weather display to warnings. The warnings are based on Open-Meteo conditions and configured thresholds. Consult local authorities for official alerts.

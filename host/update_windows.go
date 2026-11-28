@@ -115,13 +115,12 @@ func applyUpdate(args []string) (result error) {
 		}
 	}
 	target := filepath.Join(args[1], "fracture.exe")
-	for _, mode := range []string{"tray", "dashboard"} {
-		cmd := exec.Command(target, mode)
-		if e := cmd.Start(); e != nil {
-			return e
-		}
-		go cmd.Wait()
+	cmd := exec.Command(target, "dashboard")
+	if e := cmd.Start(); e != nil {
+		return e
 	}
+	go cmd.Wait()
+
 	_ = os.Remove(args[0])
 	return nil
 }

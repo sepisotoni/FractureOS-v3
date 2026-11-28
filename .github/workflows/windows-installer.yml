@@ -83,9 +83,9 @@ jobs:
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'FractureOS-acceptance'
           $installer = Get-ChildItem build/inno/*-amd64-setup.exe | Select-Object -First 1
-          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v018-baseline'
-          $oldName = 'fracture-v0.1.18-windows-amd64-setup.exe'
-          gh release download v0.1.18 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
+          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0181-baseline'
+          $oldName = 'fracture-v0.1.18.1-windows-amd64-setup.exe'
+          gh release download v0.1.18.1 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
           if ($LASTEXITCODE) { throw 'Could not download the published baseline' }
           $oldManifest = @(Get-Content "$baseline/SHA256SUMS" | Where-Object { ($_ -split '\s+')[1] -eq $oldName })
           if ($oldManifest.Count -ne 1 -or ($oldManifest[0] -split '\s+')[0] -ne (Get-FileHash "$baseline/$oldName" -Algorithm SHA256).Hash) { throw 'Baseline installer checksum mismatch' }
@@ -95,7 +95,7 @@ jobs:
           Start-Sleep -Seconds 5
           $previousApp.Refresh()
           if ($previousApp.HasExited -or !$previousApp.MainWindowHandle) { throw 'Baseline dashboard did not open' }
-          "v0.1.18 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
+          "v0.1.18.1 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
           $p = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
           if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
           if (!$previousApp.WaitForExit(5000)) { throw 'Setup left the old dashboard running' }
@@ -121,6 +121,11 @@ jobs:
             [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int Style(IntPtr h, int index);
           }
           '@
+          $tray = [FractureWindow]::FindWindow('FractureOSv3Tray',$null)
+          [uint32]$trayOwner = 0
+          if (!$tray) { throw 'Dashboard did not start the tray' }
+          [void][FractureWindow]::GetWindowThreadProcessId($tray,[ref]$trayOwner)
+          if ($trayOwner -ne $p.Id) { throw 'Tray and dashboard have different owners' }
           [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]102,[IntPtr]::Zero)
           $inputHandle=[FractureWindow]::GetDlgItem($p.MainWindowHandle,230)
           if (!$inputHandle) { throw 'Connection input is missing' }
@@ -144,6 +149,17 @@ jobs:
           $image=New-Object System.Drawing.Bitmap($screen.Width,$screen.Height)
           $graphics=[System.Drawing.Graphics]::FromImage($image)
           try { $graphics.CopyFromScreen($screen.Left,$screen.Top,0,0,$image.Size); $image.Save("$pwd/build/inno/dashboard.png") } finally { $graphics.Dispose(); $image.Dispose() }
+          # Close the window and reopen via a normal Start-menu command.
+          [void]$p.CloseMainWindow()
+          Start-Sleep -Seconds 2
+          $p.Refresh()
+          if ($p.HasExited -or [FractureWindow]::FindWindow('FractureOSNativeDashboard',$null)) { throw 'Closing the dashboard should leave just the tray' }
+          "Tray working set with dashboard closed: $($p.WorkingSet64) bytes" | Add-Content build/inno/validation.txt
+          $launch = Start-Process "$dest/fracture.exe" -ArgumentList dashboard -PassThru
+          if (!$launch.WaitForExit(5000) -or $launch.ExitCode) { throw 'Start-menu handoff to tray failed' }
+          Start-Sleep -Milliseconds 600
+          $p.Refresh()
+          if (!$p.MainWindowHandle) { throw 'Tray did not reopen the dashboard' }
           # Exercise the same staged helper used by the Update button.
           $helper=Join-Path $env:RUNNER_TEMP 'fracture-updater.exe'
           Copy-Item "$dest/fracture.exe" $helper
@@ -153,7 +169,14 @@ jobs:
           if (!$update.WaitForExit(60000) -or $update.ExitCode) { throw 'Update helper failed' }
           Start-Sleep -Seconds 4
           $new=Get-Process fracture | Where-Object { $_.Path -eq (Join-Path $dest "fracture.exe") }
-          if (@($new).Count -lt 2) { throw 'Updater did not reopen dashboard and tray' }
+          $dashboardWindow = [FractureWindow]::FindWindow('FractureOSNativeDashboard',$null)
+          $trayWindow = [FractureWindow]::FindWindow('FractureOSv3Tray',$null)
+          [uint32]$dashboardPID = 0
+          [uint32]$trayPID = 0
+          if (!$dashboardWindow -or !$trayWindow) { throw 'Updater did not reopen the dashboard and tray' }
+          [void][FractureWindow]::GetWindowThreadProcessId($dashboardWindow,[ref]$dashboardPID)
+          [void][FractureWindow]::GetWindowThreadProcessId($trayWindow,[ref]$trayPID)
+          if ($dashboardPID -ne $trayPID -or $trayPID -notin $new.Id) { throw 'Updater did not relaunch the unified Windows app' }
           $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
           if ($saved.hub -ne 'https://127.0.0.1:47832') { throw 'Update lost connection settings' }
           foreach ($proc in $new) { if ($proc.MainWindowHandle) { [void]$proc.CloseMainWindow() } }

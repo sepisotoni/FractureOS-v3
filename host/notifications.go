@@ -24,6 +24,14 @@ const (
 	noticeLifetime     = 30 * time.Second
 )
 
+func validNoticeID(id string) bool {
+	if len(id) != 16 || strings.ToLower(id) != id {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil
+}
+
 func noticeKey(n windowsNotice) string {
 	h := sha256.Sum256([]byte(n.AppID + "\x00" + n.App + "\x00" + n.Title + "\x00" + n.Body))
 	return fmt.Sprintf("%d:%d:%s", n.ID, n.Created, hex.EncodeToString(h[:12]))

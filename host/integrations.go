@@ -43,8 +43,40 @@ type IntegrationSettings struct {
 func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 	var mu sync.Mutex
 	var lastNotice time.Time
+	var noticeArtMu sync.Mutex
 	var lastNoticeArtHash [32]byte
 	var hasNoticeArtHash bool
+	artSlot := make(chan struct{}, 1)
+	loadNoticeArt := func(image []byte, attach string) error {
+		noticeArtMu.Lock()
+		defer noticeArtMu.Unlock()
+		hash := sha256.Sum256(image)
+		cached := hasNoticeArtHash && hash == lastNoticeArtHash
+		if !cached {
+			if err := uploadDevicePayloadContext(b.context(), b.device, image, 1); err != nil {
+				hasNoticeArtHash = false
+				return err
+			}
+			hasNoticeArtHash, lastNoticeArtHash = true, hash
+		}
+		if attach == "" {
+			return nil
+		}
+		if _, err := b.call(attach); err != nil {
+			hasNoticeArtHash = false
+			if !cached {
+				return err
+			}
+			// A device restart can remove the cached image file.
+			if err = uploadDevicePayloadContext(b.context(), b.device, image, 1); err != nil {
+				return err
+			}
+			hasNoticeArtHash, lastNoticeArtHash = true, hash
+			_, err = b.call(attach)
+			return err
+		}
+		return nil
+	}
 	auth := func(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Set("Cache-Control", "no-store")
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
@@ -152,55 +184,61 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 			fmt.Fprint(w, "muted on device")
 			return
 		}
-		var image []byte
-		if len(q.Artwork) > 0 {
-			image, e = thumbnailRGBSize(q.Artwork, 48)
-			if e != nil {
+		commands := []string{"notice -", "notice-text app " + asciiHex(q.App), "notice-text title " + asciiHex(q.Title), "notice-text body " + asciiHex(q.Body)}
+		show := fmt.Sprintf("notice-show %d", q.Seconds)
+		attach := ""
+		if len(q.Artwork) > 0 && strings.Contains(status, `"notice_attach":true`) {
+			id, err := randomToken()
+			if err != nil {
+				http.Error(w, "notification identity unavailable", 500)
+				return
+			}
+			show += " " + id[:16]
+			attach = "notice-art load " + id[:16]
+		}
+		if len(q.Artwork) > 0 && attach == "" {
+			image, err := thumbnailRGBSize(q.Artwork, 48)
+			if err != nil {
 				http.Error(w, "invalid notification artwork", 400)
 				return
 			}
-		}
-		commands := []string{"notice -", "notice-text app " + asciiHex(q.App), "notice-text title " + asciiHex(q.Title), "notice-text body " + asciiHex(q.Body)}
-		skippedArtUpload := false
-		var artHash [32]byte
-		if len(image) > 0 {
-			artHash = sha256.Sum256(image)
-			if hasNoticeArtHash && artHash == lastNoticeArtHash {
-				skippedArtUpload = true
-			} else {
-				if e = uploadDeviceArt(b.device, image, true); e != nil {
-					hasNoticeArtHash = false
-					http.Error(w, "notification artwork transfer failed", 502)
-					return
-				}
-				lastNoticeArtHash = artHash
-				hasNoticeArtHash = true
+			// Older devices support only attaching artwork before showing the card.
+			if loadNoticeArt(image, "") == nil {
+				commands = append(commands, "notice-art load")
 			}
-			commands = append(commands, "notice-art load")
 		}
-		commands = append(commands, fmt.Sprintf("notice-show %d", q.Seconds))
+		commands = append(commands, show)
+		if c.Notifications.SoundEnabled {
+			commands = append(commands, "notice-chime")
+		}
 		if e = b.batch(commands); e != nil {
-			if skippedArtUpload {
-				// Device may have rebooted and lost /tmp/fracture-notice.rgb; re-upload once.
-				hasNoticeArtHash = false
-				if e2 := uploadDeviceArt(b.device, image, true); e2 == nil {
-					lastNoticeArtHash = artHash
-					hasNoticeArtHash = true
-					e = b.batch(commands)
+			// A missing legacy artwork file must not block a notification.
+			if attach == "" && len(q.Artwork) > 0 {
+				withoutArt := append(append([]string{}, commands[:4]...), show)
+				if c.Notifications.SoundEnabled {
+					withoutArt = append(withoutArt, "notice-chime")
 				}
+				e = b.batch(withoutArt)
 			}
 			if e != nil {
 				http.Error(w, "notification delivery failed", 502)
 				return
 			}
 		}
-		out := "OK"
-		if c.Notifications.SoundEnabled {
-			_, _ = b.call("notice-chime")
-		}
-
 		lastNotice = time.Now()
-		fmt.Fprint(w, out)
+		fmt.Fprint(w, "OK")
+		if attach != "" {
+			select {
+			case artSlot <- struct{}{}:
+				go func() {
+					defer func() { <-artSlot }()
+					if image, err := thumbnailRGBSize(q.Artwork, 48); err == nil {
+						_ = loadNoticeArt(image, attach)
+					}
+				}()
+			default: // Text is already visible. Drop art if the USB artwork channel is busy.
+			}
+		}
 	})
 }
 func integrationGet(c Config) (IntegrationSettings, error) {

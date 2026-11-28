@@ -55,7 +55,6 @@ Name: "startup"; Description: "Start the tray app when I sign in"; Flags: unchec
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "FractureOS"; ValueData: """{app}\fracture.exe"" tray"; Tasks: startup; Flags: uninsdeletevalue
 [Run]
-Filename: "{app}\fracture.exe"; Parameters: "tray"; Description: "Start FractureOS tray"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\fracture.exe"; Parameters: "dashboard"; Description: "Open dashboard and settings"; Flags: nowait postinstall skipifsilent
 ; Config stays in %APPDATA%\fracture-v3 across upgrades/uninstallation.
 

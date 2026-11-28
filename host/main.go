@@ -205,6 +205,10 @@ func validateCommand(cmd string) error {
 				return nil
 			}
 		}
+	case "clock-format":
+		if len(a) == 2 && (a[1] == "0" || a[1] == "12" || a[1] == "24") {
+			return nil
+		}
 	case "mute", "wallpaper-contrast":
 		if len(a) == 2 && n(1, 0, 1) {
 			return nil
@@ -257,11 +261,12 @@ func validateCommand(cmd string) error {
 			return nil
 		}
 	case "notice-art":
-		if len(a) == 2 && (a[1] == "load" || a[1] == "clear") {
+		if (len(a) == 2 && (a[1] == "load" || a[1] == "clear")) ||
+			(len(a) == 3 && a[1] == "load" && validNoticeID(a[2])) {
 			return nil
 		}
 	case "notice-show":
-		if len(a) == 2 && n(1, 0, 120) {
+		if (len(a) == 2 || len(a) == 3 && validNoticeID(a[2])) && n(1, 0, 120) {
 			return nil
 		}
 	case "media-lyrics":
@@ -1278,7 +1283,7 @@ func configCommand(a []string) error {
 func help() {
 	fmt.Println(`FractureOS 0.1.18.1
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
-  fracture mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
+  fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset
   fracture face NAME | face-get | face-set KEY VALUE | face-reset
   fracture brightness 1..100 | offset -720..840 | timer SECONDS
