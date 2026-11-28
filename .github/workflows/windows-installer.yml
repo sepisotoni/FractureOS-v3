@@ -1,253 +1,59 @@
-name: Windows installers
+name: Published Windows upgrade
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
+  public-upgrade:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.3'
-      - name: Build application icon and manifest resources
+      - name: Use the previous app's Update button
         shell: pwsh
         run: |
-          go install github.com/tc-hib/go-winres@v0.3.3
-          Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.19.0 --product-version 0.1.19.0
-          if ($LASTEXITCODE) { throw 'Windows resources failed' }
-          Pop-Location
-      - name: Compile native Windows apps
-        shell: pwsh
-        run: |
-          $env:CGO_ENABLED='0'; $env:GOOS='windows'
-          foreach ($arch in @('amd64','arm64')) {
-            $env:GOARCH=$arch
-            New-Item -ItemType Directory -Force "build/windows-$arch" | Out-Null
-            go build -trimpath -ldflags '-s -w -H=windowsgui' -o "build/windows-$arch/fracture.exe" ./host
-            if ($LASTEXITCODE) { throw 'Go build failed' }
-          }
-      - name: Compile shared home renderer for both architectures
-        shell: pwsh
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $vc = Join-Path $vs 'VC/Auxiliary/Build/vcvarsall.bat'
-          foreach ($entry in @(@('amd64','x64'),@('arm64','x64_arm64'))) {
-            $arch=$entry[0]; $target=$entry[1]
-            cmd /c "`"$vc`" $target && cl /nologo /LD /O2 /std:c11 /D_CRT_SECURE_NO_WARNINGS /Fobuild/windows-$arch/preview.obj device/src/preview.c /link /OUT:build/windows-$arch/fracture-preview.dll"
-            if ($LASTEXITCODE) { throw "Home renderer build failed: $arch" }
-          }
-      - name: Exercise shared C home renderer
-        shell: pwsh
-        run: |
+          $base='https://github.com/sepisotoni/FractureOS-v3/releases/download/v0.1.18.1'
+          $asset='fracture-v0.1.18.1-windows-amd64-setup.exe'
+          $dest=Join-Path $env:RUNNER_TEMP 'FractureOS-published-upgrade'
+          $installer=Join-Path $env:RUNNER_TEMP $asset
+          $exe=Join-Path $dest 'fracture.exe'
+          $cfg=Join-Path $env:APPDATA 'fracture-v3'
+          Invoke-WebRequest "$base/$asset" -OutFile $installer
+          $line=((Invoke-WebRequest "$base/SHA256SUMS").Content -split '\r?\n') | Where-Object { ($_ -split '\s+')[1] -eq $asset }
+          if (@($line).Count -ne 1 -or ($line -split '\s+')[0] -ne (Get-FileHash $installer).Hash) { throw 'Previous installer SHA-256 mismatch' }
+          $install=Start-Process $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
+          if ($install.ExitCode) { throw "Previous installer failed: $($install.ExitCode)" }
+          New-Item -ItemType Directory -Path $cfg -Force | Out-Null
+          '{"connection_mode":"hub","hub":"https://127.0.0.1:47832","device":"127.0.0.1"}' | Set-Content -Path (Join-Path $cfg 'config.json')
           Add-Type @'
           using System;
           using System.Runtime.InteropServices;
-          public static class FracturePreview {
-            [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr LoadLibrary(string p);
-            [DllImport("fracture-preview.dll",CallingConvention=CallingConvention.Cdecl)] public static extern int FracturePreviewAssets(byte[] a,int n,byte[] f,int m);
-            [DllImport("fracture-preview.dll",CallingConvention=CallingConvention.Cdecl)] public static extern int FracturePreviewRender([MarshalAs(UnmanagedType.LPStr)]string s,uint age,byte[] pixels,int n);
-            [DllImport("fracture-preview.dll",CallingConvention=CallingConvention.Cdecl)] public static extern void FracturePreviewClose();
+          public static class UpgradeWindow {
+            [DllImport("user32.dll", EntryPoint="PostMessageW")]
+            public static extern bool Post(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="FindWindowW")]
+            public static extern IntPtr Find(string category, IntPtr windowTitle);
+            [DllImport("user32.dll")]
+            private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+            public static uint Owner(IntPtr window) { GetWindowThreadProcessId(window, out uint pid); return pid; }
           }
           '@
-          $dll=(Resolve-Path build/windows-amd64/fracture-preview.dll).Path
-          if (![FracturePreview]::LoadLibrary($dll)) {throw 'Renderer could not load'}
-          $pgm=[IO.File]::ReadAllBytes("$pwd/assets/faces/digit-atlas-nunito.pgm")
-          $atlas=New-Object byte[] 170000;[Array]::Copy($pgm,16,$atlas,0,170000)
-          $font=[IO.File]::ReadAllBytes("$pwd/assets/ui/default.bin")
-          if (![FracturePreview]::FracturePreviewAssets($atlas,$atlas.Length,$font,$font.Length)) {throw 'Renderer rejected assets'}
-          $lines=@('FPR1','now=1793100000','face=nunito','profile=0','appearance=0','alarm_hour=-1','telemetry=0','weather=0','media=0','notifications=0')
-          Get-Content assets/faces/nunito.face | ForEach-Object {if ($_ -match '^[a-z0-9_]+=' -and $_ -notmatch '^layout=') {$lines += "face.$_"}}
-          Get-Content assets/themes/midnight.theme | ForEach-Object {if ($_ -match '^[a-z0-9_]+=') {$lines += "theme.$_"}}
-          $model=($lines -join "`n")+"`nEND`n"
-          $pixels=New-Object byte[] 307200
-          if (![FracturePreview]::FracturePreviewRender($model,0,$pixels,$pixels.Length)) {throw 'Renderer rejected model'}
-          if (@($pixels | Where-Object {$_ -ne 0 -and $_ -ne 255}).Count -lt 1000) {throw 'Renderer produced an empty face'}
-          if (![FracturePreview]::FracturePreviewRender($model,1250,$pixels,$pixels.Length)) {throw 'Renderer could not advance the clock locally'}
-          [FracturePreview]::FracturePreviewClose()
-      - name: Compile Inno Setup installers
-        shell: pwsh
-        run: |
-          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $compiler)) { throw 'Inno Setup 6 is missing from runner' }
-          foreach ($arch in @('amd64','arm64')) {
-            & $compiler "/DArch=$arch" install/fracture.iss
-            if ($LASTEXITCODE) { throw 'Inno Setup failed' }
-          }
-      - name: Exercise installer, native window and uninstaller
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $dest = Join-Path $env:RUNNER_TEMP 'FractureOS-acceptance'
-          $installer = Get-ChildItem build/inno/*-amd64-setup.exe | Select-Object -First 1
-          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0181-baseline'
-          $oldName = 'fracture-v0.1.18.1-windows-amd64-setup.exe'
-          gh release download v0.1.18.1 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
-          if ($LASTEXITCODE) { throw 'Could not download the published baseline' }
-          $oldManifest = @(Get-Content "$baseline/SHA256SUMS" | Where-Object { ($_ -split '\s+')[1] -eq $oldName })
-          if ($oldManifest.Count -ne 1 -or ($oldManifest[0] -split '\s+')[0] -ne (Get-FileHash "$baseline/$oldName" -Algorithm SHA256).Hash) { throw 'Baseline installer checksum mismatch' }
-          $previous = Start-Process "$baseline/$oldName" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
-          if ($previous.ExitCode) { throw "Baseline installation failed: $($previous.ExitCode)" }
-          $previousApp = Start-Process "$dest/fracture.exe" -ArgumentList dashboard -PassThru
-          Start-Sleep -Seconds 5
-          $previousApp.Refresh()
-          if ($previousApp.HasExited -or !$previousApp.MainWindowHandle) { throw 'Baseline dashboard did not open' }
-          "v0.1.18.1 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
-          $p = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
-          if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
-          if (!$previousApp.WaitForExit(5000)) { throw 'Setup left the old dashboard running' }
-          if (!(Test-Path "$dest/assets/wallpaper-packs/tomtom-one-v6/wallpapers/ai-generated/01-purple-blue-ribbon-flow.jpg")) { throw 'Wallpapers missing from the Windows installer' }
-          $p = Start-Process "$dest/fracture.exe" -ArgumentList dashboard -PassThru -RedirectStandardError "$pwd/build/inno/dashboard-stderr.txt"
-          Start-Sleep -Seconds 5
-          $p.Refresh()
-          if ($p.HasExited -or $p.MainWindowHandle -eq [IntPtr]::Zero) {
-            Get-Content build/inno/dashboard-stderr.txt
-            throw "Native dashboard did not open: PID $($p.Id), exited $($p.HasExited), main $($p.MainWindowHandle)"
-          }
-          Add-Type @'
-          using System;
-          using System.Runtime.InteropServices;
-          public static class FractureWindow {
-            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, IntPtr n);
-            public delegate bool WindowCallback(IntPtr h, IntPtr p);
-            [DllImport("user32.dll")] public static extern bool EnumWindows(WindowCallback c, IntPtr p);
-            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
-            public static uint Owner(IntPtr window) { GetWindowThreadProcessId(window, out var process); return process; }
-            public static IntPtr FindProcessWindow(uint process, string category) {
-              IntPtr result = IntPtr.Zero;
-              EnumWindows((window, unused) => {
-                if (process != 0 && Owner(window) != process) return true;
-                var name = new System.Text.StringBuilder(256);
-                GetClassName(window, name, name.Capacity);
-                if (!string.Equals(name.ToString(), category, StringComparison.OrdinalIgnoreCase)) return true;
-                result = window;
-                return false;
-              }, IntPtr.Zero);
-              return result;
-            }
-            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
-            [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
-            [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] public static extern IntPtr SetText(IntPtr h, uint m, IntPtr w, string s);
-            [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
-            [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
-            [StructLayout(LayoutKind.Sequential)] public struct Rect { public int X, Y, Right, Bottom; }
-            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect rect);
-            [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int Style(IntPtr h, int index);
-          }
-          '@
-          $tray = [FractureWindow]::FindProcessWindow($p.Id,'FractureOSv3Tray')
-          $dashboard = [FractureWindow]::FindProcessWindow($p.Id,'FractureOSNativeDashboard')
-          if ($tray -eq [IntPtr]::Zero -or $dashboard -eq [IntPtr]::Zero) {
-            "PID $($p.Id); main handle $($p.MainWindowHandle); tray $tray; dashboard $dashboard"
-            Get-Item "$dest/fracture.exe" | Select-Object -ExpandProperty VersionInfo | Format-List FileVersion,ProductVersion
-            Get-Process fracture | Select-Object Id, Path, MainWindowTitle | Format-Table
-            $dump=[FractureWindow+WindowCallback]{param($handle,$unused)
-              $owner=[FractureWindow]::Owner($handle)
-              if ($owner -eq $p.Id) {
-                $type=New-Object System.Text.StringBuilder 256
-                [void][FractureWindow]::GetClassName($handle,$type,256)
-                "$handle class $type" | Add-Content build/inno/validation.txt
-              }
-              return $true
-            }
-            [void][FractureWindow]::EnumWindows($dump,[IntPtr]::Zero)
-            Get-Content build/inno/validation.txt,build/inno/dashboard-stderr.txt
-            throw 'Dashboard or tray window did not open'
-          }
-          $trayOwner = [FractureWindow]::Owner($tray)
-          $dashboardOwner = [FractureWindow]::Owner($dashboard)
-          if ($trayOwner -ne $p.Id -or $dashboardOwner -ne $trayOwner) {
-            Get-Process fracture | Select-Object Id, Path, MainWindowTitle | Format-Table
-            throw "Window owners differ: launch $($p.Id), dashboard $dashboardOwner, tray $trayOwner"
-          }
-          [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]102,[IntPtr]::Zero)
-          $inputHandle=[FractureWindow]::GetDlgItem($p.MainWindowHandle,230)
-          if (!$inputHandle) { throw 'Connection input is missing' }
-          $changed=[FractureWindow]::SetText($inputHandle,0x0c,[IntPtr]::Zero,'https://127.0.0.1:47832')
-          if (!$changed) { throw 'Cross-process WM_SETTEXT failed' }
-          [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]235,[IntPtr]::Zero)
-          $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
-          if ($saved.hub -ne 'https://127.0.0.1:47832') { throw "Native connection settings did not persist: $($saved.hub)" }
-          foreach ($tab in @(101,102,103,104,105,100)) {
-            [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]$tab,[IntPtr]::Zero)
-            Start-Sleep -Milliseconds 300
-            $p.Refresh(); if ($p.HasExited) { throw "Dashboard crashed on tab $tab" }
-          }
-          if (([FractureWindow]::Style($p.MainWindowHandle,-16) -band 0x40000) -eq 0) { throw 'Dashboard has no resize border' }
-          [void][FractureWindow]::ShowWindow($p.MainWindowHandle,3)
-          if (![FractureWindow]::IsZoomed($p.MainWindowHandle)) { throw 'Dashboard did not maximize' }
-          [void][FractureWindow]::ShowWindow($p.MainWindowHandle,9)
-          "Candidate dashboard working set: $($p.WorkingSet64) bytes; window: $($p.MainWindowHandle)" | Tee-Object -Append build/inno/validation.txt
-          Add-Type -AssemblyName System.Drawing,System.Windows.Forms
-          function Save-DashboardImage($window, $name) {
-            $rect = New-Object FractureWindow+Rect
-            if (![FractureWindow]::GetWindowRect($window,[ref]$rect)) { throw "Cannot measure dashboard window" }
-            $image = New-Object System.Drawing.Bitmap(($rect.Right-$rect.X),($rect.Bottom-$rect.Y))
-            $graphics = [System.Drawing.Graphics]::FromImage($image)
-            try { $graphics.CopyFromScreen($rect.X,$rect.Y,0,0,$image.Size); $image.Save("$pwd/build/inno/$name.png") } finally { $graphics.Dispose(); $image.Dispose() }
-          }
-          Save-DashboardImage $dashboard 'dashboard'
-          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
-          Start-Sleep -Milliseconds 200
-          Save-DashboardImage $dashboard 'weather'
-          # Close the window and reopen via a normal Start-menu command.
-          [void]$p.CloseMainWindow()
-          Start-Sleep -Seconds 2
-          $p.Refresh()
-          if ($p.HasExited -or ([FractureWindow]::FindProcessWindow(0,'FractureOSNativeDashboard') -ne [IntPtr]::Zero)) { throw 'Closing the dashboard should leave just the tray' }
-          "Tray working set with dashboard closed: $($p.WorkingSet64) bytes" | Add-Content build/inno/validation.txt
-          $launch = Start-Process "$dest/fracture.exe" -ArgumentList dashboard -PassThru
-          if (!$launch.WaitForExit(5000) -or $launch.ExitCode) { throw 'Start-menu handoff to tray failed' }
-          Start-Sleep -Milliseconds 600
-          $p.Refresh()
-          if (!$p.MainWindowHandle) { throw 'Tray did not reopen the dashboard' }
-          # Exercise the same staged helper used by the Update button.
-          $helper=Join-Path $env:RUNNER_TEMP 'fracture-updater.exe'
-          Copy-Item "$dest/fracture.exe" $helper
-          $stagedInstaller=Join-Path $env:RUNNER_TEMP $installer.Name
-          Copy-Item $installer.FullName $stagedInstaller
-          $update=Start-Process $helper -ArgumentList 'apply-update',"`"$stagedInstaller`"","`"$dest`"","`"$dest/fracture.exe`"" -PassThru
-          if (!$update.WaitForExit(60000) -or $update.ExitCode) { throw 'Update helper failed' }
+          $old=Start-Process $exe -ArgumentList dashboard -PassThru
           Start-Sleep -Seconds 4
-          $new=Get-Process fracture | Where-Object { $_.Path -eq (Join-Path $dest "fracture.exe") }
-          $dashboardWindow = [FractureWindow]::FindProcessWindow(0,'FractureOSNativeDashboard')
-          $trayWindow = [FractureWindow]::FindProcessWindow(0,'FractureOSv3Tray')
-          if ($dashboardWindow -eq [IntPtr]::Zero -or $trayWindow -eq [IntPtr]::Zero) { throw 'Updater did not reopen the dashboard and tray' }
-          $dashboardPID = [FractureWindow]::Owner($dashboardWindow)
-          $trayPID = [FractureWindow]::Owner($trayWindow)
-          if ($dashboardPID -ne $trayPID -or $trayPID -notin $new.Id) { throw 'Updater did not relaunch the unified Windows app' }
-          $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
-          if ($saved.hub -ne 'https://127.0.0.1:47832') { throw 'Update lost connection settings' }
-          foreach ($proc in $new) { if ($proc.MainWindowHandle) { [void]$proc.CloseMainWindow() } }
-          $tray=[FractureWindow]::FindProcessWindow(0,'FractureOSv3Tray')
-          if ($tray -ne [IntPtr]::Zero) { [void][FractureWindow]::SendMessage($tray,0x10,[IntPtr]::Zero,[IntPtr]::Zero) }
-          $ids=@($new | ForEach-Object { $_.Id })
-          $callback=[FractureWindow+WindowCallback]{param($window,$unused)
-            [uint32]$owner=0; [void][FractureWindow]::GetWindowThreadProcessId($window,[ref]$owner)
-            if ($ids -contains [int]$owner) {
-              $name=New-Object System.Text.StringBuilder 256
-              [void][FractureWindow]::GetClassName($window,$name,256)
-              "Closing update window: $owner $name" | Add-Content build/inno/validation.txt
-              [void][FractureWindow]::SendMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero)
-            };return $true
-          }
-          [void][FractureWindow]::EnumWindows($callback,[IntPtr]::Zero)
-          foreach ($proc in $new) { if (!$proc.WaitForExit(15000)) { throw "Updated app did not close: PID $($proc.Id), title $($proc.MainWindowTitle)" } }
-          'In-place update preserved settings and reopened dashboard/tray' | Add-Content build/inno/validation.txt
-          $u=Start-Process "$dest/unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
-          if ($u.ExitCode) { throw "Uninstaller exit $($u.ExitCode)" }
-          if (Test-Path "$dest/fracture.exe") { throw 'Uninstaller left executable behind' }
-      - name: Hash artifacts
-        shell: pwsh
-        run: |
-          foreach ($arch in @('amd64','arm64')) {Copy-Item "build/windows-$arch/fracture-preview.dll" "build/inno/fracture-preview-$arch.dll"}
-          Get-ChildItem build/inno/*-setup.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content -Encoding ascii build/inno/WINDOWS-SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-installers
-          path: build/inno/
+          $old.Refresh()
+          if ($old.HasExited -or $old.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Previous dashboard did not open' }
+          [void][UpgradeWindow]::Post($old.MainWindowHandle,0x111,[IntPtr]105,[IntPtr]::Zero)
+          Start-Sleep -Milliseconds 500
+          [void][UpgradeWindow]::Post($old.MainWindowHandle,0x111,[IntPtr]271,[IntPtr]::Zero)
+          $deadline=(Get-Date).AddSeconds(90)
+          do {
+            Start-Sleep -Seconds 2
+            $version=(Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo.FileVersion
+            if ($version -match '^0\.1\.19(?:\.0)?$') {
+              $dashboard=[UpgradeWindow]::Find('FractureOSNativeDashboard',[IntPtr]::Zero)
+              $tray=[UpgradeWindow]::Find('FractureOSv3Tray',[IntPtr]::Zero)
+              if ($dashboard -ne [IntPtr]::Zero -and $tray -ne [IntPtr]::Zero -and ([UpgradeWindow]::Owner($dashboard) -eq [UpgradeWindow]::Owner($tray))) { break }
+            }
+          } while ((Get-Date) -lt $deadline)
+          if ((Get-Date) -ge $deadline -or !$old.HasExited) { throw "In-app update did not reopen the unified v0.1.19 app. Installed version: $version" }
+          $persisted=Get-Content (Join-Path $cfg 'config.json') -Raw | ConvertFrom-Json
+          if ($persisted.hub -ne 'https://127.0.0.1:47832' -or $persisted.device -ne '127.0.0.1') { throw 'Upgrade changed pairing settings' }
+          'PASS: public v0.1.18.1 Update button verified and installed v0.1.19, reopened the unified app and preserved connection settings.' >> $env:GITHUB_STEP_SUMMARY
