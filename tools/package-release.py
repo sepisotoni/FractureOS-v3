@@ -3,7 +3,7 @@
 import hashlib,json,os,shutil,subprocess,tarfile,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
-VERSION='v0.1.18.1'
+VERSION='v0.1.19'
 OUT=ROOT/'build/release'
 setups=[ROOT/'build/inno'/f'fracture-{VERSION}-windows-{arch}-setup.exe' for arch in ('amd64','arm64')]
 for setup in setups:

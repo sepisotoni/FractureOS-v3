@@ -35,7 +35,7 @@ import (
 	"time"
 )
 
-const version = "0.1.18.1"
+const version = "0.1.19"
 
 //go:embed ui.html
 var page string
@@ -1281,7 +1281,7 @@ func configCommand(a []string) error {
 	return saveConfig(c)
 }
 func help() {
-	fmt.Println(`FractureOS 0.1.18.1
+	fmt.Println(`FractureOS 0.1.19
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
   fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset
