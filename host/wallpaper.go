@@ -54,6 +54,12 @@ type WallpaperConfig struct {
 	// and the record is cleared. The wallpaper path never calls theme-reset or
 	// face-reset, so unrelated theme/face customisation is never touched.
 	Overrides map[string]string `json:"wallpaper_overrides,omitempty"`
+
+	DimPercent       int  `json:"dim_percent,omitempty"`       // 20..120 (0 => default 68)
+	BlurLevel        int  `json:"blur_level,omitempty"`        // 0..100 (0 => default 50 when unset)
+	DayNightAuto     bool `json:"day_night_auto,omitempty"`    // auto-dim between 19:00 and 07:00
+	NightDimPercent  int  `json:"night_dim_percent,omitempty"` // 20..100 (0 => default 45)
+	SlideshowMinutes int  `json:"slideshow_minutes,omitempty"` // 0=off, 5, 15, 30, 60
 }
 
 type wallpaperHistoryEntry struct {
@@ -464,6 +470,39 @@ type resolvedWallpaper struct {
 	PCHash string
 }
 
+func effectiveWallpaperDim(w WallpaperConfig, now time.Time) int {
+	dim := w.DimPercent
+	if dim < 20 || dim > 120 {
+		dim = 68
+	}
+	if w.DayNightAuto {
+		hr := now.Hour()
+		if hr >= 19 || hr < 7 {
+			nd := w.NightDimPercent
+			if nd < 20 || nd > 100 {
+				nd = 45
+			}
+			if nd < dim {
+				return nd
+			}
+		}
+	}
+	return dim
+}
+
+func effectiveWallpaperBlur(w WallpaperConfig) int {
+	if w.BlurLevel == 0 && w.DimPercent == 0 {
+		return 50
+	}
+	if w.BlurLevel < 0 {
+		return 0
+	}
+	if w.BlurLevel > 100 {
+		return 100
+	}
+	return w.BlurLevel
+}
+
 // resolveWallpaper turns a selection into device pixels. uploaded, when set,
 // is the raw image of a not-yet-stored custom wallpaper.
 func resolveWallpaper(w WallpaperConfig, uploaded []byte) (resolvedWallpaper, error) {
@@ -653,6 +692,7 @@ func pushResolved(t wallpaperDevice, w WallpaperConfig, res resolvedWallpaper) (
 		if len(res.RGB) != wallpaperRGB565Size {
 			return w, errors.New("wallpaper has no pixel data")
 		}
+		_, _ = t.call(fmt.Sprintf("wallpaper-style %d,%d", effectiveWallpaperDim(w, time.Now()), effectiveWallpaperBlur(w)))
 		if err := t.wpUpload(res.RGB); err != nil {
 			return w, err
 		}
@@ -769,7 +809,9 @@ func savePreviousWallpaper(w WallpaperConfig) error {
 }
 
 func sameWallpaperSelection(a, b WallpaperConfig) bool {
-	return a.Mode == b.Mode && strings.EqualFold(a.Color, b.Color) && a.Preset == b.Preset && a.CustomID == b.CustomID
+	return a.Mode == b.Mode && strings.EqualFold(a.Color, b.Color) && a.Preset == b.Preset && a.CustomID == b.CustomID &&
+		a.DimPercent == b.DimPercent && a.BlurLevel == b.BlurLevel && a.DayNightAuto == b.DayNightAuto &&
+		a.NightDimPercent == b.NightDimPercent && a.SlideshowMinutes == b.SlideshowMinutes
 }
 
 // applyWallpaper validates and renders the selection. With DryRun it stops
@@ -894,6 +936,8 @@ func wallpaperSupervisor(ctx context.Context, b *Broker) {
 	case <-time.After(2 * time.Second):
 	}
 	syncOnce()
+	lastDim := -1
+	lastSlide := time.Now()
 	ticker := time.NewTicker(12 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -901,9 +945,60 @@ func wallpaperSupervisor(ctx context.Context, b *Broker) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if c, err := readConfig(); err == nil {
+				w := c.Wallpaper
+				if w.Mode != "" && w.Mode != "color" && b.wpConnected() {
+					dim := effectiveWallpaperDim(w, time.Now())
+					if lastDim >= 0 && dim != lastDim {
+						_, _ = b.call(fmt.Sprintf("wallpaper-style %d,%d", dim, effectiveWallpaperBlur(w)))
+					}
+					lastDim = dim
+				}
+				if w.SlideshowMinutes > 0 && time.Since(lastSlide) >= time.Duration(w.SlideshowMinutes)*time.Minute {
+					lastSlide = time.Now()
+					if next := nextSlideshowWallpaper(w); !sameWallpaperSelection(next, w) {
+						_, _ = applyWallpaper(b, next, nil, wallpaperApplyOptions{})
+					}
+				}
+			}
 			syncOnce()
 		}
 	}
+}
+
+func nextSlideshowWallpaper(cur WallpaperConfig) WallpaperConfig {
+	history := readWallpaperHistory(false)
+	presets := listWallpaperPresets()
+	type item struct{ mode, val string }
+	var pool []item
+	for _, h := range history {
+		pool = append(pool, item{"custom", h.ID})
+	}
+	for _, p := range presets {
+		pool = append(pool, item{"preset", p.Name})
+	}
+	if len(pool) <= 1 {
+		return cur
+	}
+	idx := -1
+	for i, it := range pool {
+		if (cur.Mode == "custom" && it.mode == "custom" && it.val == cur.CustomID) ||
+			(cur.Mode == "preset" && it.mode == "preset" && it.val == cur.Preset) {
+			idx = i
+			break
+		}
+	}
+	pick := pool[(idx+1)%len(pool)]
+	next := cur
+	next.Mode = pick.mode
+	if pick.mode == "custom" {
+		next.CustomID = pick.val
+		next.Preset = ""
+	} else {
+		next.Preset = pick.val
+		next.CustomID = ""
+	}
+	return next
 }
 
 // ---- HTTP ------------------------------------------------------------------
@@ -982,15 +1077,20 @@ func registerWallpaper(mux *http.ServeMux, b *Broker, token string) {
 		case "POST":
 			r.Body = http.MaxBytesReader(w, r.Body, 8*1024*1024)
 			var req struct {
-				Operation   string `json:"operation"`
-				DeleteID    string `json:"delete_id"`
-				Mode        string `json:"mode"`
-				Color       string `json:"color"`
-				Preset      string `json:"preset"`
-				CustomID    string `json:"custom_id"`
-				Name        string `json:"name"`
-				ImageBase64 string `json:"image_base64"`
-				DryRun      bool   `json:"dry_run"`
+				Operation        string `json:"operation"`
+				DeleteID         string `json:"delete_id"`
+				Mode             string `json:"mode"`
+				Color            string `json:"color"`
+				Preset           string `json:"preset"`
+				CustomID         string `json:"custom_id"`
+				Name             string `json:"name"`
+				ImageBase64      string `json:"image_base64"`
+				DryRun           bool   `json:"dry_run"`
+				DimPercent       int    `json:"dim_percent"`
+				BlurLevel        int    `json:"blur_level"`
+				DayNightAuto     bool   `json:"day_night_auto"`
+				NightDimPercent  int    `json:"night_dim_percent"`
+				SlideshowMinutes int    `json:"slideshow_minutes"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				http.Error(w, "invalid wallpaper request", 400)
@@ -1015,7 +1115,17 @@ func registerWallpaper(mux *http.ServeMux, b *Broker, token string) {
 				writeJSON(state)
 				return
 			}
-			next := WallpaperConfig{Mode: req.Mode, Color: req.Color, Preset: req.Preset, CustomID: req.CustomID}
+			next := WallpaperConfig{
+				Mode:             req.Mode,
+				Color:            req.Color,
+				Preset:           req.Preset,
+				CustomID:         req.CustomID,
+				DimPercent:       req.DimPercent,
+				BlurLevel:        req.BlurLevel,
+				DayNightAuto:     req.DayNightAuto,
+				NightDimPercent:  req.NightDimPercent,
+				SlideshowMinutes: req.SlideshowMinutes,
+			}
 			if req.Operation == "restore" {
 				prev, err := readPreviousWallpaper()
 				if err != nil {

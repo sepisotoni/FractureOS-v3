@@ -97,11 +97,12 @@ func weatherSupervisor(ctx context.Context, b *Broker) {
 			if needed {
 				out, err := b.call("status")
 				var s struct {
-					Menu        int  `json:"menu"`
-					Weather     int  `json:"weather"`
-					WeatherView bool `json:"weather_view"`
+					Menu        int    `json:"menu"`
+					Weather     int    `json:"weather"`
+					WeatherView bool   `json:"weather_view"`
+					Profile     string `json:"profile"`
 				}
-				needed = err == nil && json.Unmarshal([]byte(out), &s) == nil && (s.Menu == 0 || s.WeatherView) && s.Weather > 0
+				needed = err == nil && json.Unmarshal([]byte(out), &s) == nil && ((s.Menu == 0 && s.Profile != "bedside") || s.WeatherView) && s.Weather > 0
 			}
 			if !needed {
 				stop()
@@ -191,6 +192,51 @@ func fetchWeather(ctx context.Context, w WeatherConfig) (weatherCurrent, error) 
 	v.Forecast = forecast
 	return v, nil
 }
+
+// Warning reasons are shared with the device and describe forecast conditions.
+func weatherWarningReason(code int, temp, gust float64, w WeatherConfig) int {
+	switch {
+	case code == 95 || code == 96 || code == 99:
+		return 1
+	case code == 65 || code == 82:
+		return 2
+	case code == 56 || code == 57 || code == 66 || code == 67 || code == 75 || code == 86:
+		return 3
+	case temp >= w.Hot:
+		return 4
+	case temp <= w.Cold:
+		return 5
+	case gust >= w.Wind:
+		return 6
+	default:
+		return 0
+	}
+}
+
+func weatherWarningName(reason int) string {
+	names := [...]string{"", "Thunderstorms", "Heavy rain", "Ice or snow", "High heat", "Low temperature", "Strong gusts"}
+	if reason < 1 || reason >= len(names) {
+		return ""
+	}
+	return names[reason]
+}
+
+func forecastWarning(current weatherCurrent, w WeatherConfig, now time.Time) int {
+	if current.Forecast == nil {
+		return 0
+	}
+	for _, hour := range current.Forecast.Hours {
+		at := time.Unix(hour.When, 0)
+		if !at.After(now) || at.After(now.Add(6*time.Hour)) {
+			continue
+		}
+		if reason := weatherWarningReason(hour.Code, float64(hour.Temp)/10, -1, w); reason != 0 {
+			return reason
+		}
+	}
+	return 0
+}
+
 func weatherWorker() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -237,12 +283,15 @@ func weatherWorker() error {
 		}
 		if current.Temp != nil && time.Since(fetched) < 30*time.Minute {
 			code := *current.Code
-			unusual := code >= 95 || code == 65 || code == 66 || code == 67 || code == 75 || code == 82 || code == 86 || *current.Temp >= c.Weather.Hot || *current.Temp <= c.Weather.Cold || *current.Gust >= c.Weather.Wind
-			flag := 0
-			if unusual {
+			reason := weatherWarningReason(code, *current.Temp, *current.Gust, c.Weather)
+			flag, ahead := 0, 0
+			if reason != 0 {
 				flag = 1
+			} else if reason = forecastWarning(current, c.Weather, time.Now()); reason != 0 {
+				ahead = 1
 			}
-			_, _ = hubCall(c, fmt.Sprintf("weather-state %d,%d,%d", code, int(math.Round(*current.Temp*10)), flag))
+			_, _ = hubCallContext(ctx, c, fmt.Sprintf("weather-state %d,%d,%d", code, int(math.Round(*current.Temp*10)), flag))
+			_, _ = hubCallContext(ctx, c, fmt.Sprintf("weather-warning %d,%d", reason, ahead))
 			if current.Forecast != nil {
 				raw, err := hubCall(c, "status")
 				var status struct {

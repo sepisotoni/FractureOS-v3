@@ -21,18 +21,14 @@ func dashboardControlBounds(x, y, width, height, clientWidth int) dashboardBound
 	}
 }
 
-func dashboardTabBounds(index, clientWidth int) dashboardBounds {
-	if clientWidth < dashboardMinimumWidth {
-		clientWidth = dashboardMinimumWidth
-	}
-	const margin, gap = 20, 8
-	width := (clientWidth - 2*margin - 5*gap) / 6
-	return dashboardBounds{
-		x:      margin + index*(width+gap),
-		y:      76,
-		width:  width,
-		height: 34,
-	}
+const dashboardSidebarWidth = 160
+
+func dashboardTabBounds(index, _ int) dashboardBounds {
+	return dashboardBounds{x: 12, y: 126 + index*46, width: dashboardSidebarWidth - 24, height: 38}
+}
+
+func dashboardWorkspaceWidth(clientWidth int) int {
+	return max(dashboardMinimumWidth, clientWidth-dashboardSidebarWidth)
 }
 
 func dashboardCardBounds(clientWidth int) (dashboardBounds, dashboardBounds) {

@@ -35,7 +35,7 @@ import (
 	"time"
 )
 
-const version = "0.1.18.1"
+const version = "0.1.19"
 
 //go:embed ui.html
 var page string
@@ -197,6 +197,37 @@ func validateCommand(cmd string) error {
 		if len(a) == 1 {
 			return nil
 		}
+	case "agenda-remind":
+		if len(a) == 3 && len(a[1]) == 16 && mediaTextValid(a[2]) {
+			id, idErr := hex.DecodeString(a[1])
+			title, _ := hex.DecodeString(a[2])
+			if idErr == nil && len(id) == 8 && len(title) > 0 && len(title) <= 48 {
+				return nil
+			}
+		}
+	case "clock-format":
+		if len(a) == 2 && (a[1] == "0" || a[1] == "12" || a[1] == "24") {
+			return nil
+		}
+	case "mute", "wallpaper-contrast":
+		if len(a) == 2 && n(1, 0, 1) {
+			return nil
+		}
+	case "quiet-hours":
+		if len(a) == 2 {
+			var mode, start, end, level int
+			count, err := fmt.Sscanf(a[1], "%d,%d,%d,%d", &mode, &start, &end, &level)
+			if count == 4 && err == nil && mode >= 0 && mode <= 2 && start >= 0 && start < 1440 && end >= 0 && end < 1440 && start != end && level >= 1 && level <= 100 && fmt.Sprintf("%d,%d,%d,%d", mode, start, end, level) == a[1] {
+				return nil
+			}
+		}
+	case "weather-warning":
+		if len(a) == 2 {
+			var reason, ahead int
+			if count, err := fmt.Sscanf(a[1], "%d,%d", &reason, &ahead); count == 2 && err == nil && reason >= 0 && reason <= 6 && ahead >= 0 && ahead <= 1 && fmt.Sprintf("%d,%d", reason, ahead) == a[1] {
+				return nil
+			}
+		}
 	case "agenda-item":
 		if len(a) == 2 && len(cmd) <= 240 {
 			parts := strings.Split(a[1], ",")
@@ -204,7 +235,7 @@ func validateCommand(cmd string) error {
 				timeText, _ := hex.DecodeString(parts[1])
 				title, _ := hex.DecodeString(parts[2])
 				location, _ := hex.DecodeString(parts[3])
-				if len(timeText) > 0 && len(timeText) <= 7 && len(title) > 0 && len(title) <= 48 && len(location) <= 32 {
+				if len(timeText) > 0 && len(timeText) <= 11 && len(title) > 0 && len(title) <= 48 && len(location) <= 32 {
 					return nil
 				}
 			}
@@ -230,11 +261,12 @@ func validateCommand(cmd string) error {
 			return nil
 		}
 	case "notice-art":
-		if len(a) == 2 && (a[1] == "load" || a[1] == "clear") {
+		if (len(a) == 2 && (a[1] == "load" || a[1] == "clear")) ||
+			(len(a) == 3 && a[1] == "load" && validNoticeID(a[2])) {
 			return nil
 		}
 	case "notice-show":
-		if len(a) == 2 && n(1, 0, 120) {
+		if (len(a) == 2 || len(a) == 3 && validNoticeID(a[2])) && n(1, 0, 120) {
 			return nil
 		}
 	case "media-lyrics":
@@ -294,6 +326,17 @@ func validateCommand(cmd string) error {
 		}
 	case "wallpaper":
 		if len(a) == 2 && (a[1] == "load" || a[1] == "clear") {
+			return nil
+		}
+	case "wallpaper-style":
+		if len(a) == 2 {
+			var d, bl int
+			if count, e := fmt.Sscanf(a[1], "%d,%d", &d, &bl); e == nil && count == 2 && d >= 20 && d <= 120 && bl >= 0 && bl <= 100 && fmt.Sprintf("%d,%d", d, bl) == a[1] {
+				return nil
+			}
+		}
+	case "notice-chime":
+		if len(a) == 1 {
 			return nil
 		}
 	case "media-ack":
@@ -1238,8 +1281,9 @@ func configCommand(a []string) error {
 	return saveConfig(c)
 }
 func help() {
-	fmt.Println(`FractureOS 0.1.18.1
+	fmt.Println(`FractureOS 0.1.19
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
+  fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset
   fracture face NAME | face-get | face-set KEY VALUE | face-reset
   fracture brightness 1..100 | offset -720..840 | timer SECONDS

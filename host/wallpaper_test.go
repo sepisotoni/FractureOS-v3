@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestImageToWallpaperSizeAndBMP(t *testing.T) {
@@ -174,5 +175,20 @@ func TestWallpaperAPIEndToEnd(t *testing.T) {
 	cfg := res4["config"].(map[string]any)
 	if cfg["mode"] != "color" {
 		t.Fatalf("expected persisted mode=color, got %v", cfg["mode"])
+	}
+}
+
+func TestWallpaperDayNightAndStyle(t *testing.T) {
+	w := WallpaperConfig{Mode: "preset", Preset: "01-purple-blue-ribbon-flow.jpg", DimPercent: 80, DayNightAuto: true, NightDimPercent: 40, BlurLevel: 70}
+	day := time.Date(2026, 11, 27, 13, 0, 0, 0, time.Local)
+	night := time.Date(2026, 11, 27, 23, 0, 0, 0, time.Local)
+	if got := effectiveWallpaperDim(w, day); got != 80 {
+		t.Fatalf("day dim = %d, want 80", got)
+	}
+	if got := effectiveWallpaperDim(w, night); got != 40 {
+		t.Fatalf("night dim = %d, want 40", got)
+	}
+	if got := effectiveWallpaperBlur(w); got != 70 {
+		t.Fatalf("blur = %d, want 70", got)
 	}
 }

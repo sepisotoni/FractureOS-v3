@@ -1,7 +1,7 @@
 package main
 
-// Native Win32/GDI dashboard. This is an on-demand process: no embedded browser,
-// WebView runtime, UI polling in the tray, or retained dashboard after closing.
+// Native Win32/GDI dashboard. The tray starts the window on demand and the
+// window thread releases its controls and renderer on close.
 import (
 	"context"
 	"encoding/json"
@@ -38,37 +38,57 @@ type winPaint struct {
 	Reserved           [32]byte
 }
 type dashboardStatus struct {
-	Menu           int    `json:"menu"`
-	NoticeSeconds  int    `json:"notification_seconds"`
-	MenuTimeout    int    `json:"menu_timeout"`
-	TemperaturePC  bool   `json:"cpu_temp_pc"`
-	TemperatureCPU int    `json:"cpu_temp_tenths"`
-	Version        string `json:"version"`
-	Profile        string `json:"profile"`
-	Face           string `json:"face"`
-	Theme          string `json:"theme"`
-	Brightness     int    `json:"brightness"`
-	Offset         int    `json:"offset"`
-	Timer          int    `json:"timer_seconds"`
-	CPU            int    `json:"cpu"`
-	RAM            int    `json:"ram"`
-	Disk           int    `json:"disk"`
-	Traffic        int    `json:"traffic"`
-	WeatherLive    bool   `json:"weather_live"`
-	WeatherCode    int    `json:"weather_code"`
-	Temperature    int    `json:"temperature_tenths"`
-	Unusual        bool   `json:"weather_unusual"`
-	Telemetry      int    `json:"telemetry"`
-	Weather        int    `json:"weather"`
-	Notifications  int    `json:"notifications"`
-	Media          int    `json:"media_enabled"`
-	Appearance     int    `json:"appearance"`
+	Menu               int    `json:"menu"`
+	NoticeSeconds      int    `json:"notification_seconds"`
+	MenuTimeout        int    `json:"menu_timeout"`
+	TemperaturePC      bool   `json:"cpu_temp_pc"`
+	TemperatureCPU     int    `json:"cpu_temp_tenths"`
+	Version            string `json:"version"`
+	Profile            string `json:"profile"`
+	Face               string `json:"face"`
+	Theme              string `json:"theme"`
+	Brightness         int    `json:"brightness"`
+	Offset             int    `json:"offset"`
+	Timer              int    `json:"timer_seconds"`
+	CPU                int    `json:"cpu"`
+	RAM                int    `json:"ram"`
+	Disk               int    `json:"disk"`
+	Traffic            int    `json:"traffic"`
+	WeatherLive        bool   `json:"weather_live"`
+	WeatherCode        int    `json:"weather_code"`
+	Temperature        int    `json:"temperature_tenths"`
+	Unusual            bool   `json:"weather_unusual"`
+	WeatherWarning     int    `json:"weather_warning"`
+	WeatherAhead       int    `json:"weather_ahead"`
+	ClockFormat        *int   `json:"clock_format"`
+	Muted              *int   `json:"muted"`
+	NotificationsMuted bool   `json:"notifications_muted"`
+	Telemetry          int    `json:"telemetry"`
+	Weather            int    `json:"weather"`
+	Notifications      int    `json:"notifications"`
+	Media              int    `json:"media_enabled"`
+	Appearance         int    `json:"appearance"`
 }
 
-func platformDashboard() error {
+type dashboardCaption struct {
+	text        string
+	x, y, width int
+}
+
+var dashboardWindowHandler func(uintptr, uint32, uintptr, uintptr) uintptr
+var dashboardWindowProc = syscall.NewCallback(func(window uintptr, message uint32, wparam, lparam uintptr) uintptr {
+	if dashboardWindowHandler != nil {
+		return dashboardWindowHandler(window, message, wparam, lparam)
+	}
+	result, _, _ := user32.NewProc("DefWindowProcW").Call(window, uintptr(message), wparam, lparam)
+	return result
+})
+
+func runDashboard(trayContext context.Context) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	user32.NewProc("SetProcessDPIAware").Call()
+	windowCtx, cancel := context.WithCancel(trayContext)
+	defer cancel()
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 	brandIcon := appIcon(instance)
 	color := func(r, g, b uintptr) uintptr { return r | g<<8 | b<<16 }
@@ -112,7 +132,7 @@ func platformDashboard() error {
 	var hwnd uintptr
 	var children []uintptr
 	childBounds := map[uintptr]dashboardBounds{}
-	inCard := map[uintptr]bool{}
+	var captions []dashboardCaption
 	fields := map[int]uintptr{}
 	pageIndex := 0
 	var renderer homeRenderer
@@ -128,16 +148,12 @@ func platformDashboard() error {
 	if err != nil {
 		return err
 	}
-	trayError := startDirectTray(c)
 	integrations := IntegrationSettings{Weather: defaultWeather()}
 	var state dashboardStatus
 	var mu sync.Mutex
 	busy := false
 	alive := true
 	message := "Connecting to your hub..."
-	if trayError != nil {
-		message = "Could not start Direct USB: " + trayError.Error()
-	}
 	lastSuccess := time.Time{}
 	invalidate := func() { user32.NewProc("InvalidateRect").Call(hwnd, 0, 0) }
 	async := func(job func() (string, error)) {
@@ -175,7 +191,7 @@ func platformDashboard() error {
 			if e != nil {
 				return "", e
 			}
-			out, e := hubCall(conf, "status")
+			out, e := hubCallContext(windowCtx, conf, "status")
 			if e != nil {
 				return "", e
 			}
@@ -201,7 +217,7 @@ func platformDashboard() error {
 		})
 	}
 	control := func(class, label string, id, x, y, w, h int, style uintptr) uintptr {
-		v, _, _ := user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(label))), 0x50000000|style, uintptr(x), uintptr(y), uintptr(w), uintptr(h), hwnd, uintptr(id), instance, 0)
+		v, _, _ := user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(label))), 0x54000000|style, uintptr(x), uintptr(y), uintptr(w), uintptr(h), hwnd, uintptr(id), instance, 0)
 		controlFont := normal
 		if id >= 100 && id <= 105 {
 			controlFont = navFont
@@ -210,9 +226,6 @@ func platformDashboard() error {
 		children = append(children, v)
 		fields[id] = v
 		childBounds[v] = dashboardBounds{x: x, y: y, width: w, height: h}
-		if id < 100 || id > 105 {
-			inCard[v] = true
-		}
 		return v
 	}
 	layoutChildren := func(clientWidth int) {
@@ -221,13 +234,16 @@ func platformDashboard() error {
 			if i < 6 {
 				bounds = dashboardTabBounds(i, clientWidth)
 			} else {
-				bounds = dashboardControlBounds(bounds.x, bounds.y, bounds.width, bounds.height, clientWidth)
+				bounds = dashboardControlBounds(bounds.x, bounds.y, bounds.width, bounds.height, dashboardWorkspaceWidth(clientWidth))
+				bounds.x += dashboardSidebarWidth
 			}
 			user32.NewProc("MoveWindow").Call(v, uintptr(bounds.x), uintptr(bounds.y), uintptr(bounds.width), uintptr(bounds.height), 1)
 		}
 	}
-	label := func(s string, x, y int) { control("STATIC", s, 0, x, y, 390, 24, 0) }
-	labelWide := func(s string, x, y, w int) { control("STATIC", s, 0, x, y, w, 24, 0) }
+	labelWide := func(s string, x, y, w int) {
+		captions = append(captions, dashboardCaption{s, x, y, w})
+	}
+	label := func(s string, x, y int) { labelWide(s, x, y, dashboardLayoutBaseWidth-x-42) }
 	edit := func(id int, value string, x, y, w int, password bool) {
 		style := uintptr(0x10000 | 0x800000 | 0x80)
 		if password {
@@ -288,10 +304,11 @@ func platformDashboard() error {
 		}
 		children = nil
 		childBounds = map[uintptr]dashboardBounds{}
-		inCard = map[uintptr]bool{}
+		captions = captions[:0]
 		fields = map[int]uintptr{}
-		for i, s := range []string{"Dashboard", "Clock & faces", "Connection", "Weather", "Notifications", "Updates"} {
-			button(100+i, s, 20+i*146, 76, 138)
+		for i, s := range []string{"Overview", "Clock & faces", "Connection", "Weather", "Notifications", "Updates"} {
+			bounds := dashboardTabBounds(i, 0)
+			button(100+i, s, bounds.x, bounds.y, bounds.width)
 		}
 		mu.Lock()
 		st := state
@@ -334,6 +351,17 @@ func platformDashboard() error {
 			check(225, "Show telemetry on the TomTom", st.Telemetry != 0, 42, 316, 380)
 			check(226, "Enable media controls on the TomTom", st.Media != 0, 42, 348, 380)
 			check(262, "Look up lyrics when the Lyrics page is open", q.LyricsEnabled == nil || *q.LyricsEnabled, 452, 316, 410)
+			if st.ClockFormat != nil {
+				formats := []string{"Face default", "12 hour (AM/PM)", "24 hour"}
+				current := formats[0]
+				if *st.ClockFormat == 12 {
+					current = formats[1]
+				} else if *st.ClockFormat == 24 {
+					current = formats[2]
+				}
+				label("Time format", 452, 350)
+				combo(2207, formats, current, 580, 346, 282)
+			}
 			button(227, "Apply to TomTom", 42, 384, 220)
 			combo(2204, []string{"Hour at :00 (keep setting)", "At :00, show only the hour", "At :00, show hour and minutes"}, "", 282, 386, 300)
 			button(2205, "Face layout studio", 598, 384, 212)
@@ -362,7 +390,8 @@ func platformDashboard() error {
 			combo(2201, wpOpts, wpCur, 42, 460, 260)
 			button(2202, "Apply wallpaper", 316, 458, 175)
 			button(2203, "Custom / Crop studio...", 505, 458, 205)
-			labelWide("Preview faces and wallpapers live on the Dashboard tab.", 42, 504, 820)
+			button(2206, "Quiet hours and bedside…", 42, 504, 246)
+			labelWide("Preview changes on the Dashboard tab.", 310, 511, 510)
 		case 2:
 			modeLabel := "Remote Linux hub"
 			if effectiveConnectionMode(c) == "direct" {
@@ -408,6 +437,7 @@ func platformDashboard() error {
 			label("Strong gusts (km/h)", 590, 260)
 			edit(245, fmt.Sprint(q.Weather.Wind), 590, 288, 274, false)
 			button(247, "Save weather", 42, 342, 220)
+			button(2490, "Agenda settings…", 280, 342, 230)
 			labelWide("Thunderstorms, heavy rain/snow and your thresholds count as unusual.", 42, 420, 820)
 			labelWide("Weather data: Open-Meteo.com (CC BY 4.0). Not official emergency alerts.", 42, 454, 820)
 			label("Find a city or town (GeoNames)", 42, 488)
@@ -438,6 +468,13 @@ func platformDashboard() error {
 			label("Display seconds", 464, 424)
 			edit(254, strconv.Itoa(st.NoticeSeconds), 620, 420, 120, false)
 			check(255, "Forward new Windows notifications (opt-in)", c.WindowsNotifications, 42, 462, 410)
+			check(285, "Play a TomTom chime", q.Notifications.SoundEnabled, 464, 462, 390)
+			if st.Muted != nil {
+				check(286, "Mute TomTom notifications now", *st.Muted != 0, 42, 548, 400)
+				if st.NotificationsMuted {
+					labelWide("TomTom notifications are muted.", 464, 554, 400)
+				}
+			}
 			button(253, "Save notifications", 42, 502, 210)
 			button(256, "Windows access", 264, 502, 185)
 			button(257, "Permission settings", 462, 502, 195)
@@ -448,6 +485,9 @@ func platformDashboard() error {
 			button(271, "Update FractureOS", 280, 512, 230)
 			labelWide("Updates verify release SHA-256 checksums, close the app, and reopen when ready.", 42, 560, 820)
 		}
+		var client winRect
+		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
+		layoutChildren(int(client.Right))
 		invalidate()
 	}
 	runCommand := func(command string) {
@@ -459,11 +499,18 @@ func platformDashboard() error {
 			return hubCall(conf, command)
 		})
 	}
-	callback := syscall.NewCallback(func(wnd uintptr, m uint32, wp, lp uintptr) uintptr {
+	dashboardWindowHandler = func(wnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		switch m {
+		case wmOpenDashboard:
+			minimized, _, _ := user32.NewProc("IsIconic").Call(wnd)
+			if minimized != 0 {
+				user32.NewProc("ShowWindow").Call(wnd, 9)
+			}
+			user32.NewProc("SetForegroundWindow").Call(wnd)
+			return 0
 		case 0x24:
 			info := (*winMinMaxInfo)(unsafe.Pointer(lp))
-			info.MinTrackSize = winPoint{X: dashboardMinimumWidth, Y: 710}
+			info.MinTrackSize = winPoint{X: dashboardMinimumWidth + dashboardSidebarWidth + 16, Y: 736}
 			return 0
 		case 0x111:
 			id := int(wp & 0xffff)
@@ -541,6 +588,10 @@ func platformDashboard() error {
 				case "At :00, show hour and minutes":
 					commands = append(commands, "face-set hour_only 0")
 				}
+				if _, shown := fields[2207]; shown {
+					format := map[string]string{"Face default": "0", "12 hour (AM/PM)": "12", "24 hour": "24"}[get(2207)]
+					commands = append(commands, "clock-format "+format)
+				}
 				for _, cmd := range commands {
 					if err := validateCommand(cmd); err != nil {
 						mu.Lock()
@@ -577,7 +628,21 @@ func platformDashboard() error {
 					if e != nil {
 						return "", e
 					}
-					payload := map[string]any{"mode": "pc", "color": "000000"}
+					raw, err := hubRequest(conf, "/api/wallpaper", map[string]string{"operation": "get"})
+					if err != nil {
+						return "", err
+					}
+					var wallpaper struct {
+						Config WallpaperConfig `json:"config"`
+					}
+					if err := json.Unmarshal([]byte(raw), &wallpaper); err != nil {
+						return "", err
+					}
+					payload := map[string]any{
+						"mode": "pc", "color": "000000", "dim_percent": wallpaper.Config.DimPercent,
+						"blur_level": wallpaper.Config.BlurLevel, "day_night_auto": wallpaper.Config.DayNightAuto,
+						"night_dim_percent": wallpaper.Config.NightDimPercent, "slideshow_minutes": wallpaper.Config.SlideshowMinutes,
+					}
 					if conf.Wallpaper.Color != "" {
 						payload["color"] = conf.Wallpaper.Color
 					}
@@ -595,16 +660,6 @@ func platformDashboard() error {
 						payload["mode"] = "preset"
 						payload["preset"] = "03-dual-current.jpg"
 					case "Custom (web studio)":
-						raw, err := hubRequest(conf, "/api/wallpaper", map[string]string{"operation": "get"})
-						if err != nil {
-							return "", err
-						}
-						var wallpaper struct {
-							Config WallpaperConfig `json:"config"`
-						}
-						if err := json.Unmarshal([]byte(raw), &wallpaper); err != nil {
-							return "", err
-						}
 						if wallpaper.Config.CustomID == "" {
 							return "", fmt.Errorf("Open Custom / Crop studio to upload your first custom wallpaper.")
 						}
@@ -614,7 +669,7 @@ func platformDashboard() error {
 					if err := localWallpaperPayload(conf, payload); err != nil {
 						return "", err
 					}
-					raw, e := hubRequest(conf, "/api/wallpaper", payload)
+					raw, e = hubRequest(conf, "/api/wallpaper", payload)
 					if e != nil {
 						return "", e
 					}
@@ -627,11 +682,8 @@ func platformDashboard() error {
 					}
 					return "Wallpaper applied to TomTom", nil
 				})
-			case 2203, 2205:
-				route := "appearance"
-				if id == 2203 {
-					route = "appearance/wallpaper"
-				}
+			case 2203, 2205, 2206, 2490:
+				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance", 2206: "device/quiet", 2490: "integrations/agenda"}[id]
 				async(func() (string, error) {
 					exe, err := os.Executable()
 					if err != nil {
@@ -686,11 +738,7 @@ func platformDashboard() error {
 					lastSuccess = time.Time{}
 					state = dashboardStatus{}
 					mu.Unlock()
-					if err := startDirectTray(next); err != nil {
-						mu.Lock()
-						message = "Could not start Direct USB: " + err.Error()
-						mu.Unlock()
-					}
+
 				}
 				invalidate()
 			case 237:
@@ -794,7 +842,9 @@ func platformDashboard() error {
 				})
 			case 253:
 				notificationDuration := get(254)
-				notifications := NotificationConfig{Enabled: checked(250)}
+				notifications := NotificationConfig{Enabled: checked(250), SoundEnabled: checked(285)}
+				_, supportsMute := fields[286]
+				muted := checked(286)
 				for _, v := range strings.Split(get(251), "\n") {
 					if v = strings.TrimSpace(v); v != "" {
 						notifications.Excluded = append(notifications.Excluded, v)
@@ -843,6 +893,15 @@ func platformDashboard() error {
 					mu.Lock()
 					integrations = q
 					mu.Unlock()
+					if supportsMute {
+						mute := 0
+						if muted {
+							mute = 1
+						}
+						if _, e = hubCall(conf, fmt.Sprintf("mute %d", mute)); e != nil {
+							return "", e
+						}
+					}
 					if _, e = hubCall(conf, "ui-timeout notification "+notificationDuration); e != nil {
 						return "", e
 					}
@@ -987,12 +1046,9 @@ func platformDashboard() error {
 			return 1
 		case 0x135, 0x138:
 			gdi32.NewProc("SetTextColor").Call(wp, foreground)
-			if inCard[lp] {
-				gdi32.NewProc("SetBkColor").Call(wp, surface)
-				return cardBrush
-			}
-			gdi32.NewProc("SetBkColor").Call(wp, bg)
-			return brush
+			gdi32.NewProc("SetBkMode").Call(wp, 1)
+			gdi32.NewProc("SetBkColor").Call(wp, surface)
+			return cardBrush
 		case 0x133:
 			gdi32.NewProc("SetTextColor").Call(wp, foreground)
 			gdi32.NewProc("SetBkColor").Call(wp, inputBg)
@@ -1005,25 +1061,28 @@ func platformDashboard() error {
 			var client winRect
 			user32.NewProc("GetClientRect").Call(wnd, uintptr(unsafe.Pointer(&client)))
 			user32.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&client)), brush)
-			clientWidth, clientHeight := int(client.Right), int(client.Bottom)
+			clientWidth, clientHeight := dashboardWorkspaceWidth(int(client.Right)), int(client.Bottom)
+			sidebar := winRect{0, 0, dashboardSidebarWidth, client.Bottom}
+			user32.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&sidebar)), cardBrush)
 			draw := func(s string, x, y, w, h int, f, col uintptr) {
 				old, _, _ := gdi32.NewProc("SelectObject").Call(dc, f)
 				gdi32.NewProc("SetTextColor").Call(dc, col)
 				gdi32.NewProc("SetBkMode").Call(dc, 1)
-				r := winRect{int32(x), int32(y), int32(x + w), int32(y + h)}
+				r := winRect{int32(x + dashboardSidebarWidth), int32(y), int32(x + w + dashboardSidebarWidth), int32(y + h)}
 				user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(s))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x800|0x20|0x10)
 				gdi32.NewProc("SelectObject").Call(dc, old)
 			}
 			card := func(x, y, w, h int) {
 				old, _, _ := gdi32.NewProc("SelectObject").Call(dc, cardBrush)
 				oldPen, _, _ := gdi32.NewProc("SelectObject").Call(dc, borderPen)
-				gdi32.NewProc("RoundRect").Call(dc, uintptr(x), uintptr(y), uintptr(x+w), uintptr(y+h), 18, 18)
+				gdi32.NewProc("RoundRect").Call(dc, uintptr(x+dashboardSidebarWidth), uintptr(y), uintptr(x+w+dashboardSidebarWidth), uintptr(y+h), 18, 18)
 				gdi32.NewProc("SelectObject").Call(dc, old)
 				gdi32.NewProc("SelectObject").Call(dc, oldPen)
 			}
-			user32.NewProc("DrawIconEx").Call(dc, 25, 22, brandIcon, 34, 34, 0, 0, 3)
-			draw("FractureOS", 72, 19, 450, 44, titleFont, foreground)
-			draw("Your desk, at a glance  ·  v"+version, max(72, clientWidth-330), 29, 305, 28, normal, muted)
+			user32.NewProc("DrawIconEx").Call(dc, 16, 25, brandIcon, 30, 30, 0, 0, 3)
+			draw("FractureOS", 54-dashboardSidebarWidth, 22, 100, 36, normal, foreground)
+			draw("v"+version, 16-dashboardSidebarWidth, 62, dashboardSidebarWidth-20, 24, navFont, muted)
+			draw([]string{"Overview", "Clock & faces", "Connection", "Weather", "Notifications", "Updates"}[pageIndex], 25, 37, clientWidth-50, 55, titleFont, foreground)
 			mu.Lock()
 			st := state
 			note := message
@@ -1040,7 +1099,7 @@ func platformDashboard() error {
 				packet := preview
 				mu.Unlock()
 				previewX := leftCard.x + (leftCard.width-320)/2
-				if e := renderer.draw(dc, previewX, 142, packet); e != nil {
+				if e := renderer.draw(dc, previewX+dashboardSidebarWidth, 142, packet); e != nil {
 					draw(e.Error(), leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
 				}
 				summary := "Live home preview · rendered on this PC"
@@ -1080,7 +1139,13 @@ func platformDashboard() error {
 				weather := "Weather hidden or unavailable"
 				if st.WeatherLive && time.Since(last) < 10*time.Second {
 					weather = fmt.Sprintf("%.1f C  ·  %s", float64(st.Temperature)/10, weatherDescription(st.WeatherCode))
-					if st.Unusual {
+					if warning := weatherWarningName(st.WeatherWarning); warning != "" {
+						prefix := "Warning"
+						if st.WeatherAhead != 0 {
+							prefix = "Next 6 hours"
+						}
+						weather = prefix + " · " + warning
+					} else if st.Unusual {
 						weather += "  !"
 					}
 				}
@@ -1132,6 +1197,16 @@ func platformDashboard() error {
 					y += 8
 				}
 			}
+			for _, caption := range captions {
+				width := caption.width
+				for _, next := range captions {
+					if next.y == caption.y && next.x > caption.x {
+						width = min(width, next.x-caption.x-10)
+					}
+				}
+				bounds := dashboardControlBounds(caption.x, caption.y, width, 24, clientWidth)
+				draw(caption.text, bounds.x, bounds.y, bounds.width, bounds.height, normal, foreground)
+			}
 			if pageIndex == 4 {
 				draw(notificationStatus(), 25, clientHeight-80, clientWidth-50, 26, navFont, accent)
 			}
@@ -1142,33 +1217,41 @@ func platformDashboard() error {
 			mu.Lock()
 			alive = false
 			mu.Unlock()
+			cancel()
 			user32.NewProc("KillTimer").Call(wnd, 1)
 			user32.NewProc("PostQuitMessage").Call(0)
 			return 0
 		}
 		r, _, _ := user32.NewProc("DefWindowProcW").Call(wnd, uintptr(m), wp, lp)
 		return r
-	})
+	}
+	defer func() { dashboardWindowHandler = nil }()
 	cursor, _, _ := user32.NewProc("LoadCursorW").Call(0, 32512)
-	name := wide("FractureOSNativeDashboard")
-	wc := wndclass{Proc: callback, Instance: instance, Icon: brandIcon, Cursor: cursor, Background: brush, Name: name}
+	name := wide(dashboardWindowClass)
+	wc := wndclass{Proc: dashboardWindowProc, Instance: instance, Icon: brandIcon, Cursor: cursor, Background: brush, Name: name}
 	if atom, _, e := user32.NewProc("RegisterClassW").Call(uintptr(unsafe.Pointer(&wc))); atom == 0 {
 		return e
 	}
+	defer user32.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), instance)
+	windowWidth, windowHeight := 1060, 748
 	var work winRect
 	user32.NewProc("SystemParametersInfoW").Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
 	x, y := int(work.Left), int(work.Top)
-	if work.Right-work.Left > 922 {
-		x += (int(work.Right-work.Left) - 922) / 2
+	if width := int(work.Right - work.Left); width > 0 {
+		windowWidth = min(windowWidth, width)
+		x += (width - windowWidth) / 2
 	}
-	if work.Bottom-work.Top > 710 {
-		y += (int(work.Bottom-work.Top) - 710) / 2
+	if height := int(work.Bottom - work.Top); height > 0 {
+		windowHeight = min(windowHeight, height)
+		y += (height - windowHeight) / 2
 	}
 	var e error
-	hwnd, _, e = user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("FractureOS — Dashboard"))), 0x02cf0000, uintptr(x), uintptr(y), 922, 710, 0, 0, instance, 0)
+	hwnd, _, e = user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("FractureOS — Dashboard"))), 0x02cf0000, uintptr(x), uintptr(y), uintptr(windowWidth), uintptr(windowHeight), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return e
 	}
+	stopClose := context.AfterFunc(trayContext, func() { user32.NewProc("PostMessageW").Call(hwnd, 0x10, 0, 0) })
+	defer stopClose()
 	dwm := syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
 	if dwm.Find() == nil {
 		on := int32(1)
@@ -1177,9 +1260,6 @@ func platformDashboard() error {
 	buildPage()
 	user32.NewProc("ShowWindow").Call(hwnd, 1)
 	user32.NewProc("UpdateWindow").Call(hwnd)
-	var initialClient winRect
-	user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&initialClient)))
-	layoutChildren(int(initialClient.Right))
 	user32.NewProc("SetTimer").Call(hwnd, 1, 1000, 0)
 	initialConfig := c
 	async(func() (string, error) {
@@ -1188,7 +1268,7 @@ func platformDashboard() error {
 		for attempt := 0; attempt < 5; attempt++ {
 			initialConfig, e = readConfig()
 			if e == nil {
-				q, e = integrationGet(initialConfig)
+				q, e = integrationGetContext(windowCtx, initialConfig)
 			}
 			if e == nil || effectiveConnectionMode(initialConfig) != "direct" {
 				break
@@ -1201,7 +1281,7 @@ func platformDashboard() error {
 		mu.Lock()
 		integrations = q
 		mu.Unlock()
-		out, e := hubCall(initialConfig, "status")
+		out, e := hubCallContext(windowCtx, initialConfig, "status")
 		if e == nil {
 			var st dashboardStatus
 			e = json.Unmarshal([]byte(out), &st)

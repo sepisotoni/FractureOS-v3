@@ -24,6 +24,8 @@ Every release, by anyone (human or AI agent), follows this list in order. Do not
 - Download the two installers and matching renderer DLLs from the successful Windows run for the candidate. Put the installers in `build/inno/` and the DLLs in `build/windows-{amd64,arm64}/fracture-preview.dll`, respectively. Run `python3 tools/package-release.py`, then `(cd build/release && sha256sum -c SHA256SUMS)`. Publish the complete asset set together so the updater can verify both Windows installers as soon as the release is visible.
 - If the change touches wallpaper, preview, USB or the dashboards: walk through `docs/E2E-CHECKLIST.md` and mark each item pass / fail / not testable (and why)
 
+- In an upgrade from the prior release, check access to every bundled app (Clock tools, Weather, Media, Agenda, Settings) and preserve the configured face, hour-only setting, menu timeout, pairing, and enabled integrations. Windows Setup updates the Windows app. Check that the matching device deployment tools are in the portable ZIP and that installed Windows can retrieve that ZIP by its published checksum. Check that the device deployer retains the shared settings and assets outside the release slot.
+
 ## 3. Publish
 1. Open a PR into `main`; merge only when section 2 is green.
 2. Tag `vX.Y.Z[.W]` on the merge commit. Publish the GitHub release as a **prerelease** first.

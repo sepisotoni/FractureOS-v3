@@ -5,7 +5,7 @@
     <strong>Turns a classic TomTom ONE (v6) into a crisp, zero-bloat bedside &amp; desk companion — now with Direct USB PC hosting and a frosted glass dashboard.</strong>
   </p>
   <p>
-    <a href="https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.18"><img src="https://img.shields.io/badge/prerelease-v0.1.18-62d1f8?style=for-the-badge" alt="Prerelease v0.1.18"></a>
+    <a href="https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.19"><img src="https://img.shields.io/badge/prerelease-v0.1.19-62d1f8?style=for-the-badge" alt="Prerelease v0.1.19"></a>
     <img src="https://img.shields.io/badge/host-Go%201.22%20%2B%20Win32-00ADD8?style=for-the-badge" alt="Go 1.22 and Win32">
     <img src="https://img.shields.io/badge/device-C%20Framebuffer-1f2937?style=for-the-badge" alt="C Framebuffer">
     <img src="https://img.shields.io/badge/hardware-TomTom%20ONE%20v6-f28c68?style=for-the-badge" alt="TomTom ONE v6">
@@ -34,17 +34,17 @@
 Install using PowerShell (runs the verified Inno Setup `.exe` installer and creates a single **FractureOS** Start menu shortcut):
 
 ```powershell
-irm https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.18/install/install.ps1 | iex
+irm https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.19/install/install.ps1 | iex
 ```
 
-Or download `fracture-v0.1.18-windows-amd64-setup.exe` or the ARM64 equivalent and verify it against `SHA256SUMS`. [v0.1.18 prerelease](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.18)
+Or download `fracture-v0.1.19-windows-amd64-setup.exe` or the ARM64 equivalent and verify it against `SHA256SUMS`. [v0.1.19 prerelease](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.19)
 
 ### Linux (Host / USB Hub — x86-64 / ARM64)
 
 On the Linux machine connected to your TomTom:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.18/install/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.19/install/install.sh | sh
 ```
 
 Then deploy the C clock binary to the USB-connected TomTom (requires Python 3 on the Linux host) and open Settings:
@@ -77,15 +77,15 @@ fracture pair-info
 
 In Windows **FractureOS → Connection** (or web **System**): select **Remote Linux hub**, paste `https://192.168.101.105:47831`, the SHA-256 fingerprint, and bearer token, then save.
 
-### v0.1.18.1 development candidate
+### Windows and TomTom updates
 
-![Resizable FractureOS v0.1.18.1 dashboard on a Windows runner, with the TomTom disconnected](docs/images/windows-dashboard-v0181.png)
+![FractureOS v0.1.19 Windows dashboard, with sidebar navigation](docs/images/windows-dashboard-v019.png)
 
 - The native Windows app is built in Go using Win32 and GDI. Its clock renderer is a small C DLL shared with the TomTom. The setup program is built with Inno Setup.
 - **Clock & faces** offers hour-only display at `:00` and menu timeout. Set a positive timeout to return to Home after inactivity. A value of `0` disables this, and the active player and lyrics pages stay open.
 - **Appearance → Wallpaper** stages a preview before applying. In Direct USB, PC wallpaper follows the Windows desktop automatically. With a remote Linux hub, **Use this PC’s wallpaper** sends and saves a copy of the Windows desktop image.
 - Web **Overview → View TomTom screen** captures the current display on request. The Windows Home preview renders locally. **Weather** can search for a city or town, or take coordinates directly.
-- For intentional device updates, run `fracture device install` from the Linux host installation. The v0.1.18.1 Windows portable ZIP also includes the USB deployment files for `fracture.exe device install` with Python 3. Updating the Windows dashboard and updating the TomTom are separate steps.
+- For intentional device updates, run `fracture device install` from the Linux host installation. From v0.1.19 on Windows, run `fracture.exe device install` with Python 3 and the TomTom connected over USB. The installed app fetches the matching portable ZIP and checks its published SHA-256. The portable ZIP already contains the tools. Updating the companion and updating the TomTom are separate actions.
 
 ---
 
@@ -116,6 +116,17 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 
 - **Home Screen**: Short **Power** press opens **Apps** (`Home`, `Clock`, `Media`, `Weather`, `Today`, `Settings`). Tap screen opens **Quick settings** (brightness, theme, battery/charging & hub link state).
 - **Power Hold Gestures** *(acts on release)*: `< 1.5s` selects · `1.5–3s` goes back · `3–4.5s` returns Home · `4.5–7s` cancels · `7s+` requests suspend. Double Power press returns Home.
+
+### New in v0.1.19
+
+- **Time format** is available under TomTom **Settings**, web **Device**, and Windows **Clock & faces**. Choose 12-hour with AM/PM, 24-hour, or each face's own format. This preserves the hour-only display at `:00`.
+- **Windows dashboard** opens from the tray or Start menu. Closing the window releases its controls and preview and leaves the tray running. Use **Exit** in the tray menu to stop the app.
+- **TomTom Quick settings** opens with a tap from Home. Adjust brightness, mute notifications, or toggle Bedside. **More** opens Theme, Weather, Agenda, and Settings. Tap to move between tiles and press Power to select.
+- **Device → Quiet hours and bedside** sets a schedule in TomTom local time. Choose notification mute or automatic Bedside. Bedside uses its own brightness and a clean face. Timers and alarms still show visual alerts. On Windows, open **Clock & faces → Quiet hours and bedside**.
+- **Weather** shows a warning for a current condition or one expected within six hours. **Unusual conditions only** limits the home weather display to warnings. The warnings are based on Open-Meteo conditions and configured thresholds. Consult local authorities for official alerts.
+- **Integrations → Upcoming events** shows up to eight events across one to seven days from a private HTTPS ICS feed. Optional silent reminders appear before timed events while the hub and TomTom are connected. Quiet hours and manual mute also suppress those reminders.
+- **Notifications** keeps per-app filtering, display duration, manual mute, and optional chimes. Quiet hours for the TomTom also apply to forwarded webhooks.
+- **Appearance → Wallpaper** includes day and night brightness, menu glass strength, and a solid backing for the clock digits. **Clock & faces → Custom / Crop studio** opens these controls from the Windows app.
 
 ### Essential CLI Commands
 

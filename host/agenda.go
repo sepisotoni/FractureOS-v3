@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -31,21 +32,26 @@ const (
 )
 
 type AgendaConfig struct {
-	Enabled      bool   `json:"enabled"`
-	FeedURL      string `json:"feed_url"`
-	MaxEvents    int    `json:"max_events"`
-	ShowLocation bool   `json:"show_location"`
+	Enabled         bool   `json:"enabled"`
+	FeedURL         string `json:"feed_url"`
+	MaxEvents       int    `json:"max_events"`
+	ShowLocation    bool   `json:"show_location"`
+	Days            int    `json:"days"`
+	ReminderMinutes int    `json:"reminder_minutes"`
 }
 
 type agendaEvent struct {
 	At       time.Time `json:"at"`
+	Day      string    `json:"day,omitempty"`
+	ID       string    `json:"id,omitempty"`
 	Title    string    `json:"title"`
 	Location string    `json:"location,omitempty"`
 	AllDay   bool      `json:"all_day,omitempty"`
 }
 
 type agendaUpdate struct {
-	Events []agendaEvent `json:"events"`
+	Events   []agendaEvent `json:"events"`
+	Reminder *agendaEvent  `json:"reminder,omitempty"`
 }
 
 func defaultAgenda() AgendaConfig {
@@ -58,6 +64,9 @@ func nAgendaIndex(value string) bool {
 }
 
 func validateAgenda(a AgendaConfig) error {
+	if a.Days < 0 || a.Days > 7 || a.ReminderMinutes < 0 || a.ReminderMinutes > 60 {
+		return errors.New("agenda supports 1 to 7 days and reminders up to 60 minutes ahead")
+	}
 	if a.MaxEvents < 1 || a.MaxEvents > maxAgendaEvents {
 		return errors.New("agenda event limit must be between 1 and 8")
 	}
@@ -126,7 +135,7 @@ func parseAgenda(data []byte, config AgendaConfig, now time.Time) ([]agendaEvent
 	}
 	localNow := now.In(time.Local)
 	startOfDay := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.Local)
-	endOfDay := startOfDay.AddDate(0, 0, 1)
+	endOfDay := startOfDay.AddDate(0, 0, max(1, config.Days))
 
 	events := cal.Events()
 	masters := make(map[string]*ics.VEvent)
@@ -202,19 +211,19 @@ func parseAgenda(data []byte, config AgendaConfig, now time.Time) ([]agendaEvent
 			result = append(result, occurrence{event, start})
 		}
 		if len(result) > maxAgendaItems {
-			return nil, errors.New("agenda has too many daily event instances")
+			return nil, errors.New("agenda has too many event instances")
 		}
 		next := set.After(after.Add(-time.Second), true)
 		occurrenceCount := 0
 		for !next.IsZero() && next.Before(endOfDay) {
 			occurrenceCount++
 			if occurrenceCount > 128 {
-				return nil, errors.New("agenda recurrence has too many daily occurrences")
+				return nil, errors.New("agenda recurrence has too many occurrences")
 			}
 			if (allDay && !next.Before(startOfDay)) || (!allDay && !next.Before(localNow)) {
 				result = append(result, occurrence{event, next.In(time.Local)})
 				if len(result) > maxAgendaItems {
-					return nil, errors.New("agenda has too many daily event instances")
+					return nil, errors.New("agenda has too many event instances")
 				}
 			}
 			next = set.After(next, false)
@@ -286,7 +295,14 @@ func parseAgenda(data []byte, config AgendaConfig, now time.Time) ([]agendaEvent
 			continue
 		}
 		seen[key] = struct{}{}
+		day := ""
+		if !item.at.In(time.Local).Before(startOfDay.AddDate(0, 0, 1)) {
+			day = item.at.In(time.Local).Format("Mon")
+		}
+		digest := sha256.Sum256([]byte(key))
 		out = append(out, agendaEvent{
+			Day:      day,
+			ID:       hex.EncodeToString(digest[:8]),
 			At:       item.at,
 			Title:    title,
 			Location: location,
@@ -340,6 +356,9 @@ func agendaDeviceCommand(index int, event agendaEvent) string {
 	if !event.AllDay {
 		timeLabel = event.At.In(time.Local).Format("15:04")
 	}
+	if event.Day != "" {
+		timeLabel = event.Day + " " + strings.ToLower(timeLabel)
+	}
 	return fmt.Sprintf("agenda-item %d,%s,%s,%s", index, asciiHex(timeLabel), title, location)
 }
 
@@ -360,6 +379,30 @@ func registerAgenda(mux *http.ServeMux, b *Broker, token string) {
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&update) != nil || len(update.Events) > maxAgendaEvents {
 			http.Error(w, "invalid agenda update", http.StatusBadRequest)
+			return
+		}
+		if event := update.Reminder; event != nil {
+			c, err := readConfig()
+			if err != nil || !c.Agenda.Enabled || c.Agenda.ReminderMinutes == 0 {
+				http.Error(w, "agenda reminders are disabled", http.StatusConflict)
+				return
+			}
+			until := time.Until(event.At)
+			command := "agenda-remind " + event.ID + " " + asciiHex(event.Title)
+			if len(update.Events) != 0 || event.AllDay || event.Title == "" || len(event.Title) > 48 || until <= 0 || until > time.Duration(c.Agenda.ReminderMinutes)*time.Minute || validateCommand(command) != nil {
+				http.Error(w, "invalid reminder", http.StatusBadRequest)
+				return
+			}
+			out, err := b.call(command)
+			if err != nil {
+				http.Error(w, "reminder delivery failed", http.StatusBadGateway)
+				return
+			}
+			if strings.TrimSpace(out) != "OK" {
+				http.Error(w, "another notification is showing", http.StatusConflict)
+				return
+			}
+			fmt.Fprint(w, "OK")
 			return
 		}
 		commands := []string{"agenda-clear"}
@@ -387,40 +430,69 @@ func agendaWorker() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var fetched time.Time
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
 	var config AgendaConfig
+	var events []agendaEvent
+	var sent = make(map[string]time.Time)
+	visible := false
+	published := false
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
 	for {
 		c, err := readConfig()
 		if err != nil {
 			return err
 		}
-		if !c.Agenda.Enabled {
+		status, err := hubCallContext(ctx, c, "status")
+		var state struct {
+			AgendaView bool `json:"agenda_view"`
+		}
+		if !c.Agenda.Enabled || err != nil || json.Unmarshal([]byte(status), &state) != nil ||
+			(!state.AgendaView && c.Agenda.ReminderMinutes == 0) {
 			return nil
 		}
 		if c.Agenda != config {
 			config = c.Agenda
 			fetched = time.Time{}
 		}
-		if time.Since(fetched) >= 15*time.Minute {
-			events, fetchErr := fetchAgenda(ctx, config, time.Now())
-			if fetchErr != nil {
-				_, _ = hubRequest(c, "/api/agenda", agendaUpdate{})
-				fmt.Fprintln(os.Stderr, "agenda:", fetchErr)
-				fetched = time.Now()
-			} else if _, err = hubRequest(c, "/api/agenda", agendaUpdate{Events: events}); err != nil {
-				fmt.Fprintln(os.Stderr, "agenda: device update failed")
-				fetched = time.Now()
-			} else {
-				fetched = time.Now()
+		now := time.Now()
+		refresh := now.Sub(fetched) >= 15*time.Minute
+		if refresh {
+			events, err = fetchAgenda(ctx, config, now)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "agenda:", err)
+			}
+			fetched = now
+		}
+		if visible && !state.AgendaView {
+			_, _ = hubRequestContext(ctx, c, "/api/agenda", agendaUpdate{})
+			published = false
+		}
+		visible = state.AgendaView
+		upcoming := make([]agendaEvent, 0, len(events))
+		now = time.Now()
+		for id, at := range sent {
+			if !at.After(now) {
+				delete(sent, id)
 			}
 		}
-		status, err := hubCall(c, "status")
-		var state struct {
-			AgendaView bool `json:"agenda_view"`
+		for _, event := range events {
+			if event.At.After(now) || event.AllDay {
+				upcoming = append(upcoming, event)
+			}
+			until := event.At.Sub(now)
+			if event.AllDay || until <= 0 || until > time.Duration(config.ReminderMinutes)*time.Minute || !sent[event.ID].IsZero() {
+				continue
+			}
+			if _, err := hubRequestContext(ctx, c, "/api/agenda", agendaUpdate{Reminder: &event}); err == nil {
+				sent[event.ID] = event.At
+			}
 		}
-		if err != nil || json.Unmarshal([]byte(status), &state) != nil || !state.AgendaView {
-			return nil
+		if visible && (refresh || !published || len(upcoming) != len(events)) {
+			_, err := hubRequestContext(ctx, c, "/api/agenda", agendaUpdate{Events: upcoming})
+			published = err == nil
+			if published {
+				events = upcoming
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -470,7 +542,7 @@ func agendaSupervisor(ctx context.Context, b *Broker) {
 				var status struct {
 					AgendaView bool `json:"agenda_view"`
 				}
-				needed = callErr == nil && json.Unmarshal([]byte(out), &status) == nil && status.AgendaView
+				needed = callErr == nil && json.Unmarshal([]byte(out), &status) == nil && (status.AgendaView || c.Agenda.ReminderMinutes > 0)
 			}
 			if !needed {
 				stop()

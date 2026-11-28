@@ -542,7 +542,7 @@
     <aside class="sidebar" aria-label="Main navigation">
       <div class="brand">
         <img src="/fracture.svg" alt="">
-        <div><div class="brand-name">FractureOS</div><div class="brand-sub">TomTom companion · 0.1.18.1</div></div>
+        <div><div class="brand-name">FractureOS</div><div class="brand-sub">TomTom companion · 0.1.19</div></div>
       </div>
       <div class="nav-group">
         <div class="nav-label">Main</div>
@@ -653,10 +653,23 @@
               <div class="field"><label for="profile">Clock mode</label><select id="profile"><option value="minimal">Minimal</option><option value="desk">Desk with host metrics</option><option value="bedside">Bedside — dim and quiet</option></select></div>
               <div class="field"><label for="theme">Color theme</label><input id="theme" list="themeNames" value="teal"><datalist id="themeNames"><option value="midnight"><option value="teal"><option value="amber"><option value="blue"></datalist></div>
               <div class="field"><label for="brightness">Brightness (1–100)</label><input id="brightness" type="number" min="1" max="100" value="30"></div>
+              <div class="field"><label for="clockFormat">Time format</label><select id="clockFormat"><option value="0">Face default</option><option value="12">12 hour (AM/PM)</option><option value="24">24 hour</option></select></div>
               <div class="field"><label for="offset">UTC offset in minutes</label><input id="offset" type="number" min="-720" max="840" value="0"><p class="help">Automatic daylight-saving transitions are not available yet.</p></div>
             </div>
             <div class="buttons"><button class="button primary" id="apply" type="button">Apply clock settings</button></div>
             <p class="help">Power gestures: short press selects; 1.5 seconds goes back; 3 seconds returns home; 4.5–7 seconds cancels; 7 seconds or longer requests suspend.</p>
+          </section>
+          <section class="card" id="cardQuiet">
+            <div class="card-head"><div class="card-icon"><svg><use href="#i-clock"/></svg></div><div><h2 class="card-title">Quiet hours and bedside</h2><p class="card-description">Uses TomTom local time, even offline. Timers and alarms still show their visual alerts.</p></div></div>
+            <div class="grid">
+              <div class="field"><label for="deviceQuietMode">Schedule</label><select id="deviceQuietMode"><option value="0">Off</option><option value="1">Mute notifications</option><option value="2">Switch to bedside</option></select></div>
+              <div class="field"><label for="deviceQuietStart">Starts</label><input id="deviceQuietStart" type="time" value="22:00"></div>
+              <div class="field"><label for="deviceQuietEnd">Ends</label><input id="deviceQuietEnd" type="time" value="07:00"></div>
+              <div class="field"><label for="bedsideBrightness">Bedside brightness (1–100)</label><input id="bedsideBrightness" type="number" min="1" max="100" value="5"></div>
+            </div>
+            <label class="check-row"><input id="deviceMute" type="checkbox">Mute TomTom notifications now</label>
+            <p class="help" id="deviceMuteStatus"></p>
+            <div class="buttons"><button class="button primary" id="saveQuiet" type="button">Save quiet hours</button></div>
           </section>
           <section class="card">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-sliders"/></svg></div><div><h2 class="card-title">Device features</h2><p class="card-description">Disable optional services you do not use.</p></div></div>
@@ -749,6 +762,15 @@
                 <div id="wallpaperHistoryGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px"></div>
               </div>
             </div>
+            <div class="grid" style="margin-top:14px">
+              <div class="field"><label for="wallpaperStyleDim">Backdrop brightness (<span id="wallpaperStyleDimVal">68%</span>)</label><input id="wallpaperStyleDim" type="range" min="20" max="120" value="68"></div>
+              <div class="field"><label for="wallpaperBlur">Menu frosted glass (<span id="wallpaperBlurVal">50%</span>)</label><input id="wallpaperBlur" type="range" min="0" max="100" value="50"></div>
+              <div class="field"><label for="wallpaperSlideshow">Slideshow rotation</label><select id="wallpaperSlideshow"><option value="0">Off</option><option value="5">Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></div>
+            </div>
+            <label class="check-row" style="margin-top:8px"><input id="wallpaperDayNight" type="checkbox">Auto-dim wallpaper at night (19:00–07:00)</label>
+            <div class="field"><label for="wallpaperNightDim">Night backdrop brightness (20–100%)</label><input id="wallpaperNightDim" type="number" min="20" max="100" value="45"></div>
+            <label class="check-row"><input id="wallpaperContrast" type="checkbox">Add a solid backing behind the digits</label>
+            <div class="buttons"><button class="button" id="saveWallpaperContrast" type="button">Apply clock contrast</button></div>
             <div id="wallpaperStatus" class="help" role="status" style="margin-top:14px"></div>
             <div class="buttons" style="margin-top:8px"><button class="button primary" id="applyWallpaper" type="button" disabled>Apply to TomTom</button><button class="button" id="discardWallpaper" type="button" disabled>Discard changes</button><button class="button" id="restoreWallpaper" type="button" disabled>Restore previous</button><button class="button" id="syncPcWallpaper" type="button">Re-sync TomTom</button></div>
             <p class="help">Choosing a wallpaper only previews it here. Nothing is sent to your TomTom until you press Apply; Restore goes back to the previous selection.</p>
@@ -769,16 +791,18 @@
               <div class="field"><label for="weatherLongitude">Longitude</label><input id="weatherLongitude" type="number" step="0.0001" min="-180" max="180"></div>
               <div class="field"><label for="weatherMode">Show on the clock</label><select id="weatherMode"><option value="0">Off</option><option value="1">Unusual conditions only</option><option value="2">Always</option></select></div>
             </div>
-            <details><summary>Unusual weather thresholds</summary><div class="grid" style="margin-top:12px"><div class="field"><label for="weatherHot">Hot temperature (°C)</label><input id="weatherHot" type="number"></div><div class="field"><label for="weatherCold">Cold temperature (°C)</label><input id="weatherCold" type="number"></div><div class="field"><label for="weatherWind">Strong gusts (km/h)</label><input id="weatherWind" type="number" min="1"></div></div><p class="help">Thunderstorms, heavy/freezing rain and heavy snow also count. Conditions are modeled estimates, not official emergency alerts.</p></details>
+            <details><summary>Unusual weather thresholds</summary><div class="grid" style="margin-top:12px"><div class="field"><label for="weatherHot">Hot temperature (°C)</label><input id="weatherHot" type="number"></div><div class="field"><label for="weatherCold">Cold temperature (°C)</label><input id="weatherCold" type="number"></div><div class="field"><label for="weatherWind">Strong gusts (km/h)</label><input id="weatherWind" type="number" min="1"></div></div><p class="help">Shows current warnings or the first qualifying condition in the next six hours. These are forecast estimates. Check local weather authorities for official alerts.</p></details>
             <div class="buttons"><button class="button primary" id="saveWeather" type="button">Save weather settings</button></div>
             <p class="help">Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> under CC BY 4.0. Location data from GeoNames.</p>
           </section>
           <section class="card" id="cardAgenda">
-            <div class="card-head"><div class="card-icon"><svg><use href="#i-clock"/></svg></div><div><h2 class="card-title">Today agenda</h2><p class="card-description">A private, read-only calendar summary. Nothing is fetched until the TomTom Today page is open.</p></div></div>
+            <div class="card-head"><div class="card-icon"><svg><use href="#i-clock"/></svg></div><div><h2 class="card-title">Upcoming events</h2><p class="card-description">Read-only ICS events. The hub fetches while Agenda is open or reminders are enabled.</p></div></div>
             <label class="check-row"><input id="agendaEnabled" type="checkbox">Enable the agenda feed</label>
             <div class="field"><label for="agendaURL">ICS feed URL (HTTPS)</label><input id="agendaURL" type="url" autocomplete="off" placeholder="https://calendar.example/calendar.ics"><p class="help">The URL is saved only in the host's local settings and is not included in logs.</p></div>
             <div class="grid" style="margin-top:12px">
               <div class="field"><label for="agendaLimit">Upcoming events to show (1–8)</label><input id="agendaLimit" type="number" min="1" max="8" value="5"></div>
+              <div class="field"><label for="agendaDays">Days to include (1–7)</label><input id="agendaDays" type="number" min="1" max="7" value="1"></div>
+              <div class="field"><label for="agendaReminder">Remind me before events (minutes, 0 is off)</label><input id="agendaReminder" type="number" min="0" max="60" value="0"></div>
               <div><label class="check-row"><input id="agendaLocation" type="checkbox">Include event locations</label></div>
             </div>
             <div class="buttons"><button class="button primary" id="saveAgenda" type="button">Save agenda settings</button></div>
@@ -786,6 +810,7 @@
           <section class="card" id="cardNotifications">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-bell"/></svg></div><div><h2 class="card-title">Notifications</h2><p class="card-description">Forwarding is opt-in. The app keeps no notification history; new text and app logos go to your paired host and TomTom.</p></div></div>
             <label class="check-row"><input id="notificationsEnabled" type="checkbox">Enable the authenticated notification webhook</label>
+            <label class="check-row"><input id="notificationsSound" type="checkbox">Play chime on TomTom when a notification arrives</label>
             <div class="grid">
               <div class="field"><label for="notificationsExcluded">Block these apps (names or Windows app IDs)</label><textarea id="notificationsExcluded" rows="4" placeholder="Example: Calendar"></textarea></div>
               <div class="field"><label for="notificationsAllowed">Allow-list apps</label><textarea id="notificationsAllowed" rows="4" placeholder="Example: WhatsApp"></textarea></div>
@@ -843,7 +868,7 @@
       </main>
 
       <footer class="pane-footer">
-        <div class="pane-footer-left"><span class="status-dot live" id="footerDot"></span><span id="footerSummary">FractureOS 0.1.18.1 · Dual-mode companion</span></div>
+        <div class="pane-footer-left"><span class="status-dot live" id="footerDot"></span><span id="footerSummary">FractureOS 0.1.19 · Dual-mode companion</span></div>
         <div class="pane-footer-actions">
           <button class="button sm" id="refresh" type="button">Refresh status</button>
           <button class="button sm primary" type="button" data-go="integrations">Manage integrations</button>
@@ -940,13 +965,14 @@
       return el ? el.dataset.view : "dashboard";
     }
     const SECTIONS = { appearance: ["faces", "wallpaper"] };
+    const CARD_ROUTES = { device: { quiet: "cardQuiet" }, integrations: { agenda: "cardAgenda" } };
     function parseRoute(text) {
       const m = ROUTE_RE.exec(text || "");
       if (!m) return null;
       let page = m[1], section = m[2] || "";
       if (page === "wallpaper") { page = "appearance"; section = "wallpaper"; } /* legacy launch alias */
       if (!viewMeta[page]) return null;
-      if (section && !(SECTIONS[page] || []).includes(section)) section = "";
+      if (section && !(SECTIONS[page] || []).includes(section) && !CARD_ROUTES[page]?.[section]) section = "";
       return { page, section };
     }
     function setSection(page, section) {
@@ -979,7 +1005,11 @@
         refresh().catch(error => { $("status").textContent = error.message; });
       }
       if (SECTIONS[name]) setSection(name, section || SECTIONS[name][0]);
-      else history.replaceState(null, "", location.pathname + "#" + name);
+      else {
+        history.replaceState(null, "", location.pathname + "#" + name + (section ? "/" + section : ""));
+        const card = CARD_ROUTES[name]?.[section];
+        if (card) $(card).scrollIntoView?.({block:"start"});
+      }
       if (name === "dashboard" || (name === "appearance" && (section || "faces") === "faces")) drawActivePreviews();
     }
     document.querySelectorAll(".subtabs [data-section]").forEach(b => b.addEventListener("click", () => setSection("appearance", b.dataset.section)));
@@ -987,6 +1017,7 @@
     window.addEventListener("hashchange", () => { const r = parseRoute(location.hash.slice(1)); if (r) setView(r.page, r.section); });
     document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => setView(button.dataset.page)));
     document.querySelectorAll("[data-go]").forEach(button => button.addEventListener("click", () => setView(button.dataset.go)));
+    const warningNames = ["", "Thunderstorms", "Heavy rain", "Ice or snow", "High heat", "Low temperature", "Strong gusts"];
     function weatherName(code) {
       return ({0:"Clear",1:"Mostly clear",2:"Partly cloudy",3:"Overcast",45:"Fog",48:"Rime fog",51:"Light drizzle",53:"Drizzle",55:"Heavy drizzle",56:"Light freezing drizzle",57:"Heavy freezing drizzle",61:"Light rain",63:"Rain",65:"Heavy rain",66:"Light freezing rain",67:"Heavy freezing rain",71:"Light snow",73:"Snow",75:"Heavy snow",77:"Snow grains",80:"Light rain showers",81:"Rain showers",82:"Heavy rain showers",85:"Snow showers",86:"Heavy snow showers",95:"Thunderstorm",96:"Thunderstorm with hail",99:"Thunderstorm with heavy hail"})[code] || "Unknown";
     }
@@ -1039,7 +1070,7 @@
       const th = (liveTheme && Object.keys(liveTheme).length) ? { ...tBase, ...liveTheme } : tBase;
 
       const nowMs = Date.now();
-      const clock = computeClockDisplay(nowMs, s, { format: Number(f.time_format) || 12, colon: !!f.colon, blink: !!f.blink, hourOnly: !!f.hour_only });
+      const clock = computeClockDisplay(nowMs, s, { format: Number(s.clock_format || f.time_format) || 12, colon: !!f.colon, blink: !!f.blink, hourOnly: !!f.hour_only });
       const bedside = s.profile === "bedside";
       const appearance = Number(s.appearance || 0);
       const day = !bedside && (appearance === 1 || (appearance === 2 && clock.hh24 >= 7 && clock.hh24 < 19));
@@ -1058,21 +1089,30 @@
       const metricsCount = (s.profile === "desk" && s.telemetry !== 0)
         ? ((s.cpu >= 0 ? 1 : 0) + (s.ram >= 0 ? 1 : 0) + (s.traffic >= 0 ? 1 : 0) + (s.cpu_temp_tenths >= -500 ? 1 : 0))
         : 0;
-      const hasWeather = !!s.weather_live && Number(s.weather || 0) !== 0 && (Number(s.weather) === 2 || !!s.weather_unusual);
+      const hasWeather = !!s.weather_live && Number(s.weather || 0) !== 0 && (Number(s.weather) === 2 || !!s.weather_unusual || !!s.weather_warning);
       const hasMusic = !!s.media_enabled && !!s.media_title;
       const hasExtras = hasWeather || hasMusic;
       const activityCount = (s.timer_seconds > 0 ? 1 : 0) + ((s.stopwatch_seconds > 0 || s.stopwatch_running) ? 1 : 0) + (s.alarm_hour >= 0 ? 1 : 0);
       const dh = (!metricsCount && !hasExtras) ? 0 : (metricsCount && hasMusic && hasWeather ? 72 : 54);
-      const statusH = s.notification_active ? 96 : ((activityCount ? 26 : 0) + dh + ((activityCount || dh) ? 8 : 0));
+      const statusH = bedside ? 0 : s.notification_active ? 96 : ((activityCount ? 26 : 0) + dh + ((activityCount || dh) ? 8 : 0));
       const height = 240 - statusH;
 
-      ctx.fillStyle = (wpState && wpState.config && wpState.config.mode === "color" && wpState.config.color) ? ("#" + wpState.config.color) : bgCol;
+      ctx.fillStyle = (!bedside && wpState && wpState.config && wpState.config.mode === "color" && wpState.config.color) ? ("#" + wpState.config.color) : bgCol;
       ctx.fillRect(0, 0, 320, 240);
-      if (wpPreviewImg && wpState && wpState.config && wpState.config.mode !== "color") {
+      if (!bedside && wpPreviewImg && wpState && wpState.config && wpState.config.mode !== "color") {
         ctx.save();
-        ctx.filter = "brightness(68%)";
+        const settings = wpState.config;
+        const dim = settings.dim_percent || 68;
+        const night = settings.day_night_auto && (clock.hh24 >= 19 || clock.hh24 < 7);
+        ctx.filter = `brightness(${night ? Math.min(dim, settings.night_dim_percent || 45) : dim}%)`;
         ctx.drawImage(wpPreviewImg, 0, 0, 320, 240);
         ctx.restore();
+        if (s.wallpaper_contrast) {
+          ctx.fillStyle = bgCol;
+          ctx.beginPath();
+          ctx.roundRect(2, 1, 316, height - 2, 15);
+          ctx.fill();
+        }
       }
 
       // face_draw_height(t, height)
@@ -1175,6 +1215,14 @@
         ctx.fillText(clock.ssStr, 308, height - 18);
       }
 
+      if (Number(s.clock_format || f.time_format) === 12 && (Number(s.clock_format) === 12 || f.show_ampm)) {
+        ctx.font = '600 11px "Segoe UI", monospace';
+        ctx.textAlign = "right";
+        ctx.textBaseline = "top";
+        ctx.fillStyle = labelCol;
+        ctx.fillText(clock.hh24 < 12 ? "AM" : "PM", 308, height - (f.show_seconds ? 38 : 20));
+      }
+
       // Bottom Dock (status_draw from device/src/media.h) — pure #000 with 1px divider
       if (statusH > 0) {
         const dockTop = height;
@@ -1259,10 +1307,10 @@
             ctx.font = '600 11px "Segoe UI", monospace';
             ctx.textAlign = "left";
             ctx.textBaseline = "top";
-            ctx.fillText(`${Math.round(s.temperature_tenths / 10)} C`, ex + 27, ey + 2);
+            ctx.fillText(s.weather_warning ? (s.weather_ahead ? "Soon" : "Warning") : `${Math.round(s.temperature_tenths / 10)} C`, ex + 27, ey + 2);
             if (!hasMusic || !metricsCount) {
               ctx.fillStyle = mutedCol;
-              ctx.fillText(weatherName(s.weather_code).slice(0, 16), ex, ey + 22);
+              ctx.fillText((warningNames[s.weather_warning] || weatherName(s.weather_code)).slice(0, 16), ex, ey + 22);
             }
           }
         }
@@ -1374,7 +1422,7 @@
       const cards = [
         { name: "Weather", on: !!(integrations && integrations.weather && integrations.weather.enabled), icon: "#i-cloud" },
         { name: "Notifications", on: !!(integrations && integrations.notifications && integrations.notifications.enabled), icon: "#i-bell" },
-        { name: "Today Agenda", on: !!(integrations && integrations.agenda && integrations.agenda.enabled), icon: "#i-clock" },
+        { name: "Agenda", on: !!(integrations && integrations.agenda && integrations.agenda.enabled), icon: "#i-clock" },
         { name: "Media & Audio", on: !!(config.media_enabled || (integrations && integrations.audio && integrations.audio.enabled)), icon: "#i-link" }
       ];
       for (const c of cards) {
@@ -1400,6 +1448,16 @@
       try { liveFace = JSON.parse(await cmd("face-get")); } catch {}
       try { liveTheme = JSON.parse(await cmd("theme-get")); } catch {}
       for (const key of ["profile", "theme", "brightness", "offset", "face"]) $(key).value = s[key];
+      $("profile").value = s.configured_profile || s.profile;
+      $("clockFormat").value = s.clock_format ?? 0;
+      $("clockFormat").disabled = s.clock_format === undefined;
+      $("deviceQuietMode").value = s.quiet_mode ?? 0;
+      $("deviceQuietStart").value = minutesText(s.quiet_start ?? 1320);
+      $("deviceQuietEnd").value = minutesText(s.quiet_end ?? 420);
+      $("bedsideBrightness").value = s.bedside_brightness ?? 5;
+      $("deviceMute").checked = !!s.muted;
+      $("deviceMuteStatus").textContent = s.notifications_muted ? "Notifications are muted on the TomTom." : "";
+      $("wallpaperContrast").checked = !!s.wallpaper_contrast;
       lastStatus = s;
       updateDashboard(s);
       for (const [id, key] of [["featureTelemetry", "telemetry"], ["featureMedia", "media_enabled"], ["featureNotifications", "notifications"]]) $(id).checked = !!s[key];
@@ -1445,7 +1503,7 @@
       } else {
         $("metricsStateNote").textContent = "Streaming while Desk mode is visible";
       }
-      $("dashWeather").textContent = s.weather_live ? `${weatherName(s.weather_code)} · ${(s.temperature_tenths / 10).toFixed(1)} °C` : "No fresh reading";
+      $("dashWeather").textContent = s.weather_warning ? `${s.weather_ahead ? "Next 6 hours" : "Warning"} · ${warningNames[s.weather_warning]}` : s.weather_live ? `${weatherName(s.weather_code)} · ${(s.temperature_tenths / 10).toFixed(1)} °C` : "No fresh reading";
       $("dashTimer").textContent = s.timer_seconds ? `${Math.floor(s.timer_seconds / 60)}:${String(s.timer_seconds % 60).padStart(2, "0")} remaining` : "No active timer";
     }
 
@@ -1514,6 +1572,25 @@
       drawActivePreviews();
     });
 
+    const minutesText = minutes => [Math.floor(minutes / 60), minutes % 60].map(v => String(v).padStart(2, "0")).join(":");
+    const timeMinutes = value => {
+      if (!/^\d{2}:\d{2}$/.test(value)) throw Error("Choose a start and end time.");
+      const [hour, minute] = value.split(":").map(Number);
+      return hour * 60 + minute;
+    };
+    action("saveQuiet", async () => {
+      const start = timeMinutes($("deviceQuietStart").value), end = timeMinutes($("deviceQuietEnd").value);
+      const brightness = Number($("bedsideBrightness").value);
+      if (start === end) throw Error("Choose different start and end times.");
+      if (!Number.isInteger(brightness) || brightness < 1 || brightness > 100) throw Error("Bedside brightness must be 1–100.");
+      await cmd(`quiet-hours ${$("deviceQuietMode").value},${start},${end},${brightness}`);
+      await cmd(`mute ${Number($("deviceMute").checked)}`);
+      await refresh();
+    });
+    action("saveWallpaperContrast", async () => {
+      await cmd(`wallpaper-contrast ${Number($("wallpaperContrast").checked)}`);
+      await refresh();
+    });
     action("saveFeatures", async () => {
       for (const [id, key] of [["featureTelemetry","telemetry"],["featureMedia","media"],["featureNotifications","notifications"]]) await cmd(`feature ${key} ${Number($(id).checked)}`);
       await cmd(`feature appearance ${$("appearance").value}`);
@@ -1530,7 +1607,10 @@
       $("agendaURL").value = agenda.feed_url || "";
       $("agendaLimit").value = agenda.max_events || 5;
       $("agendaLocation").checked = !!agenda.show_location;
+      $("agendaDays").value = agenda.days || 1;
+      $("agendaReminder").value = agenda.reminder_minutes || 0;
       $("notificationsEnabled").checked = integrations.notifications.enabled;
+      $("notificationsSound").checked = !!integrations.notifications.sound_enabled;
       $("lyricsEnabled").checked = integrations.lyrics_enabled !== false;
       $("notificationsExcluded").value = (integrations.notifications.excluded || []).join("\n");
       $("notificationsAllowed").value = (integrations.notifications.allowed || []).join("\n");
@@ -1585,7 +1665,9 @@
         enabled:$("agendaEnabled").checked,
         feed_url:$("agendaURL").value.trim(),
         max_events:Number($("agendaLimit").value),
-        show_location:$("agendaLocation").checked
+        show_location:$("agendaLocation").checked,
+        days:Number($("agendaDays").value),
+        reminder_minutes:Number($("agendaReminder").value)
       };
       await api("/integrations", next);
       integrations = next;
@@ -1595,6 +1677,7 @@
       const next = JSON.parse(await api("/integrations"));
       next.notifications = {
         enabled:$("notificationsEnabled").checked,
+        sound_enabled:$("notificationsSound").checked,
         excluded:$("notificationsExcluded").value.split("\n").map(value => value.trim()).filter(Boolean),
         allowed:$("notificationsAllowed").value.split("\n").map(value => value.trim()).filter(Boolean),
         allow_list_only:$("notificationsAllowListOnly").checked,
@@ -1611,6 +1694,7 @@
     action("refresh", refresh);
     action("apply", async () => {
       for (const key of ["profile","theme","brightness","offset"]) await cmd(`${key} ${$(key).value}`);
+      if (!$("clockFormat").disabled) await cmd("clock-format " + $("clockFormat").value);
       await refresh();
     });
     action("timer", async () => { await cmd(`timer ${Math.round(Number($("minutes").value) * 60)}`); await refresh(); });
@@ -1914,7 +1998,15 @@
     }
     function wpBuildPayload() {
       const mode = $("wallpaperMode").value;
-      const payload = { mode, color: ($("wallpaperColor").value || "#000000").replace("#", "") };
+      const payload = {
+        mode,
+        color: ($("wallpaperColor").value || "#000000").replace("#", ""),
+        dim_percent: Number($("wallpaperStyleDim").value || 68),
+        blur_level: Number($("wallpaperBlur").value || 50),
+        day_night_auto: $("wallpaperDayNight").checked,
+        night_dim_percent: Number($("wallpaperNightDim").value || 45),
+        slideshow_minutes: Number($("wallpaperSlideshow").value || 0),
+      };
       if (mode === "custom") {
         if (wpImg) { payload.name = wpName; payload.image_base64 = $("wallpaperCanvas").toDataURL("image/png"); }
         else if (wpSel.custom_id) payload.custom_id = wpSel.custom_id;
@@ -1955,6 +2047,15 @@
       wpSel.preset = c.preset || ""; wpSel.custom_id = c.custom_id || "";
       $("wallpaperMode").value = c.mode || "pc";
       $("wallpaperColor").value = "#" + (c.color || "000000");
+      const dimPct = (c.dim_percent >= 20 && c.dim_percent <= 120) ? c.dim_percent : 68;
+      const blurPct = (c.dim_percent || c.blur_level) ? Math.max(0, Math.min(100, c.blur_level || 0)) : 50;
+      $("wallpaperStyleDim").value = dimPct;
+      $("wallpaperStyleDimVal").textContent = dimPct + "%";
+      $("wallpaperBlur").value = blurPct;
+      $("wallpaperBlurVal").textContent = blurPct + "%";
+      $("wallpaperDayNight").checked = !!c.day_night_auto;
+      $("wallpaperNightDim").value = c.night_dim_percent || 45;
+      $("wallpaperSlideshow").value = String(c.slideshow_minutes || 0);
       $("wallpaperPcPanel").textContent = wpState.pc_available
         ? "PC desktop wallpaper detected. FractureOS syncs it automatically when paired or updated."
         : "PC desktop wallpaper could not be read automatically on this host; choose Solid colour, Preset, or Custom.";
@@ -1969,6 +2070,11 @@
 
     $("wallpaperMode").addEventListener("change", () => { syncWallpaperPanels(); wpStage(); });
     $("wallpaperColor").addEventListener("input", wpStage);
+    $("wallpaperStyleDim").addEventListener("input", () => { $("wallpaperStyleDimVal").textContent = $("wallpaperStyleDim").value + "%"; wpStage(); });
+    $("wallpaperBlur").addEventListener("input", () => { $("wallpaperBlurVal").textContent = $("wallpaperBlur").value + "%"; wpStage(); });
+    $("wallpaperDayNight").addEventListener("change", wpStage);
+    $("wallpaperNightDim").addEventListener("change", wpStage);
+    $("wallpaperSlideshow").addEventListener("change", wpStage);
     $("wallpaperBlackBtn").addEventListener("click", () => { $("wallpaperColor").value = "#000000"; wpStage(); });
     $("wallpaperFile").addEventListener("change", () => {
       const f = $("wallpaperFile").files[0];

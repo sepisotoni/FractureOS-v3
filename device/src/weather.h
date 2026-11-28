@@ -1,8 +1,19 @@
 /* Weather is a bounded summary supplied by the hub. No HTTP/parser/assets here. */
-static int weather_code,weather_temp,weather_unusual;
+static int weather_code,weather_temp,weather_unusual,weather_warning,weather_ahead;
 static double weather_at;
 static int weather_live(void){return cfg.weather&&weather_at>0&&mono()-weather_at<1800;}
-static int weather_visible(void){return weather_live()&&(cfg.weather==2||weather_unusual);}
+static int weather_visible(void){return weather_live()&&(cfg.weather==2||weather_unusual||weather_warning);}
+static const char *weather_warning_label(void){
+ switch(weather_warning){
+ case 1:return "Thunderstorms";
+ case 2:return "Heavy rain";
+ case 3:return "Ice or snow";
+ case 4:return "High heat";
+ case 5:return "Low temperature";
+ case 6:return "Strong gusts";
+ default:return "";
+ }
+}
 static const char *weather_label(int code){switch(code){
  case 0:return "Clear";case 1:return "Mostly clear";case 2:return "Partly cloudy";case 3:return "Overcast";
  case 45:return "Fog";case 48:return "Rime fog";
@@ -23,7 +34,12 @@ static void weather_icon(int x,int y,int code,uint16_t c,uint16_t bg){int i,snow
  else if(snow){for(i=0;i<3;i++){stroke(x+4+i*7,y+18,x+4+i*7,y+23,c);stroke(x+2+i*7,y+20,x+6+i*7,y+20,c);}}
  else if(wet){for(i=0;i<3;i++)stroke(x+5+i*7,y+18,x+3+i*7,y+22,c);}}
 static int weather_command(const char *name,const char *a,const char *b){int code,temp,unusual;char extra;
- if(!strcmp(name,"weather-clear")&&!a){weather_at=0;return 1;}
+ if(!strcmp(name,"weather-clear")&&!a){weather_at=0;weather_warning=weather_ahead=0;return 1;}
+ if(!strcmp(name,"weather-warning")&&cfg.weather&&a&&!b){
+  int reason,ahead;
+  if(sscanf(a,"%d,%d%c",&reason,&ahead,&extra)!=2||reason<0||reason>6||ahead<0||ahead>1)return 0;
+  weather_warning=reason;weather_ahead=ahead;return 1;
+ }
  if(strcmp(name,"weather-state")||!cfg.weather||!a||b)return 0;
  if(sscanf(a,"%d,%d,%d%c",&code,&temp,&unusual,&extra)!=3||code<0||code>99||temp< -1000||temp>700||unusual<0||unusual>1)return 0;
  weather_code=code;weather_temp=temp;weather_unusual=unusual;weather_at=mono();return 1;}

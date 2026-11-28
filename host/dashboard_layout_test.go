@@ -11,7 +11,7 @@ func TestDashboardResponsiveBoundsFitClient(t *testing.T) {
 			}
 			if i > 0 {
 				previous := dashboardTabBounds(i-1, width)
-				if tab.x < previous.x+previous.width {
+				if tab.y < previous.y+previous.height || tab.x != previous.x || tab.width != previous.width {
 					t.Fatalf("tabs overlap at width %d: %+v, %+v", width, previous, tab)
 				}
 			}

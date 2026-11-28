@@ -217,12 +217,13 @@ func notificationPermission() error {
 	return result
 }
 
-func readWindowsNotice(p uintptr) (windowsNotice, error) {
-	var n windowsNotice
-	if e := comCall(p, 8, uintptr(unsafe.Pointer(&n.ID))); e != nil {
-		return n, e
-	}
-	_ = comCall(p, 9, uintptr(unsafe.Pointer(&n.Created)))
+type noticeSnapshotKey struct {
+	id      uint32
+	created int64
+}
+
+func readWindowsNotice(p uintptr, key noticeSnapshotKey) (windowsNotice, error) {
+	n := windowsNotice{ID: key.id, Created: key.created}
 	a, e := comGet(p, 7)
 	if e != nil {
 		return n, e
@@ -290,38 +291,50 @@ func readWindowsNotice(p uintptr) (windowsNotice, error) {
 	return n, nil
 }
 
-func windowsNotices(listener uintptr) ([]windowsNotice, error) {
+func windowsNotices(listener uintptr, history map[noticeSnapshotKey]windowsNotice) ([]windowsNotice, map[noticeSnapshotKey]windowsNotice, error) {
 	var op uintptr
 	if e := comCall(listener, 10, 1, uintptr(unsafe.Pointer(&op))); e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	var vector uintptr
 	if e := awaitMedia(op, 8, uintptr(unsafe.Pointer(&vector))); e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	defer comRelease(vector)
 	var count uint32
 	if e := comCall(vector, 7, uintptr(unsafe.Pointer(&count))); e != nil {
-		return nil, e
+		return nil, nil, e
 	}
 	start := uint32(0)
 	if count > maxObservedNotices {
 		start = count - maxObservedNotices
 	}
 	notices := make([]windowsNotice, 0, count-start)
+	current := make(map[noticeSnapshotKey]windowsNotice, count-start)
 	for i := start; i < count; i++ {
 		var p uintptr
 		if comCall(vector, 6, uintptr(i), uintptr(unsafe.Pointer(&p))) != nil || p == 0 {
 			continue
 		}
-		n, e := readWindowsNotice(p)
+		var key noticeSnapshotKey
+		if err := comCall(p, 8, uintptr(unsafe.Pointer(&key.id))); err != nil {
+			comRelease(p)
+			continue
+		}
+		_ = comCall(p, 9, uintptr(unsafe.Pointer(&key.created)))
+		n, cached := history[key]
+		var err error
+		if !cached {
+			n, err = readWindowsNotice(p, key)
+		}
 		comRelease(p)
-		if e == nil {
+		if err == nil {
+			current[key] = n
 			notices = append(notices, n)
 		}
 	}
 	sort.SliceStable(notices, func(i, j int) bool { return notices[i].Created < notices[j].Created })
-	return notices, nil
+	return notices, current, nil
 }
 
 // Ask the Windows shell for the registered application logo. This avoids
@@ -427,6 +440,8 @@ func windowsNotificationWorker(check bool) error {
 		return nil
 	}
 	var queue noticeQueue
+	var snapshots map[noticeSnapshotKey]windowsNotice
+	var snapshotRefresh time.Time
 	sent := 0
 	const (
 		noticePollInterval          = 250 * time.Millisecond
@@ -457,6 +472,7 @@ func windowsNotificationWorker(check bool) error {
 	var (
 		cachedSettings     IntegrationSettings
 		deviceNotifEnabled bool
+		deviceMuted        bool
 		lastRemoteCheck    time.Time
 		lastConfigKey      string
 		forceRemoteRefresh = true
@@ -507,7 +523,8 @@ func windowsNotificationWorker(check bool) error {
 			}
 			raw, err := hubCall(c, "status")
 			var ds struct {
-				Notifications int `json:"notifications"`
+				Notifications int  `json:"notifications"`
+				Muted         bool `json:"notifications_muted"`
 			}
 			if err != nil || json.Unmarshal([]byte(raw), &ds) != nil {
 				forceRemoteRefresh = true
@@ -517,12 +534,14 @@ func windowsNotificationWorker(check bool) error {
 			}
 			cachedSettings = settings
 			deviceNotifEnabled = ds.Notifications != 0
+			deviceMuted = ds.Muted
 			lastRemoteCheck = time.Now()
 			lastConfigKey = configKey
 			forceRemoteRefresh = false
 		}
 		if !cachedSettings.Notifications.Enabled || !deviceNotifEnabled {
 			queue.reset()
+			snapshots = nil
 			forceRemoteRefresh = true
 			recordState(notificationPausedMessage, false)
 			if paused.update(true, time.Now()) {
@@ -534,18 +553,32 @@ func windowsNotificationWorker(check bool) error {
 			continue
 		}
 		paused.update(false, time.Now())
+		if deviceMuted {
+			queue.reset()
+			snapshots = nil
+			recordState("Notifications are muted on the TomTom.", false)
+			time.Sleep(2 * time.Second)
+			continue
+		}
 		if quietHoursActive(cachedSettings.Notifications.QuietHoursEnabled, cachedSettings.Notifications.QuietStart, cachedSettings.Notifications.QuietEnd, time.Now()) {
 			queue.reset()
+			snapshots = nil
 			recordState("Quiet hours are active (Windows local time).", false)
 			time.Sleep(2 * time.Second)
 			continue
 		}
-		notices, e := windowsNotices(p)
+		if time.Since(snapshotRefresh) >= 5*time.Second {
+			// Recheck existing toasts periodically so updates to the same ID are visible.
+			snapshots = nil
+			snapshotRefresh = time.Now()
+		}
+		notices, nextSnapshots, e := windowsNotices(p, snapshots)
 		if e != nil {
 			recordState("Windows notification read failed: "+e.Error(), false)
 			time.Sleep(2 * time.Second)
 			continue
 		}
+		snapshots = nextSnapshots
 		queue.observe(notices, cachedSettings.Notifications, time.Now())
 		message := fmt.Sprintf("Listening for new Windows notifications; sent %d", sent)
 		delivered := false
@@ -562,6 +595,13 @@ func windowsNotificationWorker(check bool) error {
 				deliveryFailed = true
 				break
 			}
+			switch out {
+			case "muted on device", "quiet hours", "disabled", "disabled on device", "excluded":
+				queue.pending[0] = pendingNotice{}
+				queue.pending = queue.pending[1:]
+				message = "Notification skipped: " + out
+				continue
+			}
 			if out != "OK" {
 				message = "Hub rejected notification; retrying: " + out
 				forceRemoteRefresh = true
@@ -577,6 +617,9 @@ func windowsNotificationWorker(check bool) error {
 				message = fmt.Sprintf("Forwarded %s; sent %d", n.App, sent)
 			}
 			delivered = true
+			if len(queue.pending) > 0 {
+				time.Sleep(noticePollInterval)
+			}
 		}
 		recordState(message, delivered)
 		if deliveryFailed {

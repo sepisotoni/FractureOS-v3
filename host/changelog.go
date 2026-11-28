@@ -10,6 +10,18 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.19",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Choose 12-hour, 24-hour, or face-default time. Existing hour-only and menu timeout preferences carry forward.",
+			"Reorganized the Windows dashboard with a sidebar and fixed clipped labels on resize. The dashboard opens in the tray process.",
+			"Use the Windows primary monitor wallpaper. Wallpaper controls include night dimming, menu glass strength, and clock contrast.",
+			"Show notification text before artwork, with manual mute, optional chimes, and quiet hours.",
+			"Added offline Bedside scheduling, Quick settings shortcuts, six-hour weather warnings, and opt-in calendar reminders.",
+			"The installed Windows app verifies and downloads its matching device deployment tools when requested.",
+		},
+	},
+	{
 		Version: "v0.1.18.1",
 		Status:  "Prerelease",
 		Changes: []string{

@@ -1,6 +1,6 @@
 ; Build with Inno Setup 6.3+ on Windows. No configuration wizard: use app Settings.
 #ifndef AppVersion
-#define AppVersion "0.1.18.1"
+#define AppVersion "0.1.19"
 #endif
 #ifndef Arch
 #define Arch "amd64"
@@ -55,7 +55,6 @@ Name: "startup"; Description: "Start the tray app when I sign in"; Flags: unchec
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "FractureOS"; ValueData: """{app}\fracture.exe"" tray"; Tasks: startup; Flags: uninsdeletevalue
 [Run]
-Filename: "{app}\fracture.exe"; Parameters: "tray"; Description: "Start FractureOS tray"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\fracture.exe"; Parameters: "dashboard"; Description: "Open dashboard and settings"; Flags: nowait postinstall skipifsilent
 ; Config stays in %APPDATA%\fracture-v3 across upgrades/uninstallation.
 

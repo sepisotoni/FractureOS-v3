@@ -36,58 +36,21 @@ func openURL(url string) error {
 	}
 	return nil
 }
-func platformDefault() error { return platformTray() }
 
-func startDirectTray(c Config) error {
-	if effectiveConnectionMode(c) != "direct" {
-		return nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	tray := exec.Command(exe, "tray")
-	if err = tray.Start(); err != nil {
-		return err
-	}
-	go tray.Wait()
-	return nil
-}
+const (
+	trayWindowClass      = "FractureOSv3Tray"
+	dashboardWindowClass = "FractureOSNativeDashboard"
+	wmOpenDashboard      = 0x8003
+	wmDashboardClosed    = 0x8004
+)
 
-func deviceManagement(args []string) error {
-	if len(args) != 1 || (args[0] != "install" && args[0] != "restore") {
-		return errors.New("usage: fracture device install|restore")
-	}
-	c, e := readConfig()
-	if e != nil {
-		return e
-	}
-	exe, _ := os.Executable()
-	candidates := []string{filepath.Dir(exe)}
-	if cwd, err := os.Getwd(); err == nil {
-		candidates = append(candidates, cwd)
-	}
-	for _, root := range candidates {
-		script := filepath.Join(root, "tools", "deploy-device.py")
-		if _, err := os.Stat(script); err == nil {
-			pythonExe, lookErr := exec.LookPath("python")
-			var cmdArgs []string
-			if lookErr == nil {
-				cmdArgs = []string{script, args[0], "--host", c.Device, "--package", root}
-			} else if pyExe, pyErr := exec.LookPath("py"); pyErr == nil {
-				pythonExe = pyExe
-				cmdArgs = []string{"-3", script, args[0], "--host", c.Device, "--package", root}
-			} else {
-				break
-			}
-			cmd := exec.Command(pythonExe, cmdArgs...)
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			cmd.Stdin = os.Stdin
-			return cmd.Run()
-		}
-	}
-	return fmt.Errorf("connect the TomTom over USB (device IP %s) or deploy device payloads from a Linux host with Python 3 and tools/deploy-device.py", c.Device)
+func platformDefault() error   { return platformTray() }
+func platformDashboard() error { return runTray(true) }
+func platformTray() error      { return runTray(false) }
+
+func findAppWindow(class string) uintptr {
+	window, _, _ := user32.NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(wide(class))), 0)
+	return window
 }
 
 type winFileTime struct{ Low, High uint32 }
@@ -283,7 +246,7 @@ func directHubSupervisor(ctx context.Context) {
 	}
 }
 
-func platformTray() error {
+func runTray(openDashboard bool) error {
 	// Take the single-instance mutex before starting any supervisor: a second
 	// launch must not spawn workers or bind the hub before it notices it is a duplicate.
 	runtime.LockOSThread()
@@ -294,7 +257,22 @@ func platformTray() error {
 	}
 	defer kernel32.NewProc("CloseHandle").Call(mutex)
 	if last == syscall.Errno(183) {
-		return nil
+		if !openDashboard {
+			return nil
+		}
+		// An earlier launch may still be registering the tray window.
+		for attempts := 0; attempts < 60; attempts++ {
+			if tray := findAppWindow(trayWindowClass); tray != 0 {
+				var pid uint32
+				user32.NewProc("GetWindowThreadProcessId").Call(tray, uintptr(unsafe.Pointer(&pid)))
+				user32.NewProc("AllowSetForegroundWindow").Call(uintptr(pid))
+				if posted, _, _ := user32.NewProc("PostMessageW").Call(tray, wmOpenDashboard, 0, 0); posted != 0 {
+					return nil
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return errors.New("The FractureOS tray is running but did not respond")
 	}
 	mediaContext, stopMedia := context.WithCancel(context.Background())
 	mediaDone := make(chan struct{})
@@ -323,14 +301,24 @@ func platformTray() error {
 	var data notify
 	notifyProc := shell32.NewProc("Shell_NotifyIconW")
 	taskbar, _, _ := user32.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
+	var dashboardOpen bool
+	var trayWindow uintptr
 	settingsLaunch := func() {
-		exe, e := os.Executable()
-		if e == nil {
-			cmd := exec.Command(exe, "dashboard")
-			if cmd.Start() == nil {
-				go cmd.Wait()
-			}
+		if window := findAppWindow(dashboardWindowClass); window != 0 {
+			user32.NewProc("PostMessageW").Call(window, wmOpenDashboard, 0, 0)
+			return
 		}
+		if dashboardOpen {
+			return
+		}
+		dashboardOpen = true
+		tray := trayWindow
+		go func() {
+			if err := runDashboard(mediaContext); err != nil && mediaContext.Err() == nil {
+				log.Printf("dashboard: %v", err)
+			}
+			user32.NewProc("PostMessageW").Call(tray, wmDashboardClosed, 0, 0)
+		}()
 	}
 	callback := syscall.NewCallback(func(hwnd uintptr, message uint32, wparam, lparam uintptr) uintptr {
 		if uintptr(message) == taskbar {
@@ -338,6 +326,12 @@ func platformTray() error {
 			return 0
 		}
 		switch message {
+		case wmOpenDashboard:
+			settingsLaunch()
+			return 0
+		case wmDashboardClosed:
+			dashboardOpen = false
+			return 0
 		case 0x8001:
 			if lparam == 0x203 {
 				settingsLaunch()
@@ -386,7 +380,7 @@ func platformTray() error {
 		ret, _, _ := user32.NewProc("DefWindowProcW").Call(hwnd, uintptr(message), wparam, lparam)
 		return ret
 	})
-	name := wide("FractureOSv3Tray")
+	name := wide(trayWindowClass)
 	wc := wndclass{Proc: callback, Instance: instance, Icon: icon, Name: name}
 	atom, _, e := user32.NewProc("RegisterClassW").Call(uintptr(unsafe.Pointer(&wc)))
 	if atom == 0 {
@@ -396,11 +390,15 @@ func platformTray() error {
 	if hwnd == 0 {
 		return e
 	}
+	trayWindow = hwnd
 	data = notify{Size: uint32(unsafe.Sizeof(notify{})), Wnd: hwnd, ID: 1, Flags: 7, Callback: 0x8001, Icon: icon}
 	copy(data.Tip[:], syscall.StringToUTF16("FractureOS v3 - right click for controls"))
 	ok, _, e := notifyProc.Call(0, uintptr(unsafe.Pointer(&data)))
 	if ok == 0 {
 		return e
+	}
+	if openDashboard {
+		settingsLaunch()
 	}
 	var m msg
 	for {
