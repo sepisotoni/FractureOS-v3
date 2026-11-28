@@ -1233,18 +1233,20 @@ func runDashboard(trayContext context.Context) error {
 		return e
 	}
 	defer user32.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), instance)
-	const windowWidth, windowHeight = 1060, 748
+	windowWidth, windowHeight := 1060, 748
 	var work winRect
 	user32.NewProc("SystemParametersInfoW").Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
 	x, y := int(work.Left), int(work.Top)
-	if work.Right-work.Left > windowWidth {
-		x += (int(work.Right-work.Left) - windowWidth) / 2
+	if width := int(work.Right - work.Left); width > 0 {
+		windowWidth = min(windowWidth, width)
+		x += (width - windowWidth) / 2
 	}
-	if work.Bottom-work.Top > windowHeight {
-		y += (int(work.Bottom-work.Top) - windowHeight) / 2
+	if height := int(work.Bottom - work.Top); height > 0 {
+		windowHeight = min(windowHeight, height)
+		y += (height - windowHeight) / 2
 	}
 	var e error
-	hwnd, _, e = user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("FractureOS — Dashboard"))), 0x02cf0000, uintptr(x), uintptr(y), windowWidth, windowHeight, 0, 0, instance, 0)
+	hwnd, _, e = user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("FractureOS — Dashboard"))), 0x02cf0000, uintptr(x), uintptr(y), uintptr(windowWidth), uintptr(windowHeight), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return e
 	}

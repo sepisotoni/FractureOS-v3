@@ -100,10 +100,13 @@ jobs:
           if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
           if (!$previousApp.WaitForExit(5000)) { throw 'Setup left the old dashboard running' }
           if (!(Test-Path "$dest/assets/wallpaper-packs/tomtom-one-v6/wallpapers/ai-generated/01-purple-blue-ribbon-flow.jpg")) { throw 'Wallpapers missing from the Windows installer' }
-          $p = Start-Process "$dest/fracture.exe" -ArgumentList dashboard -PassThru
+          $p = Start-Process "$dest/fracture.exe" -ArgumentList dashboard -PassThru -RedirectStandardError "$pwd/build/inno/dashboard-stderr.txt"
           Start-Sleep -Seconds 5
           $p.Refresh()
-          if ($p.HasExited -or !$p.MainWindowHandle) { throw 'Native dashboard did not open' }
+          if ($p.HasExited -or $p.MainWindowHandle -eq [IntPtr]::Zero) {
+            Get-Content build/inno/dashboard-stderr.txt
+            throw "Native dashboard did not open: PID $($p.Id), exited $($p.HasExited), main $($p.MainWindowHandle)"
+          }
           Add-Type @'
           using System;
           using System.Runtime.InteropServices;
@@ -113,6 +116,18 @@ jobs:
             [DllImport("user32.dll")] public static extern bool EnumWindows(WindowCallback c, IntPtr p);
             [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
             public static uint Owner(IntPtr window) { GetWindowThreadProcessId(window, out var process); return process; }
+            public static IntPtr FindProcessWindow(uint process, string category) {
+              IntPtr result = IntPtr.Zero;
+              EnumWindows((window, unused) => {
+                if (process != 0 && Owner(window) != process) return true;
+                var name = new System.Text.StringBuilder(256);
+                GetClassName(window, name, name.Capacity);
+                if (!string.Equals(name.ToString(), category, StringComparison.OrdinalIgnoreCase)) return true;
+                result = window;
+                return false;
+              }, IntPtr.Zero);
+              return result;
+            }
             [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
             [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
             [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] public static extern IntPtr SetText(IntPtr h, uint m, IntPtr w, string s);
@@ -124,9 +139,25 @@ jobs:
             [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int Style(IntPtr h, int index);
           }
           '@
-          $tray = [FractureWindow]::FindWindow('FractureOSv3Tray',[IntPtr]::Zero)
-          $dashboard = [FractureWindow]::FindWindow('FractureOSNativeDashboard',[IntPtr]::Zero)
-          if ($tray -eq [IntPtr]::Zero -or $dashboard -eq [IntPtr]::Zero) { throw 'Dashboard or tray window did not open' }
+          $tray = [FractureWindow]::FindProcessWindow($p.Id,'FractureOSv3Tray')
+          $dashboard = [FractureWindow]::FindProcessWindow($p.Id,'FractureOSNativeDashboard')
+          if ($tray -eq [IntPtr]::Zero -or $dashboard -eq [IntPtr]::Zero) {
+            "PID $($p.Id); main handle $($p.MainWindowHandle); tray $tray; dashboard $dashboard"
+            Get-Item "$dest/fracture.exe" | Select-Object -ExpandProperty VersionInfo | Format-List FileVersion,ProductVersion
+            Get-Process fracture | Select-Object Id, Path, MainWindowTitle | Format-Table
+            $dump=[FractureWindow+WindowCallback]{param($handle,$unused)
+              $owner=[FractureWindow]::Owner($handle)
+              if ($owner -eq $p.Id) {
+                $type=New-Object System.Text.StringBuilder 256
+                [void][FractureWindow]::GetClassName($handle,$type,256)
+                "$handle class $type" | Add-Content build/inno/validation.txt
+              }
+              return $true
+            }
+            [void][FractureWindow]::EnumWindows($dump,[IntPtr]::Zero)
+            Get-Content build/inno/validation.txt,build/inno/dashboard-stderr.txt
+            throw 'Dashboard or tray window did not open'
+          }
           $trayOwner = [FractureWindow]::Owner($tray)
           $dashboardOwner = [FractureWindow]::Owner($dashboard)
           if ($trayOwner -ne $p.Id -or $dashboardOwner -ne $trayOwner) {
@@ -167,7 +198,7 @@ jobs:
           [void]$p.CloseMainWindow()
           Start-Sleep -Seconds 2
           $p.Refresh()
-          if ($p.HasExited -or ([FractureWindow]::FindWindow('FractureOSNativeDashboard',[IntPtr]::Zero) -ne [IntPtr]::Zero)) { throw 'Closing the dashboard should leave just the tray' }
+          if ($p.HasExited -or ([FractureWindow]::FindProcessWindow(0,'FractureOSNativeDashboard') -ne [IntPtr]::Zero)) { throw 'Closing the dashboard should leave just the tray' }
           "Tray working set with dashboard closed: $($p.WorkingSet64) bytes" | Add-Content build/inno/validation.txt
           $launch = Start-Process "$dest/fracture.exe" -ArgumentList dashboard -PassThru
           if (!$launch.WaitForExit(5000) -or $launch.ExitCode) { throw 'Start-menu handoff to tray failed' }
@@ -183,8 +214,8 @@ jobs:
           if (!$update.WaitForExit(60000) -or $update.ExitCode) { throw 'Update helper failed' }
           Start-Sleep -Seconds 4
           $new=Get-Process fracture | Where-Object { $_.Path -eq (Join-Path $dest "fracture.exe") }
-          $dashboardWindow = [FractureWindow]::FindWindow('FractureOSNativeDashboard',[IntPtr]::Zero)
-          $trayWindow = [FractureWindow]::FindWindow('FractureOSv3Tray',[IntPtr]::Zero)
+          $dashboardWindow = [FractureWindow]::FindProcessWindow(0,'FractureOSNativeDashboard')
+          $trayWindow = [FractureWindow]::FindProcessWindow(0,'FractureOSv3Tray')
           if ($dashboardWindow -eq [IntPtr]::Zero -or $trayWindow -eq [IntPtr]::Zero) { throw 'Updater did not reopen the dashboard and tray' }
           $dashboardPID = [FractureWindow]::Owner($dashboardWindow)
           $trayPID = [FractureWindow]::Owner($trayWindow)
@@ -192,7 +223,7 @@ jobs:
           $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
           if ($saved.hub -ne 'https://127.0.0.1:47832') { throw 'Update lost connection settings' }
           foreach ($proc in $new) { if ($proc.MainWindowHandle) { [void]$proc.CloseMainWindow() } }
-          $tray=[FractureWindow]::FindWindow('FractureOSv3Tray',[IntPtr]::Zero)
+          $tray=[FractureWindow]::FindProcessWindow(0,'FractureOSv3Tray')
           if ($tray -ne [IntPtr]::Zero) { [void][FractureWindow]::SendMessage($tray,0x10,[IntPtr]::Zero,[IntPtr]::Zero) }
           $ids=@($new | ForEach-Object { $_.Id })
           $callback=[FractureWindow+WindowCallback]{param($window,$unused)
