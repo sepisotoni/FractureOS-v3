@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -182,7 +183,7 @@ func randomToken() (string, error) {
 func fatal(e error) { fmt.Fprintln(os.Stderr, "FractureOS:", e); os.Exit(1) }
 func validateCommand(cmd string) error {
 	a := strings.Fields(cmd)
-	if len(a) == 0 || len(cmd) > 240 {
+	if len(a) == 0 || len(cmd) > 550 || (len(cmd) > 240 && a[0] != "notice-push") {
 		return errors.New("invalid command")
 	}
 	n := func(i, lo, hi int) bool {
@@ -258,6 +259,10 @@ func validateCommand(cmd string) error {
 		}
 	case "notice-text":
 		if len(a) == 3 && (a[1] == "app" || a[1] == "title" || a[1] == "body") && mediaTextValid(a[2]) {
+			return nil
+		}
+	case "notice-push":
+		if len(a) == 3 && validNoticePush(a[1], a[2]) {
 			return nil
 		}
 	case "notice-art":
@@ -558,6 +563,7 @@ type Broker struct {
 	audioMu            sync.Mutex
 	audioActive        bool
 	device             string
+	noticePush         atomic.Bool
 	cached             string
 	cachedAt           time.Time
 	temperaturePCUntil time.Time
@@ -602,6 +608,7 @@ func (b *Broker) call(cmd string) (string, error) {
 		b.temperaturePCUntil = time.Now().Add(8 * time.Second)
 	}
 	if e == nil && cmd == "status" {
+		b.noticePush.Store(strings.Contains(out, `"notice_push":true`))
 		b.cached = out
 		b.cachedAt = time.Now()
 	} else if cmd != "stats" && !strings.HasPrefix(cmd, "stats ") {

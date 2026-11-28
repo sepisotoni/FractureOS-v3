@@ -50,6 +50,7 @@
 #define W 320
 #define H 240
 #define SOCK "/tmp/fracture-v3.sock"
+#define CONTROL_LINE_SIZE 600
 typedef struct {int offset,brightness,profile,theme,alarm_hour,alarm_minute,last_alarm_day;char face[32],theme_name[32];int hold_indicator,telemetry,weather,notifications,media,appearance,notice_seconds,menu_timeout;int quiet_mode,quiet_start,quiet_end,muted,bedside_brightness,previous_profile,wallpaper_contrast,clock_format;} Settings;
 static Settings cfg={0,30,0,0,-1,0,-1,"nunito","teal",1,1,1,1,1,0,10,30,0,1320,420,0,5,0,0,0};
 static const char *config_path="/mnt/sdcard/fracture-v3/settings.cfg";
@@ -346,8 +347,66 @@ static int audio_start(const char *token){
  if(used!=sizeof reply||memcmp(reply,"OKAY",4)){while(waitpid(child,NULL,0)<0&&errno==EINTR){}return 0;}
  audio_pid=child;return 1;
 }
+/* Best effort audio feedback. The card is independent of the sound device. */
+static void notice_chime(void){
+ pid_t child;
+ audio_reap();
+ if(audio_pid>0||chime_pid>0||alert||!notice_live())return;
+ child=fork();
+ if(child==0){
+  int dsp=open("/dev/dsp",O_WRONLY|O_NONBLOCK),rate=16000,format=AFMT_S16_LE,channels=2,i;
+  if(dsp>=0){
+   if(ioctl(dsp,SNDCTL_DSP_SPEED,&rate)>=0&&ioctl(dsp,SNDCTL_DSP_SETFMT,&format)>=0&&ioctl(dsp,SNDCTL_DSP_CHANNELS,&channels)>=0){
+    short samples[640];
+    for(i=0;i<320;i++){
+     short sample=(short)(((i*11)%16<8?2800:-2800)*(320-i)/320);
+     samples[i*2]=samples[i*2+1]=sample;
+    }
+    if(write(dsp,samples,sizeof samples)==sizeof samples){
+     for(i=0;i<320;i++){
+      short sample=(short)(((i*17)%16<8?3200:-3200)*(320-i)/320);
+      samples[i*2]=samples[i*2+1]=sample;
+     }
+     (void)write(dsp,samples,sizeof samples);
+    }
+   }
+   close(dsp);
+  }
+  _exit(0);
+ }
+ if(child>0)chime_pid=child;
+}
+
+static const char *notice_push(const char *options,char *payload){
+ int seconds,sound,i;
+ char id[17],app[81],title[81],body[81],extra,*part[3];
+ if(!options||!payload||sscanf(options,"%d,%d,%16[0-9a-f]%c",&seconds,&sound,id,&extra)!=3||
+    seconds<0||seconds>120||sound<0||sound>1||strlen(id)!=16)return NULL;
+ part[0]=payload;
+ for(i=1;i<3;i++){
+  part[i]=strchr(part[i-1],',');
+  if(!part[i])return NULL;
+  *part[i]++=0;
+ }
+ if(!decode_text(part[0],app,sizeof app)||!decode_text(part[1],title,sizeof title)||
+    !decode_text(part[2],body,sizeof body))return NULL;
+ if(!cfg.notifications)return "disabled on device";
+ if(notifications_muted())return "muted on device";
+ notice_clear();
+ strcpy(notice_id,id);
+ strcpy(notice_app,app);strcpy(notice_title,title);strcpy(notice_body,body);
+ notice_until=mono()+(seconds?seconds:cfg.notice_seconds);
+ if(sound)notice_chime();
+ dirty=1;
+ return "OK";
+}
 static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;int n,m,i;Settings old=cfg;struct tm t;
  name=strtok(line," \r\n");a=strtok(NULL," \r\n");b=strtok(NULL," \r\n");extra=strtok(NULL," \r\n");snprintf(reply,cap,"ERR invalid command\n");if(!name||extra)return;
+ if(!strcmp(name,"notice-push")){
+  const char *result=notice_push(a,b);
+  if(result)snprintf(reply,cap,"%s\n",result);
+  return;
+ }
  if(!strcmp(name,"agenda-remind")){
   int result=agenda_remind(a,b);
   if(result){dirty=1;snprintf(reply,cap,result==2?"BUSY\n":"OK\n");}
@@ -356,7 +415,7 @@ static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;i
  if(weather_command(name,a,b)||media_command(name,a,b)||agenda_command(name,a)){dirty=1;snprintf(reply,cap,"OK\n");return;}
  if(!strcmp(name,"status")&&!a){localtime_now(&t);snprintf(reply,cap,"{\"version\":\"%s\",\"profile\":\"%s\",\"theme\":\"%s\",\"face\":\"%s\",\"face_loaded\":%s,\"brightness\":%d,\"offset\":%d,\"alarm_hour\":%d,\"alarm_minute\":%d,\"timer_seconds\":%d,\"menu\":%d,\"selection\":%d,\"frames\":%d,\"time_valid\":%s,\"hold_live\":%s,\"power_down\":%d,\"stopwatch_seconds\":%d,\"stopwatch_running\":%s,\"media_view\":%s,\"media_art_loaded\":%d,\"media_seq\":%u,\"media_action\":\"%s\",\"media_arg\":%d,\"media_pending\":%s}\n",FRACTURE_VERSION,profiles[effective_profile()],cfg.theme_name,cfg.face,face_ready?"true":"false",cfg.brightness,cfg.offset,cfg.alarm_hour,cfg.alarm_minute,timer_end>mono()?(int)(timer_end-mono()):0,menu,selected,frame_count,t.tm_year>=120?"true":"false",power_regs?"true":"false",power_down,(int)(watch_elapsed+(watch_start?mono()-watch_start:0)),watch_start?"true":"false",menu==PAGE_PLAYER||menu==PAGE_MEDIA_MORE||menu==PAGE_LYRICS||(menu==PAGE_EDIT&&edit_parent==PAGE_PLAYER)?"true":"false",media_art_loaded,media_sequence,media_action,media_argument,media_sequence!=media_ack&&mono()-media_action_at<10?"true":"false");
  {size_t used=strlen(reply);if(used>=2){snprintf(reply+used-2,cap-used+2,",\"telemetry\":%d,\"weather\":%d,\"notifications\":%d,\"media_enabled\":%d,\"appearance\":%d,\"cpu\":%d,\"ram\":%d,\"disk\":%d,\"traffic\":%d,\"weather_live\":%s,\"weather_code\":%d,\"temperature_tenths\":%d,\"weather_unusual\":%s,\"weather_visible\":%s,\"cpu_temp_tenths\":%d,\"cpu_temp_pc\":%s,\"notification_seconds\":%d,\"menu_timeout\":%d,\"notification_active\":%s,\"lyrics_view\":%s,\"lyrics_page\":%d,\"weather_view\":%s,\"agenda_view\":%s,\"lyrics_index\":%d,\"lyrics_buffer\":%d,\"forecast_saved_at\":%ld}\n",cfg.telemetry,cfg.weather,cfg.notifications,cfg.media,cfg.appearance,metrics_live()?cpu:-1,metrics_live()?ram:-1,metrics_live()?disk_usage:-1,metrics_live()?(net_up>net_down?net_up:net_down):-1,weather_live()?"true":"false",weather_code,weather_temp,weather_unusual?"true":"false",weather_visible()?"true":"false",temperature_live()?cpu_temp:-1000,temp_pc?"true":"false",cfg.notice_seconds,cfg.menu_timeout,notice_live()?"true":"false",menu==PAGE_LYRICS?"true":"false",lyrics_page,weather_page(menu)?"true":"false",menu==PAGE_AGENDA?"true":"false",lyrics_index,lyrics_window?lyrics_window->count:0,forecast_saved);used=strlen(reply);if(used>=2)snprintf(reply+used-2,cap-used+2,",\"audio_blocked\":%s,\"wallpaper_active\":%s}\n",alert?"true":"false",wallpaper?"true":"false");used=strlen(reply);
- if(used>=2)snprintf(reply+used-2,cap-used+2,",\"configured_profile\":\"%s\",\"quiet_mode\":%d,\"quiet_start\":%d,\"quiet_end\":%d,\"muted\":%d,\"notifications_muted\":%s,\"bedside_brightness\":%d,\"weather_warning\":%d,\"weather_ahead\":%d,\"wallpaper_contrast\":%d,\"clock_format\":%d,\"notice_attach\":true}\n",profiles[cfg.profile],cfg.quiet_mode,cfg.quiet_start,cfg.quiet_end,cfg.muted,notifications_muted()?"true":"false",cfg.bedside_brightness,weather_live()?weather_warning:0,weather_ahead,cfg.wallpaper_contrast,cfg.clock_format);}}return;}
+ if(used>=2)snprintf(reply+used-2,cap-used+2,",\"configured_profile\":\"%s\",\"quiet_mode\":%d,\"quiet_start\":%d,\"quiet_end\":%d,\"muted\":%d,\"notifications_muted\":%s,\"bedside_brightness\":%d,\"weather_warning\":%d,\"weather_ahead\":%d,\"wallpaper_contrast\":%d,\"clock_format\":%d,\"notice_attach\":true,\"notice_push\":true}\n",profiles[cfg.profile],cfg.quiet_mode,cfg.quiet_start,cfg.quiet_end,cfg.muted,notifications_muted()?"true":"false",cfg.bedside_brightness,weather_live()?weather_warning:0,weather_ahead,cfg.wallpaper_contrast,cfg.clock_format);}}return;}
  if(!strcmp(name,"audio-start")&&a&&!b){if(audio_start(a)){memset(a,0,32);snprintf(reply,cap,"OK\n");}else{memset(a,0,strlen(a));snprintf(reply,cap,"ERR audio unavailable or preempted\n");}return;}
  if(!strcmp(name,"audio-stop")&&!a){audio_stop();snprintf(reply,cap,"OK\n");return;}
  if(!strcmp(name,"forecast-reload")&&!a){forecast_header();if(weather_page(menu))forecast_load();dirty=1;snprintf(reply,cap,"OK\n");return;}
@@ -375,7 +434,9 @@ static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;i
   }
   snprintf(reply,cap,"OK\n");return;
  }
- if(!strcmp(name,"notice-chime")&&!a){audio_reap();if(audio_pid<=0&&chime_pid<=0&&!alert&&notice_live()&&!notifications_muted()){pid_t cp=fork();if(cp==0){int dsp=open("/dev/dsp",O_WRONLY|O_NONBLOCK),rate=16000,fmt=AFMT_S16_LE,ch=2,k;if(dsp>=0){if(ioctl(dsp,SNDCTL_DSP_SPEED,&rate)>=0&&ioctl(dsp,SNDCTL_DSP_SETFMT,&fmt)>=0&&ioctl(dsp,SNDCTL_DSP_CHANNELS,&ch)>=0){int fl=fcntl(dsp,F_GETFL,0);if(fl>=0)fcntl(dsp,F_SETFL,fl&~O_NONBLOCK);short buf[640];for(k=0;k<320;k++){short s=(short)(((k*11)%16<8?2800:-2800)*(320-k)/320);buf[k*2]=s;buf[k*2+1]=s;}if(write(dsp,buf,sizeof buf)<0){}for(k=0;k<320;k++){short s=(short)(((k*17)%16<8?3200:-3200)*(320-k)/320);buf[k*2]=s;buf[k*2+1]=s;}if(write(dsp,buf,sizeof buf)<0){}}close(dsp);}_exit(0);}else if(cp>0)chime_pid=cp;}snprintf(reply,cap,"OK\n");return;}
+ if(!strcmp(name,"notice-chime")&&!a){
+  notice_chime();snprintf(reply,cap,"OK\n");return;
+ }
  if(!strcmp(name,"boot-preview")&&!a){startup_at=mono();startup_frame=-1;dirty=1;snprintf(reply,cap,"OK\n");return;}
  if(!strcmp(name,"home-state")&&!a){home_model(reply,cap);return;}
  if(!strcmp(name,"preview-asset")&&a&&b){preview_asset(a,b,reply,cap);return;}
@@ -422,7 +483,7 @@ static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;i
  else return;
  if(memcmp(&old,&cfg,sizeof cfg)&&save()){cfg=old;theme_load();snprintf(reply,cap,"ERR settings persistence\n");return;}if(notifications_muted())notice_clear();brightness();dirty=1;snprintf(reply,cap,"OK\n");}
 static void stop(int sig){(void)sig;running=0;}
-static int control(int argc,char **argv){int s,i;struct sockaddr_un addr;char line[256],reply[20000];size_t used=0;ssize_t n;
+static int control(int argc,char **argv){int s,i;struct sockaddr_un addr;char line[CONTROL_LINE_SIZE],reply[20000];size_t used=0;ssize_t n;
  if(argc<1)return 2;line[0]=0;for(i=0;i<argc;i++){if(strlen(argv[i])+used+2>=sizeof line)return 2;used+=(size_t)snprintf(line+used,sizeof line-used,"%s%s",i?" ":"",argv[i]);}strcat(line,"\n");
  s=socket(AF_UNIX,SOCK_STREAM,0);if(s<0)return 1;memset(&addr,0,sizeof addr);addr.sun_family=AF_UNIX;strcpy(addr.sun_path,SOCK);if(connect(s,(struct sockaddr*)&addr,sizeof addr)){perror("connect");close(s);return 1;}
  if(write(s,line,strlen(line))!=(ssize_t)strlen(line)){close(s);return 1;}used=0;while(used+1<sizeof reply&&(n=read(s,reply+used,sizeof reply-used-1))>0)used+=n;reply[used]=0;close(s);fputs(reply,stdout);return used&&strncmp(reply,"ERR",3)?0:1;}
@@ -436,7 +497,7 @@ static void inputs(double now){struct input_event e;ssize_t n;
  if(tap_due&&now>=tap_due){tap_due=0;event("tap");}
  power_poll(now);
  if(power_due&&now>=power_due){power_due=0;event("power");}}
-static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[2];double start=mono(),last_tick=-1;int count,client,last_bedside=-1,last_mute=-1;char line[256],reply[20000];FILE *pid;struct tm t;
+static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[2];double start=mono(),last_tick=-1;int count,client,last_bedside=-1,last_mute=-1;char line[CONTROL_LINE_SIZE],reply[20000];FILE *pid;struct tm t;
  lockfd=open("/tmp/fracture-v3.lock",O_CREAT|O_RDWR,0600);if(lockfd<0||flock(lockfd,LOCK_EX|LOCK_NB)){fprintf(stderr,"Already running\n");return 1;}
  if(framebuffer()){perror("framebuffer");return 1;}listener=socket(AF_UNIX,SOCK_STREAM,0);if(listener<0)return 1;memset(&addr,0,sizeof addr);addr.sun_family=AF_UNIX;strcpy(addr.sun_path,SOCK);unlink(SOCK);umask(077);
  if(bind(listener,(struct sockaddr*)&addr,sizeof addr)||listen(listener,4)){perror("control socket");return 1;}

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,6 +31,27 @@ func validNoticeID(id string) bool {
 	}
 	_, err := hex.DecodeString(id)
 	return err == nil
+}
+
+func validNoticePush(options, payload string) bool {
+	fields := strings.Split(options, ",")
+	if len(fields) != 3 || !validNoticeID(fields[2]) || (fields[1] != "0" && fields[1] != "1") {
+		return false
+	}
+	seconds, err := strconv.Atoi(fields[0])
+	if err != nil || seconds < 0 || seconds > 120 || strconv.Itoa(seconds) != fields[0] {
+		return false
+	}
+	fields = strings.Split(payload, ",")
+	if len(fields) != 3 {
+		return false
+	}
+	for _, field := range fields {
+		if !mediaTextValid(field) {
+			return false
+		}
+	}
+	return true
 }
 
 func noticeKey(n windowsNotice) string {

@@ -7,6 +7,16 @@
 - The old bundled apps, face assets and deployment scripts remain in the source and release payloads. Device deployment still preserves shared settings and overrides outside release slots. The installed Windows app retrieves the matching portable tools when needed.
 - Windows ARM64 execution, primary monitor wallpaper on the owner's PC, real Windows toast latency, live ICS reminders, and physical Windows USB and TomTom appearance still need owner-device checks.
 
+## Live notification experiment after v0.1.19
+
+The Linux package and the TomTom were both running v0.1.18. The host was updated to the published v0.1.19 package before the matching device slot was installed. Payload readback hashes and platform checks passed. The existing profile, face, theme, brightness, offset, menu timeout, and wallpaper were retained.
+
+On USB, the published v0.1.19 text-only webhook acknowledged in 6.883 seconds. Two fresh-artwork cards took 9.667 and 9.847 seconds. Running its five device control commands directly in an open Telnet shell took 5.794 seconds. These are samples of the Linux-to-TomTom path, including the HTTPS response for the webhook samples.
+
+In the local `v0.1.19-notifyfast` device slot a single validated command applies the whole card and checks notification enablement and mute. The hub sends it independently of the background preview and telemetry queue. Text confirmed in 1.820 seconds. Fresh-artwork card text confirmed in 1.580, 1.664 and 3.887 seconds. An isolated artwork card subsequently reported a nonzero artwork hash while still visible. A rapid series can drop artwork while a transfer is busy. Real Windows toast capture and end-to-end latency still need checking on the owner's PC.
+
+The experimental ARM build, Go race tests and vet, Windows x64 cross-build, six native preview checks, and local full-size card, malformed input, mute and disabled-state checks passed. The hub uses the local test binary through the runtime user service drop-in `80-notifyfast.conf`; the published v0.1.19 host and device slots are retained. The runtime drop-in clears when the Linux host reboots.
+
 # v0.1.18.1 candidate status
 
 - The release branch builds on the device/web agent's test coverage and the performance agent's worker and TLS changes. The directory test fixes keep wallpaper fixtures in disposable local folders.

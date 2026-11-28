@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -76,6 +77,22 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 			return err
 		}
 		return nil
+	}
+	queueNoticeArt := func(raw []byte, attach string) {
+		if len(raw) == 0 {
+			return
+		}
+		select {
+		case artSlot <- struct{}{}:
+			go func() {
+				defer func() { <-artSlot }()
+				if image, err := thumbnailRGBSize(raw, 48); err == nil {
+					_ = loadNoticeArt(image, attach)
+				}
+			}()
+		default:
+			// The live card is already visible. Never delay another card for artwork.
+		}
 	}
 	auth := func(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Set("Cache-Control", "no-store")
@@ -171,6 +188,37 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 			http.Error(w, "notification rate limit", 429)
 			return
 		}
+		if b.noticePush.Load() {
+			id, err := randomToken()
+			if err != nil {
+				http.Error(w, "notification identity unavailable", 500)
+				return
+			}
+			id = id[:16]
+			sound := 0
+			if c.Notifications.SoundEnabled {
+				sound = 1
+			}
+			command := fmt.Sprintf("notice-push %d,%d,%s %s,%s,%s", q.Seconds, sound, id, asciiHex(q.App), asciiHex(q.Title), asciiHex(q.Body))
+			// The device evaluates mute and enablement atomically. No status round-trip
+			// or wait behind background preview/telemetry is needed.
+			reply, err := deviceCommandsContext(b.context(), b.device, []string{command})
+			if err == nil {
+				fmt.Fprint(w, reply)
+				if reply == "OK" {
+					lastNotice = time.Now()
+					queueNoticeArt(q.Artwork, "notice-art load "+id)
+				}
+				return
+			}
+			var deviceErr *deviceReplyError
+			if !errors.As(err, &deviceErr) || (deviceErr.body != "" && deviceErr.body != "ERR invalid command") {
+				http.Error(w, "notification delivery failed", 502)
+				return
+			}
+			// A rolled-back device can still use the existing command sequence.
+			b.noticePush.Store(false)
+		}
 		status, err := b.call("status")
 		if err != nil {
 			http.Error(w, "device unavailable", 502)
@@ -228,16 +276,7 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 		lastNotice = time.Now()
 		fmt.Fprint(w, "OK")
 		if attach != "" {
-			select {
-			case artSlot <- struct{}{}:
-				go func() {
-					defer func() { <-artSlot }()
-					if image, err := thumbnailRGBSize(q.Artwork, 48); err == nil {
-						_ = loadNoticeArt(image, attach)
-					}
-				}()
-			default: // Text is already visible. Drop art if the USB artwork channel is busy.
-			}
+			queueNoticeArt(q.Artwork, attach)
 		}
 	})
 }

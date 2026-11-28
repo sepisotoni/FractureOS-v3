@@ -84,6 +84,11 @@ func (t *telnet) readUntil(pattern *regexp.Regexp) (string, error) {
 	}
 	return "", fmt.Errorf("device response exceeds limit")
 }
+
+type deviceReplyError struct{ body string }
+
+func (e *deviceReplyError) Error() string { return "device error: " + e.body }
+
 func (t *telnet) command(command string) (string, error) {
 	key := make([]byte, 12)
 	if _, err := rand.Read(key); err != nil {
@@ -102,7 +107,7 @@ func (t *telnet) command(command string) (string, error) {
 	parts := re.FindStringSubmatchIndex(out)
 	body := strings.TrimSpace(out[:parts[0]])
 	if out[parts[2]:parts[3]] != "0" {
-		return "", fmt.Errorf("device error: %s", body)
+		return "", &deviceReplyError{body: body}
 	}
 	return body, nil
 }
