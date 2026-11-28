@@ -441,8 +441,10 @@ type wallpaperDevice interface {
 	wpConnected() bool
 }
 
-func (b *Broker) wpUpload(data []byte) error { return uploadWallpaper(b.device, data) }
-func (b *Broker) wpConnected() bool          { return b != nil && b.device != "" }
+func (b *Broker) wpUpload(data []byte) error {
+	return uploadDevicePayloadContext(b.context(), b.device, data, 3)
+}
+func (b *Broker) wpConnected() bool { return b != nil && b.device != "" }
 
 var errWallpaperNoDevice = errors.New("no TomTom connected")
 
@@ -538,6 +540,24 @@ func resolveWallpaper(w WallpaperConfig, uploaded []byte) (resolvedWallpaper, er
 	sum := sha256.Sum256(r.RGB)
 	r.Key = "img:" + hex.EncodeToString(sum[:8])
 	return r, nil
+}
+
+func localWallpaperPayload(c Config, payload map[string]any) error {
+	if runtime.GOOS != "windows" || effectiveConnectionMode(c) == "direct" || payload["mode"] != "pc" {
+		return nil
+	}
+	raw, _, err := readPCWallpaper()
+	if err != nil {
+		return err
+	}
+	_, preview, err := imageToWallpaper(raw)
+	if err != nil {
+		return err
+	}
+	payload["mode"] = "custom"
+	payload["name"] = "Windows desktop wallpaper"
+	payload["image_base64"] = base64.StdEncoding.EncodeToString(preview)
+	return nil
 }
 
 // ---- device state ----------------------------------------------------------
