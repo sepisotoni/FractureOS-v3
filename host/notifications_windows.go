@@ -457,6 +457,7 @@ func windowsNotificationWorker(check bool) error {
 	var (
 		cachedSettings     IntegrationSettings
 		deviceNotifEnabled bool
+		deviceMuted        bool
 		lastRemoteCheck    time.Time
 		lastConfigKey      string
 		forceRemoteRefresh = true
@@ -507,7 +508,8 @@ func windowsNotificationWorker(check bool) error {
 			}
 			raw, err := hubCall(c, "status")
 			var ds struct {
-				Notifications int `json:"notifications"`
+				Notifications int  `json:"notifications"`
+				Muted         bool `json:"notifications_muted"`
 			}
 			if err != nil || json.Unmarshal([]byte(raw), &ds) != nil {
 				forceRemoteRefresh = true
@@ -517,6 +519,7 @@ func windowsNotificationWorker(check bool) error {
 			}
 			cachedSettings = settings
 			deviceNotifEnabled = ds.Notifications != 0
+			deviceMuted = ds.Muted
 			lastRemoteCheck = time.Now()
 			lastConfigKey = configKey
 			forceRemoteRefresh = false
@@ -534,6 +537,12 @@ func windowsNotificationWorker(check bool) error {
 			continue
 		}
 		paused.update(false, time.Now())
+		if deviceMuted {
+			queue.reset()
+			recordState("Notifications are muted on the TomTom.", false)
+			time.Sleep(2 * time.Second)
+			continue
+		}
 		if quietHoursActive(cachedSettings.Notifications.QuietHoursEnabled, cachedSettings.Notifications.QuietStart, cachedSettings.Notifications.QuietEnd, time.Now()) {
 			queue.reset()
 			recordState("Quiet hours are active (Windows local time).", false)
@@ -561,6 +570,13 @@ func windowsNotificationWorker(check bool) error {
 				forceRemoteRefresh = true
 				deliveryFailed = true
 				break
+			}
+			switch out {
+			case "muted on device", "quiet hours", "disabled", "disabled on device", "excluded":
+				queue.pending[0] = pendingNotice{}
+				queue.pending = queue.pending[1:]
+				message = "Notification skipped: " + out
+				continue
 			}
 			if out != "OK" {
 				message = "Hub rejected notification; retrying: " + out

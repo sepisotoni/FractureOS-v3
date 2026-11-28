@@ -1,7 +1,7 @@
 /* Bounded, transient calendar summaries supplied by the paired host. */
 #define AGENDA_CAPACITY 8
 static int agenda_count;
-static char agenda_time[AGENDA_CAPACITY][8];
+static char agenda_time[AGENDA_CAPACITY][12];
 static char agenda_title[AGENDA_CAPACITY][49];
 static char agenda_location[AGENDA_CAPACITY][33];
 
@@ -10,6 +10,21 @@ static void agenda_clear(void){
  memset(agenda_time,0,sizeof agenda_time);
  memset(agenda_title,0,sizeof agenda_title);
  memset(agenda_location,0,sizeof agenda_location);
+}
+static char recent_reminders[8][17];
+static unsigned int next_reminder_slot;
+static int agenda_remind(const char *id,const char *encoded_title){
+ char title[49];int i;
+ if(!id||strlen(id)!=16||!encoded_title||!decode_text(encoded_title,title,sizeof title)||!title[0])return 0;
+ for(i=0;i<16;i++)if(hex_digit(id[i])<0)return 0;
+ for(i=0;i<8;i++)if(!strcmp(id,recent_reminders[i]))return 1;
+ if(cfg.notifications&&!notifications_muted()&&!alert&&notice_live())return 2;
+ strcpy(recent_reminders[next_reminder_slot++%8],id);
+ if(!cfg.notifications||notifications_muted()||alert)return 1;
+ notice_clear();
+ strcpy(notice_app,"Calendar reminder");strcpy(notice_title,title);
+ notice_until=mono()+cfg.notice_seconds;
+ return 1;
 }
 static int agenda_command(const char *name,char *arg){
  char *part[4],*cursor,*comma;

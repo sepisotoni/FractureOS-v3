@@ -38,31 +38,35 @@ type winPaint struct {
 	Reserved           [32]byte
 }
 type dashboardStatus struct {
-	Menu           int    `json:"menu"`
-	NoticeSeconds  int    `json:"notification_seconds"`
-	MenuTimeout    int    `json:"menu_timeout"`
-	TemperaturePC  bool   `json:"cpu_temp_pc"`
-	TemperatureCPU int    `json:"cpu_temp_tenths"`
-	Version        string `json:"version"`
-	Profile        string `json:"profile"`
-	Face           string `json:"face"`
-	Theme          string `json:"theme"`
-	Brightness     int    `json:"brightness"`
-	Offset         int    `json:"offset"`
-	Timer          int    `json:"timer_seconds"`
-	CPU            int    `json:"cpu"`
-	RAM            int    `json:"ram"`
-	Disk           int    `json:"disk"`
-	Traffic        int    `json:"traffic"`
-	WeatherLive    bool   `json:"weather_live"`
-	WeatherCode    int    `json:"weather_code"`
-	Temperature    int    `json:"temperature_tenths"`
-	Unusual        bool   `json:"weather_unusual"`
-	Telemetry      int    `json:"telemetry"`
-	Weather        int    `json:"weather"`
-	Notifications  int    `json:"notifications"`
-	Media          int    `json:"media_enabled"`
-	Appearance     int    `json:"appearance"`
+	Menu               int    `json:"menu"`
+	NoticeSeconds      int    `json:"notification_seconds"`
+	MenuTimeout        int    `json:"menu_timeout"`
+	TemperaturePC      bool   `json:"cpu_temp_pc"`
+	TemperatureCPU     int    `json:"cpu_temp_tenths"`
+	Version            string `json:"version"`
+	Profile            string `json:"profile"`
+	Face               string `json:"face"`
+	Theme              string `json:"theme"`
+	Brightness         int    `json:"brightness"`
+	Offset             int    `json:"offset"`
+	Timer              int    `json:"timer_seconds"`
+	CPU                int    `json:"cpu"`
+	RAM                int    `json:"ram"`
+	Disk               int    `json:"disk"`
+	Traffic            int    `json:"traffic"`
+	WeatherLive        bool   `json:"weather_live"`
+	WeatherCode        int    `json:"weather_code"`
+	Temperature        int    `json:"temperature_tenths"`
+	Unusual            bool   `json:"weather_unusual"`
+	WeatherWarning     int    `json:"weather_warning"`
+	WeatherAhead       int    `json:"weather_ahead"`
+	Muted              *int   `json:"muted"`
+	NotificationsMuted bool   `json:"notifications_muted"`
+	Telemetry          int    `json:"telemetry"`
+	Weather            int    `json:"weather"`
+	Notifications      int    `json:"notifications"`
+	Media              int    `json:"media_enabled"`
+	Appearance         int    `json:"appearance"`
 }
 
 func platformDashboard() error {
@@ -362,7 +366,8 @@ func platformDashboard() error {
 			combo(2201, wpOpts, wpCur, 42, 460, 260)
 			button(2202, "Apply wallpaper", 316, 458, 175)
 			button(2203, "Custom / Crop studio...", 505, 458, 205)
-			labelWide("Preview faces and wallpapers live on the Dashboard tab.", 42, 504, 820)
+			button(2206, "Quiet hours and bedside…", 42, 504, 246)
+			labelWide("Preview changes on the Dashboard tab.", 310, 511, 510)
 		case 2:
 			modeLabel := "Remote Linux hub"
 			if effectiveConnectionMode(c) == "direct" {
@@ -408,6 +413,7 @@ func platformDashboard() error {
 			label("Strong gusts (km/h)", 590, 260)
 			edit(245, fmt.Sprint(q.Weather.Wind), 590, 288, 274, false)
 			button(247, "Save weather", 42, 342, 220)
+			button(2490, "Agenda settings…", 280, 342, 230)
 			labelWide("Thunderstorms, heavy rain/snow and your thresholds count as unusual.", 42, 420, 820)
 			labelWide("Weather data: Open-Meteo.com (CC BY 4.0). Not official emergency alerts.", 42, 454, 820)
 			label("Find a city or town (GeoNames)", 42, 488)
@@ -438,6 +444,13 @@ func platformDashboard() error {
 			label("Display seconds", 464, 424)
 			edit(254, strconv.Itoa(st.NoticeSeconds), 620, 420, 120, false)
 			check(255, "Forward new Windows notifications (opt-in)", c.WindowsNotifications, 42, 462, 410)
+			check(285, "Play a TomTom chime", q.Notifications.SoundEnabled, 464, 462, 390)
+			if st.Muted != nil {
+				check(286, "Mute TomTom notifications now", *st.Muted != 0, 42, 548, 400)
+				if st.NotificationsMuted {
+					labelWide("TomTom notifications are muted.", 464, 554, 400)
+				}
+			}
 			button(253, "Save notifications", 42, 502, 210)
 			button(256, "Windows access", 264, 502, 185)
 			button(257, "Permission settings", 462, 502, 195)
@@ -577,7 +590,21 @@ func platformDashboard() error {
 					if e != nil {
 						return "", e
 					}
-					payload := map[string]any{"mode": "pc", "color": "000000"}
+					raw, err := hubRequest(conf, "/api/wallpaper", map[string]string{"operation": "get"})
+					if err != nil {
+						return "", err
+					}
+					var wallpaper struct {
+						Config WallpaperConfig `json:"config"`
+					}
+					if err := json.Unmarshal([]byte(raw), &wallpaper); err != nil {
+						return "", err
+					}
+					payload := map[string]any{
+						"mode": "pc", "color": "000000", "dim_percent": wallpaper.Config.DimPercent,
+						"blur_level": wallpaper.Config.BlurLevel, "day_night_auto": wallpaper.Config.DayNightAuto,
+						"night_dim_percent": wallpaper.Config.NightDimPercent, "slideshow_minutes": wallpaper.Config.SlideshowMinutes,
+					}
 					if conf.Wallpaper.Color != "" {
 						payload["color"] = conf.Wallpaper.Color
 					}
@@ -595,16 +622,6 @@ func platformDashboard() error {
 						payload["mode"] = "preset"
 						payload["preset"] = "03-dual-current.jpg"
 					case "Custom (web studio)":
-						raw, err := hubRequest(conf, "/api/wallpaper", map[string]string{"operation": "get"})
-						if err != nil {
-							return "", err
-						}
-						var wallpaper struct {
-							Config WallpaperConfig `json:"config"`
-						}
-						if err := json.Unmarshal([]byte(raw), &wallpaper); err != nil {
-							return "", err
-						}
 						if wallpaper.Config.CustomID == "" {
 							return "", fmt.Errorf("Open Custom / Crop studio to upload your first custom wallpaper.")
 						}
@@ -614,7 +631,7 @@ func platformDashboard() error {
 					if err := localWallpaperPayload(conf, payload); err != nil {
 						return "", err
 					}
-					raw, e := hubRequest(conf, "/api/wallpaper", payload)
+					raw, e = hubRequest(conf, "/api/wallpaper", payload)
 					if e != nil {
 						return "", e
 					}
@@ -627,11 +644,8 @@ func platformDashboard() error {
 					}
 					return "Wallpaper applied to TomTom", nil
 				})
-			case 2203, 2205:
-				route := "appearance"
-				if id == 2203 {
-					route = "appearance/wallpaper"
-				}
+			case 2203, 2205, 2206, 2490:
+				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance", 2206: "device/quiet", 2490: "integrations/agenda"}[id]
 				async(func() (string, error) {
 					exe, err := os.Executable()
 					if err != nil {
@@ -794,7 +808,9 @@ func platformDashboard() error {
 				})
 			case 253:
 				notificationDuration := get(254)
-				notifications := NotificationConfig{Enabled: checked(250)}
+				notifications := NotificationConfig{Enabled: checked(250), SoundEnabled: checked(285)}
+				_, supportsMute := fields[286]
+				muted := checked(286)
 				for _, v := range strings.Split(get(251), "\n") {
 					if v = strings.TrimSpace(v); v != "" {
 						notifications.Excluded = append(notifications.Excluded, v)
@@ -843,6 +859,15 @@ func platformDashboard() error {
 					mu.Lock()
 					integrations = q
 					mu.Unlock()
+					if supportsMute {
+						mute := 0
+						if muted {
+							mute = 1
+						}
+						if _, e = hubCall(conf, fmt.Sprintf("mute %d", mute)); e != nil {
+							return "", e
+						}
+					}
 					if _, e = hubCall(conf, "ui-timeout notification "+notificationDuration); e != nil {
 						return "", e
 					}
@@ -1080,7 +1105,13 @@ func platformDashboard() error {
 				weather := "Weather hidden or unavailable"
 				if st.WeatherLive && time.Since(last) < 10*time.Second {
 					weather = fmt.Sprintf("%.1f C  ·  %s", float64(st.Temperature)/10, weatherDescription(st.WeatherCode))
-					if st.Unusual {
+					if warning := weatherWarningName(st.WeatherWarning); warning != "" {
+						prefix := "Warning"
+						if st.WeatherAhead != 0 {
+							prefix = "Next 6 hours"
+						}
+						weather = prefix + " · " + warning
+					} else if st.Unusual {
 						weather += "  !"
 					}
 				}

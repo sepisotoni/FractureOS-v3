@@ -1,3 +1,11 @@
+# v0.1.19 development
+
+The TomTom owns its quiet schedule, manual mute and Bedside brightness in persistent settings. Scheduled Bedside temporarily selects the dim clock and hides the information dock and wallpaper. Quiet hours and manual mute discard notification cards, chimes and calendar reminders while allowing the existing visual timer and alarm screens. The Windows notification capture schedule still follows the PC's local time.
+
+The weather worker selects current conditions first, then the first qualifying hourly condition within six hours. The existing hot/cold/wind thresholds apply. Wind warnings use the current gust reading. The optional agenda worker fetches up to eight summaries across one to seven calendar days. Enabling reminders keeps the worker active while the hub can reach the device. The device deduplicates recent reminders in RAM, so its cache resets on restart.
+
+Wallpaper blur and brightness persist on the device. The native C home preview receives the same background contrast and quiet settings. Advanced schedule and wallpaper controls are available in the web dashboard through links in the native Windows app.
+
 # v0.1.15 Beta candidate — implementation status
 
 The local `release/v0.1.15-beta` branch integrates the requested dashboard, weather, song-text fallback, Today agenda, notification controls, native resize work, changelog, TomTom presets and v0.1.14 audio/time-sync base. It is an unpublished candidate. Go/C builds and focused tests pass; four platform archives were generated locally with checksums. Windows runtime and physical-device acceptance are not established; see [release validation](RELEASE-VALIDATION.md).

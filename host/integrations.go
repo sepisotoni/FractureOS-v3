@@ -133,14 +133,6 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 			fmt.Fprint(w, "excluded")
 			return
 		}
-		var image []byte
-		if len(q.Artwork) > 0 {
-			image, e = thumbnailRGBSize(q.Artwork, 48)
-			if e != nil {
-				http.Error(w, "invalid notification artwork", 400)
-				return
-			}
-		}
 		mu.Lock()
 		defer mu.Unlock()
 		if time.Since(lastNotice) < 250*time.Millisecond {
@@ -155,6 +147,18 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 		if strings.Contains(status, `"notifications":0`) {
 			fmt.Fprint(w, "disabled on device")
 			return
+		}
+		if strings.Contains(status, `"notifications_muted":true`) {
+			fmt.Fprint(w, "muted on device")
+			return
+		}
+		var image []byte
+		if len(q.Artwork) > 0 {
+			image, e = thumbnailRGBSize(q.Artwork, 48)
+			if e != nil {
+				http.Error(w, "invalid notification artwork", 400)
+				return
+			}
 		}
 		commands := []string{"notice -", "notice-text app " + asciiHex(q.App), "notice-text title " + asciiHex(q.Title), "notice-text body " + asciiHex(q.Body)}
 		skippedArtUpload := false

@@ -117,6 +117,15 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 - **Home Screen**: Short **Power** press opens **Apps** (`Home`, `Clock`, `Media`, `Weather`, `Today`, `Settings`). Tap screen opens **Quick settings** (brightness, theme, battery/charging & hub link state).
 - **Power Hold Gestures** *(acts on release)*: `< 1.5s` selects · `1.5–3s` goes back · `3–4.5s` returns Home · `4.5–7s` cancels · `7s+` requests suspend. Double Power press returns Home.
 
+### In development for v0.1.19
+
+- **TomTom Quick settings** opens with a tap from Home. Adjust brightness, mute notifications, or toggle Bedside. **More** opens Theme, Weather, Agenda, and Settings. Tap to move between tiles and press Power to select.
+- **Device → Quiet hours and bedside** sets a schedule in TomTom local time. Choose notification mute or automatic Bedside. Bedside uses its own brightness and a clean face. Timers and alarms still show visual alerts. On Windows, open **Clock & faces → Quiet hours and bedside**.
+- **Weather** shows a warning for a current condition or one expected within six hours. **Unusual conditions only** limits the home weather display to warnings. The warnings are based on Open-Meteo conditions and configured thresholds. Consult local authorities for official alerts.
+- **Integrations → Upcoming events** shows up to eight events across one to seven days from a private HTTPS ICS feed. Optional silent reminders appear before timed events while the hub and TomTom are connected. Quiet hours and manual mute also suppress those reminders.
+- **Notifications** keeps per-app filtering, display duration, manual mute, and optional chimes. Quiet hours for the TomTom also apply to forwarded webhooks.
+- **Appearance → Wallpaper** includes day and night brightness, menu glass strength, and a solid backing for the clock digits. **Clock & faces → Custom / Crop studio** opens these controls from the Windows app.
+
 ### Essential CLI Commands
 
 ```sh

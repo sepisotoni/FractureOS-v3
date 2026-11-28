@@ -189,3 +189,16 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [ ] F-01 Menu previews. The PC preview renders only the home screen: `render()` compiles `navigation_draw()` out of the `FRACTURE_RENDER_ONLY` build and the preview forces `menu=0`. Previewing menus needs `navigation.h` (and its `agenda.h`, `forecast.h`, `power.h`, `startup.h` dependencies) in the render-only build, menu/selection state in `home-state`, and the wallpaper blur levels (`wallpaper_blur1/2`, which the device derives from the undimmed image) exported as preview assets. Needs native pixel tests like `tests/preview_drift.sh`, an ARM build, and Windows DLL validation. Declined for 0.1.18.1.
 - [ ] F-02 Web dashboard preview fidelity. The dashboard draws faces with browser fonts and hand-tuned scale factors; measured 17.6–22.3% of pixels differ from the device renderer (`tests/preview_drift_js.sh`, images in `docs/preview-drift/`). Any fix must not add a C toolchain dependency to the Linux hub (`CGO_ENABLED=0`).
 - [ ] F-03 On-device wallpaper file backup/restore. Only the selection is backed up today (`previous.json`); a device-side copy of `wallpaper.rgb` would need new telnet shell commands and hardware validation.
+
+
+## v0.1.19 development — desk and bedside controls
+
+- [x] Merge the released v0.1.18.1 fixes into the v0.1.19 branch.
+- [x] Show the reason for current and near-term weather warnings.
+- [x] Add an offline quiet schedule, separate Bedside brightness, and a clean Bedside face.
+- [x] Put brightness, mute and Bedside on the first Quick settings page. Add shortcuts to Weather and Agenda.
+- [x] Honor device mute in the notification receiver and Windows forwarding. Expose mute and chime controls.
+- [x] Show upcoming ICS events and send optional silent reminders.
+- [x] Add wallpaper contrast backing and adjustable night dimming. Preserve style when switching presets from Windows.
+- [x] Build Linux, Windows x64/ARM64, and ARMv5. Check overnight schedule boundaries, Quick settings, reminder suppression/deferral, warning visibility, and wallpaper persistence locally. Existing Go and C checks passed, and six native home preview cases matched pixel for pixel.
+- [ ] Validate quiet-hour transitions, Agenda reminders from a live feed, and visuals on the physical TomTom and Windows.

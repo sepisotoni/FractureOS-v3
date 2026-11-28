@@ -50,7 +50,7 @@ The single Go executable has different command modes; optional collection is imp
 |---|---|---|
 | Linux hub | Metrics enabled and visible Desk consumer | procfs/sysfs CPU, RAM, CPU temperature and traffic sampling |
 | Linux hub | Weather provider enabled and device requesting weather | Open-Meteo current/hourly/daily fetch, validation/cache, compact device updates |
-| Linux hub | Agenda feed configured and TomTom Today page open | Bounded HTTPS ICS fetch, recurrence expansion and transient summaries; no feed/event disk cache |
+| Active hub | Agenda feed configured and the TomTom Agenda page open or reminders enabled | Bounded HTTPS ICS fetch, recurrence expansion and transient events held in memory |
 | Linux hub | Lyrics page requesting text for the current track | LRCLIB/provided lyrics, parsing, bounded cache and rolling-window scheduling |
 | Windows tray | Media sharing enabled and device requesting media | WinRT Spotify session metadata/artwork, queued playback controls, Core Audio volume |
 | Windows tray | PC temperature enabled and telemetry requested | PawnIO sensor reads; optional explicitly authorized elevated helper |
