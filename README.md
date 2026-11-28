@@ -77,9 +77,9 @@ fracture pair-info
 
 In Windows **FractureOS → Connection** (or web **System**): select **Remote Linux hub**, paste `https://192.168.101.105:47831`, the SHA-256 fingerprint, and bearer token, then save.
 
-### v0.1.18.1 development candidate
+### Windows and TomTom updates
 
-![Resizable FractureOS v0.1.18.1 dashboard on a Windows runner, with the TomTom disconnected](docs/images/windows-dashboard-v0181.png)
+![FractureOS v0.1.19 Windows dashboard, with sidebar navigation](docs/images/windows-dashboard-v019.png)
 
 - The native Windows app is built in Go using Win32 and GDI. Its clock renderer is a small C DLL shared with the TomTom. The setup program is built with Inno Setup.
 - **Clock & faces** offers hour-only display at `:00` and menu timeout. Set a positive timeout to return to Home after inactivity. A value of `0` disables this, and the active player and lyrics pages stay open.

@@ -1,3 +1,12 @@
+# v0.1.19 prerelease
+
+- Candidate Windows binaries and renderers were built from commit `83aab08` in [Windows CI 46175218986](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46175218986). Both Inno Setup installers built. The x64 runner downloaded and verified the public v0.1.18.1 installer, then upgraded while the earlier app was running. It opened every new page, saved connection settings, maximized and restored the dashboard, closed and reopened it in the same tray process, verified the staged updater, and uninstalled. The [Weather screenshot](images/windows-weather-v019.png) shows the original problem columns on the new layout.
+- Working set on that runner was 22.3 MiB for the previous dashboard process, 51.2 MiB for the combined app with the dashboard open, and 63.9 MiB two seconds after closing the dashboard. These snapshots have different timings and the previous tray was a separate process. They do not establish a memory reduction or a long-term idle value.
+- Version consistency, Go formatting, vet, the race suite, updater tests, Linux and Windows amd64/arm64 builds, the ARMv5 device build, C core and face checks, and 24 browser wallpaper UI assertions passed. Six native preview cases matched the device drawing path pixel for pixel. The browser renderer remains approximate (15.1–17.7% differing pixels in the three recorded cases).
+- Local checks loaded a previous settings file and confirmed the old brightness, timeout and offset survive switching clock formats. The early notification card rejected artwork intended for a different card and respected mute. An isolated Linux hub served the web dashboard, integrations, and wallpaper routes. Fake-device tests cover transfer, reconnect, restore, agenda, weather, lyrics, and USB hub settings flows.
+- The old bundled apps, face assets and deployment scripts remain in the source and release payloads. Device deployment still preserves shared settings and overrides outside release slots. The installed Windows app retrieves the matching portable tools when needed.
+- Windows ARM64 execution, primary monitor wallpaper on the owner's PC, real Windows toast latency, live ICS reminders, and physical Windows USB and TomTom appearance still need owner-device checks.
+
 # v0.1.18.1 candidate status
 
 - The release branch builds on the device/web agent's test coverage and the performance agent's worker and TLS changes. The directory test fixes keep wallpaper fixtures in disposable local folders.
