@@ -235,6 +235,11 @@ static void test_mirror_receiver(void){
  event("power");
  assert(menu==PAGE_APPS&&!mirror_busy());
  event("home");
+ assert(socketpair(AF_UNIX,SOCK_STREAM,0,peer)==0);
+ mirror_peer=peer[1];
+ event("power");
+ assert(menu==PAGE_CLOCK&&!mirror_busy());
+ close(peer[0]);
  free(records);
 }
 

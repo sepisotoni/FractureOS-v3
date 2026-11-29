@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -84,4 +89,104 @@ $form.ShowInTaskbar=$true
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("captured window did not display the test app's red content")
+}
+
+func TestWindowsForwardingContinuesWhenDashboardCloses(t *testing.T) {
+	if !captureDesktopAvailable() {
+		t.Skip("an interactive Windows desktop is required")
+	}
+	env := newRouteEnv(t)
+	conf, err := updateConfig(func(c *Config) { c.MirrorCloseAction = "keep" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	env.dev.mu.Lock()
+	env.dev.replies["status"] = `{"mirror_remote":true,"mirror_view":false}`
+	env.dev.hook = func(args []string) (string, bool) {
+		if len(args) == 3 && args[0] == "mirror-start" && args[2] == "ack" {
+			return strconv.Itoa(sink.Addr().(*net.TCPAddr).Port), true
+		}
+		return "", false
+	}
+	env.dev.mu.Unlock()
+	var frames atomic.Uint64
+	go func() {
+		conn, e := sink.Accept()
+		if e != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+		var key [32]byte
+		if _, e = io.ReadFull(conn, key[:]); e != nil {
+			return
+		}
+		if _, e = io.WriteString(conn, "OKAY"); e != nil {
+			return
+		}
+		buffer := make([]byte, mirrorMaxPacket)
+		for first := true; ; first = false {
+			packet, e := readMirrorFrame(conn, buffer, first)
+			if e != nil {
+				return
+			}
+			ack := "H"
+			if len(packet) > mirrorHeaderSize {
+				ack = "F"
+			}
+			if _, e = io.WriteString(conn, ack); e != nil {
+				return
+			}
+			frames.Add(1)
+		}
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	forwarding := &windowsForwarding{ctx: ctx}
+	defer forwarding.stopAndWait()
+	dashboard := make(chan error, 1)
+	go func() { dashboard <- runDashboard(ctx, forwarding) }()
+	poll := func(check func() bool) bool {
+		for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); {
+			if check() {
+				return true
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return false
+	}
+	var window uintptr
+	if !poll(func() bool { window = findAppWindow(dashboardWindowClass); return window != 0 }) {
+		t.Fatal("dashboard did not open")
+	}
+	displays := windowsMirrorSources(false)
+	if len(displays) == 0 {
+		t.Fatal("Windows returned no displays")
+	}
+	forwarding.start(conf, displays[0], false)
+	if !poll(func() bool { return frames.Load() >= 2 }) {
+		t.Fatalf("screen sharing did not start: %+v", forwarding.snapshot())
+	}
+	user32.NewProc("PostMessageW").Call(window, 0x10, 0, 0)
+	select {
+	case err = <-dashboard:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("dashboard did not close with the saved Keep sharing choice")
+	}
+	before := frames.Load()
+	if !poll(func() bool { return frames.Load() > before+1 }) {
+		t.Fatal("the tray stopped sending frames after the dashboard closed")
+	}
+	forwarding.stopAndWait()
+	if forwarding.snapshot().running {
+		t.Fatal("stopping from the tray did not end the session")
+	}
 }

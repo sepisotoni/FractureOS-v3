@@ -39,12 +39,12 @@ jobs:
             go build -trimpath -ldflags '-s -w -H=windowsgui' -o "build/windows-$arch/fracture.exe" ./host
             if ($LASTEXITCODE) { throw 'Go build failed' }
           }
-      - name: Capture a display, region and app window
+      - name: Test Windows capture and dashboard close behavior
         shell: pwsh
         env:
           FRACTURE_FORWARDING_EVIDENCE: build/inno
         run: |
-          go test -v ./host -run '^TestWindowsForwardingSources$'
+          go test -v ./host -run '^TestWindowsForwarding(Sources|ContinuesWhenDashboardCloses)$'
           if ($LASTEXITCODE) { throw 'Windows screen forwarding capture failed' }
       - name: Compile shared home renderer for both architectures
         shell: pwsh
