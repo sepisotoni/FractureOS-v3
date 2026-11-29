@@ -353,3 +353,15 @@ jobs:
           $persisted=Get-Content (Join-Path $cfg 'config.json') -Raw | ConvertFrom-Json
           if ($persisted.hub -ne 'https://127.0.0.1:47832' -or $persisted.device -ne '127.0.0.1') { throw 'Upgrade changed pairing settings' }
           "PASS: public $previousTag Update button verified and installed $candidateTag, reopened the app and preserved connection settings." >> $env:GITHUB_STEP_SUMMARY
+          if (Test-Path "$dest/tools/deploy-device.py") { throw 'The Setup install unexpectedly includes portable deployment tools' }
+          $toolsOut=Join-Path $env:RUNNER_TEMP 'fracture-device-tools-stdout.txt'
+          $toolsErr=Join-Path $env:RUNNER_TEMP 'fracture-device-tools-stderr.txt'
+          $tools=Start-Process $exe -ArgumentList 'device','install' -PassThru -RedirectStandardOutput $toolsOut -RedirectStandardError $toolsErr
+          if (!$tools.WaitForExit(75000)) { throw 'Portable tools smoke timed out' }
+          $stdout=Get-Content $toolsOut -Raw
+          $stderr=Get-Content $toolsErr -Raw
+          if ($tools.ExitCode -eq 0 -or $stdout -notmatch 'Downloading verified TomTom device tools' -or $stderr -notmatch 'deploy-device\.py' -or $stderr -notmatch 'ConnectionRefusedError|WinError 10061') {
+            Get-Content $toolsOut,$toolsErr
+            throw 'The installed app did not reach the expected loopback USB connection refusal after obtaining the portable tools'
+          }
+          'PASS: Setup-installed app verified and extracted the matching public portable ZIP and invoked the deployment script.' >> $env:GITHUB_STEP_SUMMARY

@@ -211,7 +211,7 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [x] Keep Windows device deployment available after updating from Setup by verifying and fetching the portable device tools when needed.
 - [ ] Measure actual notification delivery and validate wallpaper selection on the owner's Windows session.
 
-## Planned for v0.1.20
+## Shipped in v0.1.20
 
 - [x] Adjust lyric timing for device connection delay, correct LRC offsets, and reload the lyric window when the page reopens.
 - [x] Add Settings → Display → Wallpaper on TomTom with the PC desktop, three presets, and the five most recent custom images. Keep a saved copy of the PC wallpaper for when the desktop is unavailable.
@@ -220,7 +220,7 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [x] Load gallery assets only while browsing, cancel hidden preview transfers, and match Windows sensor and media workers to visible consumers.
 - [x] Align Windows and web dashboard navigation, group notification settings with collapsible app filter editors, and retain quiet-hours preferences when disabled.
 - [x] Cache five notification icons on the TomTom so repeat notifications can display text and the icon together.
-- [ ] Check the new layouts and quiet-hours controls on native Windows, and measure warm- and cold-icon notification delivery on the TomTom.
+- [x] Verify the native Windows notification and quiet-hours controls, and confirm cold and warm notification icons on the physical TomTom.
 - [ ] Verify lyric timing with Spotify on Windows and exercise the wallpaper picker on the physical TomTom in Direct USB and Remote Hub modes.
 
 ## Feature backlog
@@ -228,4 +228,5 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [x] Add a visual face editor for digits, the date, and three widgets. Preview changes before saving and keep layouts portable through JSON import/export (P204).
 - [x] Add an on-demand GPS page with fix age and a clear waiting state, plus optional face widgets for the last location and UTC (P306).
 - [x] Add TomTom controls for wallpaper style, lyrics lookup, and notification chimes with a connected-hub indicator and save status (P207).
-- [ ] Verify the studio on Windows and confirm real GPS acquisition and the hub settings round trip on the physical TomTom in Direct USB and Remote Hub modes.
+- [x] Verify the face studio and layout persistence, the GPS helper lifecycle and synthetic fix display, and device-to-hub settings on the physical TomTom.
+- [ ] Confirm satellite acquisition outdoors and test the settings round trip in Windows Direct USB mode.
