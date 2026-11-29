@@ -1,3 +1,9 @@
+# Screen forwarding development for planned v0.1.20.1
+
+- The physical TomTom accepted forwarding from its Home screen without a menu action. With 64 synthetic RGB565 frames per scene, it acknowledged every frame. Median steady rates were 6 FPS with every tile changing and 8 FPS when four tiles changed. The USB measurements were saved in `artifacts/v0.1.20.1-forwarding/usb-frame-rate.csv`. The previous device slot and shared preferences were restored after testing.
+- Native C checks covered the framebuffer acknowledgement, fragmented packets, disconnect and stopping from Power. Go tests covered remote session startup, confirmed frame statistics and the recorded image and timestamp index. Linux and Windows builds, Go vet and race tests, and all eight shared Home renderer comparisons passed.
+- Windows exercised display, region and app-window capture in a live desktop session, and opened the native Forwarding panel. With the saved Keep sharing preference, a native dashboard closed while the tray continued to deliver frames to a simulated TomTom. Stopping the tray session ended the stream. Windows playback on a physical or virtual audio endpoint still needs live validation. [Windows capture and close run](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46305761090)
+
 # v0.1.20 release validation
 
 - The final source passed version consistency, Go formatting, vet and race tests, updater tests, Linux and Windows cross-builds and the ARMv5 build. Both Inno installers and renderer DLLs built on Windows. Native notification and quiet-hours controls, staged update, restart, and uninstall passed. [Windows installer run](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46275371721)
