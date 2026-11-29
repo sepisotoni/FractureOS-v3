@@ -42,7 +42,7 @@ jobs:
       - name: Test Windows capture and dashboard close behavior
         shell: pwsh
         env:
-          FRACTURE_FORWARDING_EVIDENCE: build/inno
+          FRACTURE_FORWARDING_EVIDENCE: ${{ github.workspace }}/build/inno
         run: |
           go test -v ./host -run '^TestWindowsForwarding(Sources|ContinuesWhenDashboardCloses)$'
           if ($LASTEXITCODE) { throw 'Windows screen forwarding capture failed' }

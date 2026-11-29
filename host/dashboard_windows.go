@@ -785,8 +785,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			label("Screen forwarding", 42, 141)
 			combo(4030, []string{"Entire display", "App window", "Display region"}, "", 42, 179, 170)
 			combo(4031, []string{"Loading sources…"}, "", 222, 179, 200)
+			user32.NewProc("SendMessageW").Call(fields[4031], 0x160, 460, 0)
 			button(4032, "Refresh sources", 42, 222, 165)
-			check(4033, "Save captured frames", false, 220, 224, 202)
+			check(4033, "Record frames", false, 220, 224, 202)
 			cropFields := []struct {
 				id, x        int
 				title, value string
@@ -815,6 +816,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			combo(4051, []string{"Windows PC", "Linux hub"}, source, 483, 243, 245)
 			label("Windows playback device", 483, 281)
 			combo(4052, []string{"Windows default output"}, "", 483, 307, 365)
+			user32.NewProc("SendMessageW").Call(fields[4052], 0x160, 460, 0)
 			loadAudioOutputs()
 			user32.NewProc("EnableWindow").Call(fields[4052], uintptr(boolNumber(audio.Source == "windows")))
 			label("TomTom volume (1–100)", 483, 347)
@@ -1664,7 +1666,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			textStyle := uintptr(0x825)
 			if item.ID >= 100 && item.ID <= 105 {
 				drawDashboardIcon(dc, iconPen, int(item.ID-100), int(r.Left)+10, int(r.Top+r.Bottom)/2-9, 1)
-				textRect.Left += 30
+				textRect.Left += 35
 				textRect.Right -= 5
 				textStyle = 0x824
 			}
@@ -1915,7 +1917,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				if fwd.folder != "" {
 					draw("Frames and timestamps are saved locally.", left.x+16, 530, left.width-32, 22, navFont, muted)
 				}
-				draw("Pick the installed cable above to route individual apps.", right.x+16, 529, right.width-32, 24, navFont, muted)
+				draw("Route apps to the cable in Windows Sound.", right.x+16, 529, right.width-32, 24, navFont, muted)
 			case dashboardNewsPage:
 				bounds := dashboardFullCardBounds(clientWidth, 100, 355)
 				card(bounds.x, bounds.y, bounds.width, bounds.height)
