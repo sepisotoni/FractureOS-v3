@@ -10,6 +10,17 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.20.1",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Start screen forwarding from Windows and choose a display, an app window or a region.",
+			"Keep forwarding in the tray after closing the dashboard, with a saved close preference.",
+			"See confirmed frame rates and optionally record captured frames and timestamps.",
+			"Choose an installed Windows playback device for audio forwarding and route apps through a virtual cable.",
+			"Refreshed the Windows navigation icons and grouped screen and audio forwarding.",
+		},
+	},
+	{
 		Version: "v0.1.20",
 		Status:  "Prerelease",
 		Changes: []string{

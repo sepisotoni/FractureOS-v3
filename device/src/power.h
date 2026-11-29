@@ -3,7 +3,7 @@
 static const volatile unsigned int *power_regs;
 static int power_down,power_armed,power_second;
 static void menu_timeout_tick(double now){
- if(menu==PAGE_CLOCK||menu==PAGE_PLAYER||menu==PAGE_LYRICS||menu==PAGE_GPS||(menu==PAGE_MIRROR&&(mirror_listener>=0||mirror_peer>=0||mirror_ended))||!cfg.menu_timeout)return;
+ if(menu==PAGE_CLOCK||menu==PAGE_PLAYER||menu==PAGE_LYRICS||menu==PAGE_GPS||mirror_busy()||!cfg.menu_timeout)return;
  if(now-menu_activity<cfg.menu_timeout||power_down||power_due||tap_due||(touch_down&&!touch_held))return;
  preview_cancel();page_open(PAGE_CLOCK);
 }

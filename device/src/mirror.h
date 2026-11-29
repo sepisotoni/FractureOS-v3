@@ -1,4 +1,5 @@
-/* Optional RGB565 screen sink. Only Apps > Mirror can open a listener. */
+/* Optional RGB565 screen sink, armed by the paired hub for one connection. */
+#include <netinet/tcp.h>
 #define MIRROR_TILE 16
 #define MIRROR_COLS (W/MIRROR_TILE)
 #define MIRROR_TILES (MIRROR_COLS*(H/MIRROR_TILE))
@@ -6,13 +7,14 @@
 #define MIRROR_RECORD_BYTES (2+MIRROR_TILE_BYTES)
 #define MIRROR_SECRET_BYTES 32
 
-static int mirror_listener=-1,mirror_peer=-1,mirror_authenticated,mirror_ended;
+static int mirror_listener=-1,mirror_peer=-1,mirror_authenticated,mirror_ack,mirror_pending_ack;
 static unsigned char mirror_header[6],mirror_secret[MIRROR_SECRET_BYTES],mirror_auth[MIRROR_SECRET_BYTES];
 static unsigned char *mirror_records;
 static uint16_t *mirror_frame;
 static size_t mirror_used,mirror_wanted;
 static int mirror_tile_count;
 static double mirror_deadline;
+static int mirror_busy(void){return mirror_listener>=0||mirror_peer>=0;}
 
 static void mirror_release(void){
  if(mirror_peer>=0)close(mirror_peer);
@@ -22,21 +24,21 @@ static void mirror_release(void){
  free(mirror_frame);mirror_frame=NULL;
  memset(mirror_secret,0,sizeof mirror_secret);
  memset(mirror_auth,0,sizeof mirror_auth);
- mirror_authenticated=mirror_ended=0;
+ mirror_authenticated=mirror_ack=mirror_pending_ack=0;
  mirror_used=mirror_wanted=0;
  mirror_deadline=0;
-}
-static void mirror_end(double now){
- mirror_release();
- mirror_ended=1;
- mirror_deadline=now+3;
  dirty=1;
+}
+static void mirror_presented(void){
+ if(!mirror_pending_ack)return;
+ mirror_pending_ack=0;
+ if(send(mirror_peer,"F",1,MSG_NOSIGNAL)!=1)mirror_release();
 }
 static int mirror_nonblock(int fd){
  int flags=fcntl(fd,F_GETFL,0);
  return flags>=0&&fcntl(fd,F_SETFL,flags|O_NONBLOCK)==0;
 }
-static int mirror_start(const char *key){
+static int mirror_start(const char *key,int ack){
  const char *slash=strrchr(config_path,'/');
  char path[640],address[16];
  struct sockaddr_in local;
@@ -58,6 +60,7 @@ static int mirror_start(const char *key){
     getsockname(fd,(struct sockaddr*)&local,&size)){close(fd);return 0;}
  mirror_release();
  mirror_listener=fd;
+ mirror_ack=ack;
  memcpy(mirror_secret,key,MIRROR_SECRET_BYTES);
  mirror_deadline=mono()+6;
  return ntohs(local.sin_port);
@@ -96,12 +99,14 @@ static int mirror_read(unsigned char *dest,size_t length){
  return 1;
 }
 static void mirror_step(double now){
- int result;
- if(mirror_deadline&&now>=mirror_deadline){if(!mirror_ended)mirror_end(now);return;}
+ int result,one=1;
+ if(mirror_deadline&&now>=mirror_deadline){mirror_release();return;}
+ if(mirror_pending_ack)return;
  if(mirror_peer<0&&mirror_listener>=0){
   int peer=accept(mirror_listener,NULL,NULL);
   if(peer<0)return;
   if(!mirror_nonblock(peer)){close(peer);return;}
+  setsockopt(peer,IPPROTO_TCP,TCP_NODELAY,&one,sizeof one);
   mirror_peer=peer;
  }
  if(mirror_peer<0)return;
@@ -115,34 +120,31 @@ static void mirror_step(double now){
   close(mirror_listener);mirror_listener=-1;
   memset(mirror_secret,0,sizeof mirror_secret);memset(mirror_auth,0,sizeof mirror_auth);
   mirror_records=malloc((size_t)MIRROR_TILES*MIRROR_RECORD_BYTES);
-  if(!mirror_records||send(mirror_peer,"OKAY",4,MSG_NOSIGNAL)!=4){mirror_end(now);return;}
+  if(!mirror_records||send(mirror_peer,"OKAY",4,MSG_NOSIGNAL)!=4){mirror_release();return;}
   mirror_authenticated=1;
  }
  if(!mirror_wanted){
   result=mirror_read(mirror_header,sizeof mirror_header);
   if(!result)return;
-  if(result<0||memcmp(mirror_header,"FRM1",4)){mirror_end(now);return;}
+  if(result<0||memcmp(mirror_header,"FRM1",4)){mirror_release();return;}
   mirror_tile_count=mirror_be16(mirror_header+4);
   if(mirror_tile_count>MIRROR_TILES||(!mirror_frame&&mirror_tile_count!=MIRROR_TILES)){
-   mirror_end(now);return;
+   mirror_release();return;
   }
   mirror_wanted=(size_t)mirror_tile_count*MIRROR_RECORD_BYTES;
-  if(!mirror_wanted){mirror_deadline=now+5;return;}
+  if(!mirror_wanted){
+   mirror_deadline=now+5;
+   if(mirror_ack&&send(mirror_peer,"H",1,MSG_NOSIGNAL)!=1)mirror_release();
+   return;
+  }
  }
  result=mirror_read(mirror_records,mirror_wanted);
- if(result<0){mirror_end(now);return;}
+ if(result<0){mirror_release();return;}
  if(!result)return;
- if(!mirror_commit(mirror_records,mirror_tile_count)){mirror_end(now);return;}
+ if(!mirror_commit(mirror_records,mirror_tile_count)){mirror_release();return;}
+ mirror_pending_ack=mirror_ack;
  mirror_wanted=0;mirror_deadline=now+5;
 }
 static void mirror_draw(void){
- uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted);
- if(mirror_frame){
-  memcpy(pixels,mirror_frame,sizeof pixels);
-  return;
- }
- rect(0,0,W,H,theme_color(theme.background));
- center(75,mirror_ended?"Mirror ended":"PC mirror",2,fg);
- if(!mirror_ended)center(113,"Start sharing in the Windows app",1,muted);
- center(215,"Power or hold to exit",1,muted);
+ memcpy(pixels,mirror_frame,sizeof pixels);
 }

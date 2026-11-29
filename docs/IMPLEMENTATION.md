@@ -1,3 +1,10 @@
+# Screen and audio forwarding for planned v0.1.20.1
+
+- The paired Windows app starts a single authenticated mirror session without a TomTom menu entry. The TomTom keeps the current screen underneath and returns to it when the stream disconnects or Power stops sharing. Alarms preempt the session.
+- Windows can share a display, a bounded region within that display, or an app window. The window capture stops if the window closes, minimizes or becomes unavailable. The Windows tray owns the session and the dashboard offers to keep or stop it when closing. The tray retains a Stop action for a running session.
+- The hub caps the stream at eight frames per second and waits for the TomTom to acknowledge display before sending the next changed frame. Unchanged captures travel as heartbeats. The optional local recorder stores captured JPEGs and a timestamp index, with a bounded queue so slow writes leave gaps in the recording instead of blocking playback.
+- The audio pane uses the Windows default output or a selected installed endpoint through WASAPI. An installed virtual cable lets Windows route individual apps to that endpoint. A new FractureOS-branded playback endpoint requires a signed audio driver. [Windows loopback recording](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) · [Windows driver signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/driver-signing)
+
 # Dashboard and notifications for planned v0.1.20
 
 - The Windows and web dashboards share the Overview, Device, Appearance, Integrations, System and What's new navigation. Native buttons, switches and dropdowns use dark surfaces and cyan highlights. Notification filtering, schedules, display and Windows access are available from the Notifications page.

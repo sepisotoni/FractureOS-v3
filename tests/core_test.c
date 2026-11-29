@@ -200,9 +200,10 @@ static void test_mirror_receiver(void){
  int peer[2],i;
  assert(records&&socketpair(AF_UNIX,SOCK_STREAM,0,peer)==0&&mirror_nonblock(peer[1]));
  page_open(PAGE_APPS);
- select_item("Mirror");
- assert(menu==PAGE_MIRROR&&!mirror_frame);
+ assert(page_count()==7&&!mirror_frame);
+ event("home");
  mirror_peer=peer[1];mirror_deadline=mono()+6;
+ mirror_ack=1;
  memcpy(mirror_secret,secret,sizeof mirror_secret);
  assert(audio_write_all(peer[0],secret,sizeof mirror_secret));
  mirror_step(mono());
@@ -218,17 +219,27 @@ static void test_mirror_receiver(void){
  assert(audio_write_all(peer[0],records+100,(size_t)MIRROR_TILES*MIRROR_RECORD_BYTES-100));
  for(i=0;i<4&&!mirror_frame;i++)mirror_step(mono());
  assert(mirror_frame&&mirror_frame[0]==0xf800);
+ assert(menu==PAGE_CLOCK&&mirror_pending_ack);
+ mirror_presented();
+ assert(audio_read_all(peer[0],reply,1)&&reply[0]=='F');
  memset(records,0,MIRROR_RECORD_BYTES);records[1]=21;records[2]=0x1f;
  assert(audio_write_all(peer[0],delta,sizeof delta)&&audio_write_all(peer[0],records,MIRROR_RECORD_BYTES));
  mirror_step(mono());
  mirror_draw();
  assert(pixels[0]==0xf800&&pixels[16*W+16]==0x001f);
+ mirror_presented();
+ assert(audio_read_all(peer[0],reply,1)&&reply[0]=='F');
  close(peer[0]);
  mirror_step(mono());
- assert(mirror_ended&&!mirror_frame&&!mirror_records&&mirror_peer<0);
+ assert(!mirror_frame&&!mirror_records&&mirror_peer<0);
  event("power");
- assert(menu==PAGE_APPS&&!mirror_ended);
+ assert(menu==PAGE_APPS&&!mirror_busy());
  event("home");
+ assert(socketpair(AF_UNIX,SOCK_STREAM,0,peer)==0);
+ mirror_peer=peer[1];
+ event("power");
+ assert(menu==PAGE_CLOCK&&!mirror_busy());
+ close(peer[0]);
  free(records);
 }
 

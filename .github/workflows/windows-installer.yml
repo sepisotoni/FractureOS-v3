@@ -26,7 +26,7 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.20.0 --product-version 0.1.20.0
+          go-winres make --arch amd64,arm64 --file-version 0.1.20.1 --product-version 0.1.20.1
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
       - name: Compile native Windows apps
@@ -39,6 +39,13 @@ jobs:
             go build -trimpath -ldflags '-s -w -H=windowsgui' -o "build/windows-$arch/fracture.exe" ./host
             if ($LASTEXITCODE) { throw 'Go build failed' }
           }
+      - name: Test Windows capture and dashboard close behavior
+        shell: pwsh
+        env:
+          FRACTURE_FORWARDING_EVIDENCE: ${{ github.workspace }}/build/inno
+        run: |
+          go test -v ./host -run '^TestWindowsForwarding(Sources|ContinuesWhenDashboardCloses)$'
+          if ($LASTEXITCODE) { throw 'Windows screen forwarding capture failed' }
       - name: Compile shared home renderer for both architectures
         shell: pwsh
         run: |
@@ -231,6 +238,12 @@ jobs:
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3330,[IntPtr]::Zero)
           if ([FractureWindow]::IsWindowEnabled($deviceTime)) { throw 'TomTom quiet schedule did not disable' }
           Save-DashboardImage $dashboard 'quiet-hours'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3011,[IntPtr]::Zero)
+          foreach ($id in @(4030,4031,4033,4034,4035,4044,4050,4052,4054)) {
+            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Forwarding control $id is missing" }
+          }
+          Save-DashboardImage $dashboard 'forwarding'
           'Native notification lists and both quiet-hours switches passed' | Add-Content build/inno/validation.txt
           # Close the window and reopen via a normal Start-menu command.
           [void]$p.CloseMainWindow()

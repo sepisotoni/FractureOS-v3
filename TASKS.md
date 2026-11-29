@@ -124,7 +124,8 @@ The P-series checkboxes below describe complete target modules. Initial implemen
 ## P5 — Media/display experiments
 
 - [x] P501 Implement opt-in PCM audio forwarding with Linux and Windows capture sources and adjustable device gain. Linux playback is verified; Windows runtime, CPU, underruns and end-to-end latency still need measurement (M21).
-- [ ] P502 Prototype cropped/window/screen mirroring with RGB565 dirty tiles and measured frame rate (M22).
+- [x] P502 Add display, region and app-window mirroring with RGB565 dirty tiles, PC-side activation and USB frame-rate measurement (M22).
+- [ ] Provide a signed TomTom-branded virtual Windows playback endpoint. The companion can already forward an existing playback endpoint or virtual cable.
   - Initial implementation includes Windows primary-screen and rectangular crop capture, a 2 fps cap, and the TomTom Mirror page. Fixed-window selection and real-device frame rate, bandwidth, latency and memory measurements remain open.
 - [ ] P503 Establish Windows WDK/tooling and signed-driver distribution route for true extension; this is a native driver exception to the Go host preference (M23).
 - [ ] P504 Implement and validate virtual monitor connect/disconnect, mode handling, frame forwarding and recovery on Windows; keep driver opt-in.

@@ -81,10 +81,13 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 	receiver.SetDeadline(time.Now().Add(8 * time.Second))
 	secret := make(chan string, 1)
 	env.dev.mu.Lock()
-	env.dev.replies["status"] = `{"mirror_view":true}`
+	env.dev.replies["status"] = `{"mirror_view":false,"mirror_remote":true}`
 	env.dev.hook = func(args []string) (string, bool) {
 		if args[0] != "mirror-start" {
 			return "", false
+		}
+		if len(args) != 3 || args[2] != "ack" {
+			return "missing display acknowledgement negotiation", true
 		}
 		secret <- args[1]
 		return strconv.Itoa(receiver.Addr().(*net.TCPAddr).Port), true
@@ -124,6 +127,9 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 		if err == nil && binary.LittleEndian.Uint16(frame[8:10]) != 0xf800 {
 			err = fmt.Errorf("wrong first pixel")
 		}
+		if err == nil {
+			_, err = io.WriteString(conn, "F")
+		}
 		got <- err
 	}()
 	start := time.Now()
@@ -135,5 +141,9 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 	}
 	if time.Since(start) > 4*time.Second || captures.Load() == 0 || captures.Load() > 2 {
 		t.Fatalf("capture should stop promptly when the receiver closes, got %d frames", captures.Load())
+	}
+	report := env.broker.mirrorStats.snapshot()
+	if report.Active || !report.Confirmed || report.Rendered != 1 || report.Bytes != mirrorMaxPacket {
+		t.Fatalf("display report = %+v", report)
 	}
 }

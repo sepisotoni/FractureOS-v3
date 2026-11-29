@@ -30,8 +30,70 @@ const (
 	mirrorRecordBytes = 2 + mirrorTile*mirrorTile*2
 	mirrorHeaderSize  = 6
 	mirrorMaxPacket   = mirrorHeaderSize + mirrorTiles*mirrorRecordBytes
-	mirrorInterval    = 500 * time.Millisecond
+	mirrorInterval    = 125 * time.Millisecond
 )
+
+type mirrorReport struct {
+	Active    bool    `json:"active"`
+	Rendered  uint64  `json:"rendered"`
+	Frames    uint64  `json:"frames"`
+	Bytes     uint64  `json:"bytes"`
+	FPS       float64 `json:"fps"`
+	Confirmed bool    `json:"confirmed"`
+}
+
+type mirrorMeter struct {
+	mu     sync.Mutex
+	report mirrorReport
+	since  time.Time
+	recent []time.Time
+}
+
+func (m *mirrorMeter) start(confirmed bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.report = mirrorReport{Active: true, Confirmed: confirmed}
+	m.since, m.recent = time.Now(), m.recent[:0]
+}
+
+func (m *mirrorMeter) frame(size int, displayed bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.report.Frames++
+	m.report.Bytes += uint64(size)
+	if displayed {
+		m.report.Rendered++
+		now := time.Now()
+		for len(m.recent) != 0 && now.Sub(m.recent[0]) >= 2*time.Second {
+			m.recent = m.recent[1:]
+		}
+		m.recent = append(m.recent, now)
+	}
+}
+
+func (m *mirrorMeter) snapshot() mirrorReport {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := m.report
+	if out.Active {
+		now := time.Now()
+		var count int
+		for _, at := range m.recent {
+			if now.Sub(at) < 2*time.Second {
+				count++
+			}
+		}
+		out.FPS = float64(count) / max(1, min(2, now.Sub(m.since).Seconds()))
+	}
+	return out
+}
+
+func (m *mirrorMeter) stop() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.report.Active = false
+	m.report.FPS = float64(m.report.Rendered) / max(.001, time.Since(m.since).Seconds())
+}
 
 func validMirrorSecret(secret string) bool {
 	if len(secret) != 32 || strings.ToLower(secret) != secret {
@@ -89,13 +151,17 @@ func readMirrorFrame(r io.Reader, packet []byte, first bool) ([]byte, error) {
 	return packet, nil
 }
 
-func openMirrorSink(ctx context.Context, b *Broker) (net.Conn, error) {
+func openMirrorSink(ctx context.Context, b *Broker, ack bool) (net.Conn, error) {
 	var key [16]byte
 	if _, err := rand.Read(key[:]); err != nil {
 		return nil, err
 	}
 	secret := hex.EncodeToString(key[:])
-	reply, err := b.call("mirror-start " + secret)
+	command := "mirror-start " + secret
+	if ack {
+		command += " ack"
+	}
+	reply, err := b.call(command)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +200,19 @@ func openMirrorSink(ctx context.Context, b *Broker) (net.Conn, error) {
 }
 
 func registerMirror(mux *http.ServeMux, b *Broker, token string) {
+	mux.HandleFunc("/api/mirror/stats", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(b.mirrorStats.snapshot())
+	})
 	mux.HandleFunc("/api/mirror", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
@@ -153,17 +232,18 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 		status, err := b.call("status")
 		var device struct {
 			MirrorView *bool `json:"mirror_view"`
+			Remote     bool  `json:"mirror_remote"`
 		}
 		if err != nil || json.Unmarshal([]byte(status), &device) != nil {
 			http.Error(w, "TomTom status unavailable", http.StatusBadGateway)
 			return
 		}
-		if device.MirrorView == nil {
-			http.Error(w, "the TomTom needs a build with Apps → Mirror", http.StatusConflict)
+		if device.MirrorView == nil && !device.Remote {
+			http.Error(w, "update the TomTom to support screen forwarding", http.StatusConflict)
 			return
 		}
-		if !*device.MirrorView {
-			http.Error(w, "open Apps → Mirror on the TomTom first", http.StatusConflict)
+		if !device.Remote && !*device.MirrorView {
+			http.Error(w, "update the TomTom for PC-side activation, or open Apps → Mirror on the older build", http.StatusConflict)
 			return
 		}
 		ctx, cancel := context.WithCancel(r.Context())
@@ -171,13 +251,15 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 		stop := context.AfterFunc(b.context(), cancel)
 		defer stop()
 
-		sink, err := openMirrorSink(ctx, b)
+		sink, err := openMirrorSink(ctx, b, device.Remote)
 		if err != nil {
 			http.Error(w, "TomTom mirror receiver could not start", http.StatusBadGateway)
 			return
 		}
 		defer sink.Close()
-		if err = relayMirror(ctx, w, r.Body, sink); err != nil {
+		b.mirrorStats.start(device.Remote)
+		defer b.mirrorStats.stop()
+		if err = relayMirror(ctx, w, r.Body, sink, device.Remote, &b.mirrorStats); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -185,7 +267,7 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 	})
 }
 
-func relayMirror(ctx context.Context, w http.ResponseWriter, source io.Reader, sink net.Conn) error {
+func relayMirror(ctx context.Context, w http.ResponseWriter, source io.Reader, sink net.Conn, ack bool, meter *mirrorMeter) error {
 	controller := http.NewResponseController(w)
 	if err := controller.EnableFullDuplex(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return err
@@ -200,15 +282,29 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.Reader, s
 	w.WriteHeader(http.StatusContinue)
 
 	ended := make(chan struct{})
+	acks := make(chan byte)
+	stopRead := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() { _ = sink.Close() })
 	defer stop()
 	go func() {
-		var unexpected [1]byte
-		_, _ = sink.Read(unexpected[:])
-		close(ended)
-		_ = controller.SetReadDeadline(time.Now())
+		defer close(ended)
+		defer controller.SetReadDeadline(time.Now())
+		var value [1]byte
+		for {
+			if _, err := io.ReadFull(sink, value[:]); err != nil || !ack {
+				return
+			}
+			select {
+			case acks <- value[0]:
+			case <-stopRead:
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
 	}()
 	defer func() {
+		close(stopRead)
 		_ = sink.Close()
 		<-ended
 	}()
@@ -216,6 +312,10 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.Reader, s
 	buffer := make([]byte, mirrorMaxPacket)
 	first := true
 	next := time.Now()
+	interval := mirrorInterval
+	if !ack {
+		interval = 500 * time.Millisecond
+	}
 	for {
 		if err := controller.SetReadDeadline(time.Now().Add(4 * time.Second)); err != nil {
 			return err
@@ -250,10 +350,31 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.Reader, s
 			}
 		}
 		_ = sink.SetWriteDeadline(time.Now().Add(3 * time.Second))
+		sent := time.Now()
 		if _, err := sink.Write(frame); err != nil {
 			return nil // Receiver left Mirror or its link ended.
 		}
-		next = time.Now().Add(mirrorInterval)
+		shown := len(frame) > mirrorHeaderSize
+		if ack {
+			expect := byte('H')
+			if shown {
+				expect = 'F'
+			}
+			select {
+			case got := <-acks:
+				if got != expect {
+					return errors.New("invalid TomTom display acknowledgement")
+				}
+			case <-ended:
+				return nil
+			case <-ctx.Done():
+				return nil
+			case <-time.After(3 * time.Second):
+				return errors.New("TomTom display acknowledgement timed out")
+			}
+		}
+		meter.frame(len(frame), shown)
+		next = sent.Add(interval)
 		first = false
 	}
 }
