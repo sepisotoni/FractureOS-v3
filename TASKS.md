@@ -212,7 +212,9 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [x] Keep Windows device deployment available after updating from Setup by verifying and fetching the portable device tools when needed.
 - [ ] Measure actual notification delivery and validate wallpaper selection on the owner's Windows session.
 
-## Shipped in v0.1.20 and v0.1.20.1
+## Shipped in v0.1.20 through v0.1.20.2
+
+- [x] Raise the screen forwarding target to 30 FPS, report device-confirmed FPS and cap optional recordings at 100 MB per session.
 
 - [x] Adjust lyric timing for device connection delay, correct LRC offsets, and reload the lyric window when the page reopens.
 - [x] Add Settings → Display → Wallpaper on TomTom with the PC desktop, three presets, and the five most recent custom images. Keep a saved copy of the PC wallpaper for when the desktop is unavailable.

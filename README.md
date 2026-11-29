@@ -34,17 +34,17 @@
 Install using PowerShell (runs the verified Inno Setup `.exe` installer and creates a single **FractureOS** Start menu shortcut):
 
 ```powershell
-irm https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.1/install/install.ps1 | iex
+irm https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.2/install/install.ps1 | iex
 ```
 
-Or download `fracture-v0.1.20.1-windows-amd64-setup.exe` or the ARM64 equivalent and verify it against `SHA256SUMS`. [v0.1.20.1 release](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.20.1)
+Or download `fracture-v0.1.20.2-windows-amd64-setup.exe` or the ARM64 equivalent and verify it against `SHA256SUMS`. [v0.1.20.2 release](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.20.2)
 
 ### Linux (Host / USB Hub — x86-64 / ARM64)
 
 On the Linux machine connected to your TomTom:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.1/install/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.2/install/install.sh | sh
 ```
 
 Then deploy the C clock binary to the USB-connected TomTom (requires Python 3 on the Linux host) and open Settings:
