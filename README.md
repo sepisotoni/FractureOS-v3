@@ -34,17 +34,17 @@
 Install using PowerShell (runs the verified Inno Setup `.exe` installer and creates a single **FractureOS** Start menu shortcut):
 
 ```powershell
-irm https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20/install/install.ps1 | iex
+irm https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.1/install/install.ps1 | iex
 ```
 
-Or download `fracture-v0.1.20-windows-amd64-setup.exe` or the ARM64 equivalent and verify it against `SHA256SUMS`. [v0.1.20 release](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.20)
+Or download `fracture-v0.1.20.1-windows-amd64-setup.exe` or the ARM64 equivalent and verify it against `SHA256SUMS`. [v0.1.20.1 release](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.20.1)
 
 ### Linux (Host / USB Hub — x86-64 / ARM64)
 
 On the Linux machine connected to your TomTom:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20/install/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.1/install/install.sh | sh
 ```
 
 Then deploy the C clock binary to the USB-connected TomTom (requires Python 3 on the Linux host) and open Settings:
@@ -90,7 +90,7 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 - **Apps → GPS** shows location, UTC and fix age on supported Global Locate TomToms with the OpenTom GPS helper installed. The receiver runs while the page is open. Optional face widgets show the last location or UTC for five minutes after a fix.
 - The TomTom can change wallpaper brightness, night dimming and menu blur under **Settings → Display → Wallpaper style**. Find lyrics lookup and notification chimes under **Settings → Apps & alerts → Hub settings**. These controls require the hub connection and save the same preferences as the companion apps.
 - Web **Overview → View TomTom screen** captures the current display on request. The Windows Home preview renders locally. **Weather** can search for a city or town, or take coordinates directly.
-- **Screen and audio forwarding** for the planned 0.1.20.1 update lives under Windows **Integrations → Forwarding**. Select a display, app window, or display region and press **Start sharing**. The TomTom shows it automatically. Stop from Windows, the tray menu, or the TomTom's Power button. When closing the dashboard, you can keep sharing in the tray and remember your choice.
+- **Screen and audio forwarding** in v0.1.20.1 lives under Windows **Integrations → Forwarding**. Select a display, app window, or display region and press **Start sharing**. The TomTom shows it automatically. Stop from Windows, the tray menu, or the TomTom's Power button. When closing the dashboard, you can keep sharing in the tray and remember your choice.
 - The Forwarding panel reports frames the TomTom confirms it displayed. Enable **Record frames** to save JPEGs and timestamps under **Videos → FractureOS** on the PC. A stationary screen sends heartbeats, so its displayed FPS can fall to zero.
 - **Audio forwarding** can listen to the Windows default output or a specific installed playback device. Install a signed virtual cable and select its playback output to route individual apps through the Windows audio mixer. The TomTom's OpenTom USB connection currently presents Ethernet.
 - For intentional device updates, run `fracture device install` from the Linux host installation. From v0.1.19 on Windows, run `fracture.exe device install` with Python 3 and the TomTom connected over USB. The installed app fetches the matching portable ZIP and checks its published SHA-256. The portable ZIP already contains the tools. Updating the companion and updating the TomTom are separate actions.
