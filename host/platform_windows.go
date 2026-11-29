@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -22,6 +23,29 @@ var kernel32 = syscall.NewLazyDLL("kernel32.dll")
 var shell32 = syscall.NewLazyDLL("shell32.dll")
 
 func wide(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
+func readConfigFile(path string) ([]byte, error) {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	// A config reader can finish reading the previous snapshot while the tray
+	// atomically replaces its directory entry with a new one.
+	for attempt := 0; ; attempt++ {
+		handle, openErr := syscall.CreateFile(name, syscall.GENERIC_READ,
+			syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
+			nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+		if openErr == nil {
+			file := os.NewFile(uintptr(handle), path)
+			defer file.Close()
+			return io.ReadAll(file)
+		}
+		if attempt == 9 || !(errors.Is(openErr, syscall.Errno(32)) || errors.Is(openErr, syscall.Errno(33))) {
+			return nil, &os.PathError{Op: "open", Path: path, Err: openErr}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
 func replaceFile(a, b string) error {
 	ok, _, e := kernel32.NewProc("MoveFileExW").Call(uintptr(unsafe.Pointer(wide(a))), uintptr(unsafe.Pointer(wide(b))), 9)
 	if ok == 0 {

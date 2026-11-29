@@ -95,7 +95,7 @@ func configDir() string {
 }
 func readConfig() (Config, error) {
 	c := Config{Device: "192.168.101.115", Hub: "https://127.0.0.1:47831", Listen: "127.0.0.1:47831", Weather: defaultWeather(), Agenda: defaultAgenda(), LyricsEnabled: true, Audio: defaultAudioConfig(), Wallpaper: defaultWallpaper()}
-	b, e := os.ReadFile(filepath.Join(configDir(), "config.json"))
+	b, e := readConfigFile(filepath.Join(configDir(), "config.json"))
 	if errors.Is(e, os.ErrNotExist) {
 		return c, nil
 	}

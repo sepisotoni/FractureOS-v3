@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-func replaceFile(a, b string) error { return os.Rename(a, b) }
+func replaceFile(a, b string) error              { return os.Rename(a, b) }
+func readConfigFile(path string) ([]byte, error) { return os.ReadFile(path) }
 func openURL(url string) error {
 	cmd := exec.Command("xdg-open", url)
 	if e := cmd.Start(); e != nil {
