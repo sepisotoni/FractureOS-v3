@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verified deployment of the 0.1.19 application environment, not firmware flashing."""
+"""Verified deployment of the 0.1.20 application environment, not firmware flashing."""
 import argparse
 import datetime
 import hashlib
@@ -14,7 +14,7 @@ from tomtom import TomTom
 
 ROOT = '/mnt/sdcard/fracture-v3'
 START = '/mnt/sdcard/opentom/start.sh'
-VERSION = 'v0.1.19'
+VERSION = 'v0.1.20'
 
 
 def control(device, cmd):
@@ -71,6 +71,10 @@ def main():
         previous_current = device.command('cat '+ROOT+'/current 2>/dev/null')[1].strip()
         if args.slot != VERSION and not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[A-Za-z0-9._-]{1,32})?', previous_current):
             raise RuntimeError('Cannot safely test-slot deploy without a valid existing current slot')
+        previous_version = (
+            re.match(r'v([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)', previous_current).group(1)
+            if args.slot != VERSION else None
+        )
         # A new private backup directory on the modern host, outside public files.
         backup = args.evidence or (Path.home() / '.local/share/fracture-v3/backups' / (datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + secrets.token_hex(3)))
         backup.mkdir(parents=True, mode=0o700, exist_ok=False)
@@ -187,7 +191,7 @@ def main():
                     deadline = time.monotonic()+20
                     while time.monotonic()<deadline:
                         code,out = device.command('/bin/sh '+ROOT+'/control.sh status')
-                        if code == 0 and json.loads(out).get('version') == VERSION[1:]:
+                        if code == 0 and json.loads(out).get('version') == previous_version:
                             break
                         time.sleep(0.5)
                     else:

@@ -10,6 +10,19 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.20",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Windows and web settings share the same navigation. Edit notification app filters from compact summaries, and turn quiet hours off without losing the schedule.",
+			"The TomTom caches five notification icons so repeat icons can appear with the text.",
+			"Browse wallpaper previews on the TomTom and companions, including the current or last saved PC wallpaper and five recent custom images.",
+			"Use the face and widget studio to arrange clock digits, dates and widgets, and transfer layouts as JSON.",
+			"Open GPS to see location, UTC and fix age on supported TomToms. Add the last fix to a clock face.",
+			"Adjust wallpaper style, lyrics lookup and notification chimes from the TomTom while connected to the hub.",
+			"Improved lyric timing and added experimental Windows primary-screen or crop mirroring.",
+		},
+	},
+	{
 		Version: "v0.1.19",
 		Status:  "Prerelease",
 		Changes: []string{
