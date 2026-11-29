@@ -28,6 +28,9 @@ func (p *homeRenderer) close() {
 	*p = homeRenderer{}
 }
 func (p *homeRenderer) draw(dc uintptr, x, y int, packet homePreviewPacket) error {
+	return p.drawSized(dc, x, y, 320, 240, packet)
+}
+func (p *homeRenderer) drawSized(dc uintptr, x, y, width, height int, packet homePreviewPacket) error {
 	if packet.Model == "" {
 		return errors.New("Waiting for home preview")
 	}
@@ -106,6 +109,14 @@ func (p *homeRenderer) draw(dc uintptr, x, y int, packet homePreviewPacket) erro
 	if ok == 0 {
 		return errors.New("Invalid home drawing model")
 	}
+	drawBGRA(dc, x, y, width, height, p.pixels)
+	return nil
+}
+
+func drawBGRA(dc uintptr, x, y, width, height int, pixels []byte) {
+	if len(pixels) != 320*240*4 {
+		return
+	}
 	type bitmapInfo struct {
 		Size                        uint32
 		Width, Height               int32
@@ -116,6 +127,6 @@ func (p *homeRenderer) draw(dc uintptr, x, y int, packet homePreviewPacket) erro
 	}
 	info := bitmapInfo{Size: 40, Width: 320, Height: -240, Planes: 1, BitCount: 32, ImageSize: 320 * 240 * 4}
 	gdi32.NewProc("SetStretchBltMode").Call(dc, 3)
-	gdi32.NewProc("StretchDIBits").Call(dc, uintptr(x), uintptr(y), 320, 240, 0, 0, 320, 240, uintptr(unsafe.Pointer(&p.pixels[0])), uintptr(unsafe.Pointer(&info)), 0, 0xcc0020)
-	return nil
+	gdi32.NewProc("StretchDIBits").Call(dc, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0, 0, 320, 240, uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&info)), 0, 0xcc0020)
+	runtime.KeepAlive(pixels)
 }

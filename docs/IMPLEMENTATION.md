@@ -1,3 +1,27 @@
+# Dashboard and notifications for planned v0.1.20
+
+- The Windows and web dashboards share the Overview, Device, Appearance, Integrations, System and What's new navigation. Native buttons, switches and dropdowns use dark surfaces and cyan highlights. Notification filtering, schedules, display and Windows access are available from the Notifications page.
+- App-filter editing starts from a compact summary. The edit panel collapses to the updated draft when it closes. The Notifications save applies the draft. Disabling quiet hours preserves the start and end times. The device also remembers the selected behavior and Bedside brightness for the next time the schedule is enabled.
+- A capable TomTom advertises a five-entry notification icon cache. The hub includes a digest of the icon in the fast notification command. Cache hits attach immediately, and a miss queues the existing bounded artwork transfer after text is visible. The cache is allocated on demand in RAM and excludes notification text. Older firmware continues to use the existing artwork flow.
+
+# PC mirroring prototype
+
+Windows starts capture on demand, after the paired HTTPS hub confirms the TomTom's Mirror page and authenticates to its temporary receiver. GDI scales the primary display or a selected crop to 320×240 with letterboxing. The stream is capped at two frames per second and sends 16×16 RGB565 tiles, with a full frame at startup and every 20 captures. A stationary frame between full updates sends a six-byte heartbeat. Capture and receiver buffers are released when the session ends.
+
+The TomTom binds its temporary receiver to the configured device IP. It validates the complete tile packet before showing it and keeps a single frame plus a bounded packet buffer. Leaving Mirror closes the receiver and ends sharing. The device clears the image on disconnect or frame timeout, briefly shows that the session ended, and returns to the clock.
+
+# Face studio, GPS and hub settings for planned v0.1.20
+
+- The web studio loads the active face when opened. Its local draft contains four digit rectangles, date placement and three widget slots. JSON import stages geometry for review. Applying validates every field and saves the layout together to the active face. The Windows dashboard opens the same studio and its native Home preview renders widget geometry with the shared C renderer.
+- The TomTom GPS page starts the existing OpenTom Global Locate helper on supported receivers. It accepts checksum-verified active RMC fixes, tracks fix age and closes the receiver when the page closes. The last fix stays in RAM for up to five minutes for optional face widgets. Location and GPS time are kept out of status and the normal Home preview model. An explicit screen capture still captures the visible display.
+- Wallpaper brightness, menu blur, night dimming, lyrics lookup and notification chimes are backed by the hub configuration. The existing heartbeat carries the device’s edit requests. The hub returns live values while the relevant submenu is open and acknowledges changes after saving them. An active wallpaper can change style without re-uploading pixels.
+
+# Preview and worker lifecycles for planned v0.1.20
+
+- The TomTom requests a wallpaper gallery when the picker opens. The hub sends a bounded RGB565 preview for the PC image, three presets, and up to five recent customs. The TomTom keeps at most 86,400 bytes of thumbnail pixels while browsing and releases them on exit. Face and preset previews keep one candidate atlas alongside the active face and release it when the preview closes. Browsing preserves the active face and saved settings.
+- The web dashboard requests gallery images when Wallpaper is visible. Overview and Clock & faces request the active wallpaper only when the device reports one. The Windows app cancels pending gallery and home preview transfers and releases the decoded frame and optional renderer when their view closes or the window minimizes.
+- Linux telemetry and the Windows temperature worker run for visible Desk telemetry. Weather runs for Home or the Weather pages when enabled. Agenda runs for its visible page or enabled reminders. Lyrics run for the Lyrics page with a media session. The Windows media worker follows the player, Lyrics, and the enabled Home dock. Bedside hides its Home dock. Audio capture runs when explicitly enabled for the active source and the device can play it. Notification capture waits for events after opt-in. These workers retain lightweight availability checks for detecting demand.
+
 # v0.1.19 development
 
 The TomTom owns its quiet schedule, manual mute and Bedside brightness in persistent settings. Scheduled Bedside temporarily selects the dim clock and hides the information dock and wallpaper. Quiet hours and manual mute discard notification cards, chimes and calendar reminders while allowing the existing visual timer and alarm screens. The Windows notification capture schedule still follows the PC's local time.

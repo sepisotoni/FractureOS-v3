@@ -19,6 +19,9 @@ import (
 
 var gdi32 = syscall.NewLazyDLL("gdi32.dll")
 
+const wmWallpaperPreview = 0x8005
+const wmMirrorEnded = 0x8006
+
 type winRect struct{ Left, Top, Right, Bottom int32 }
 type winPoint struct{ X, Y int32 }
 type winMinMaxInfo struct {
@@ -62,12 +65,30 @@ type dashboardStatus struct {
 	WeatherAhead       int    `json:"weather_ahead"`
 	ClockFormat        *int   `json:"clock_format"`
 	Muted              *int   `json:"muted"`
+	QuietMode          int    `json:"quiet_mode"`
+	QuietAction        int    `json:"quiet_action"`
+	QuietStart         int    `json:"quiet_start"`
+	QuietEnd           int    `json:"quiet_end"`
+	BedsideBrightness  int    `json:"bedside_brightness"`
 	NotificationsMuted bool   `json:"notifications_muted"`
 	Telemetry          int    `json:"telemetry"`
 	Weather            int    `json:"weather"`
 	Notifications      int    `json:"notifications"`
 	Media              int    `json:"media_enabled"`
 	Appearance         int    `json:"appearance"`
+}
+
+type dashboardToggle struct {
+	label string
+	on    bool
+}
+
+type dashboardGalleryResult struct {
+	gallery    nativeWallpaperCatalog
+	frame      []byte
+	problem    string
+	generation int
+	loaded     bool
 }
 
 type dashboardCaption struct {
@@ -95,6 +116,9 @@ func runDashboard(trayContext context.Context) error {
 	bg := color(9, 13, 20)
 	surface := color(20, 28, 40)
 	raised := color(29, 40, 56)
+	cyan := color(55, 190, 226)
+	cyanBrush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(cyan)
+	defer gdi32.NewProc("DeleteObject").Call(cyanBrush)
 	inputBg := color(14, 20, 30)
 	primaryBg := color(23, 56, 78)
 	borderCol := color(48, 64, 86)
@@ -132,17 +156,31 @@ func runDashboard(trayContext context.Context) error {
 	var hwnd uintptr
 	var children []uintptr
 	childBounds := map[uintptr]dashboardBounds{}
+	editChrome := map[uintptr]bool{}
 	var captions []dashboardCaption
 	fields := map[int]uintptr{}
 	pageIndex := 0
+	noticeSection, noticeEditor := 0, 0
+	var mirrorCancel context.CancelFunc
+	var mirrorMessage string
 	var renderer homeRenderer
 	defer renderer.close()
-	var preview homePreviewPacket
+	var preview, clockPreview homePreviewPacket
+	var clockPreviewError string
+	var wallpaperView bool
+	var gallery nativeWallpaperCatalog
+	var galleryFrame []byte
+	var galleryNote string
+	var galleryCancel context.CancelFunc
+	var galleryGeneration int
+	var galleryResult *dashboardGalleryResult
+	toggles := map[int]dashboardToggle{}
 	var placeResults []weatherLocation
 	var placeSearchComplete bool
 	var displayedPlaces []weatherLocation
 	previewVisible := true
 	previewGeneration := 0
+	previewCtx, previewCancel := context.WithCancel(windowCtx)
 	timerTicks := 0
 	c, err := readConfig()
 	if err != nil {
@@ -155,6 +193,22 @@ func runDashboard(trayContext context.Context) error {
 	alive := true
 	message := "Connecting to your hub..."
 	lastSuccess := time.Time{}
+	setHomePreviewVisible := func(show bool) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if show == previewVisible {
+			return false
+		}
+		previewVisible = show
+		previewGeneration++
+		if show {
+			previewCtx, previewCancel = context.WithCancel(windowCtx)
+		} else {
+			previewCancel()
+			preview = homePreviewPacket{}
+		}
+		return true
+	}
 	invalidate := func() { user32.NewProc("InvalidateRect").Call(hwnd, 0, 0) }
 	async := func(job func() (string, error)) {
 		mu.Lock()
@@ -185,6 +239,7 @@ func runDashboard(trayContext context.Context) error {
 		wantPreview := previewVisible
 		generation := previewGeneration
 		previous := preview
+		previewRequestContext := previewCtx
 		mu.Unlock()
 		async(func() (string, error) {
 			conf, e := readConfig()
@@ -201,7 +256,7 @@ func runDashboard(trayContext context.Context) error {
 			}
 			var packet homePreviewPacket
 			if wantPreview {
-				packet, e = fetchHomePreview(conf, previous)
+				packet, e = fetchHomePreviewContext(previewRequestContext, conf, previous)
 			}
 			mu.Lock()
 			if wantPreview && previewVisible && generation == previewGeneration && e == nil {
@@ -210,19 +265,30 @@ func runDashboard(trayContext context.Context) error {
 			state = next
 			lastSuccess = time.Now()
 			mu.Unlock()
-			if e != nil {
+			if e != nil && previewRequestContext.Err() == nil {
 				return "", e
 			}
 			return "Connected to FractureOS " + next.Version, nil
 		})
 	}
 	control := func(class, label string, id, x, y, w, h int, style uintptr) uintptr {
+		if class == "EDIT" {
+			style &^= 0x800000
+		}
 		v, _, _ := user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(label))), 0x54000000|style, uintptr(x), uintptr(y), uintptr(w), uintptr(h), hwnd, uintptr(id), instance, 0)
 		controlFont := normal
 		if id >= 100 && id <= 105 {
 			controlFont = navFont
 		}
 		user32.NewProc("SendMessageW").Call(v, 0x30, controlFont, 1)
+		if class == "EDIT" {
+			editChrome[v] = true
+			user32.NewProc("SendMessageW").Call(v, 0xd3, 3, 7|7<<16)
+			if id == 251 || id == 284 {
+				user32.NewProc("SendMessageW").Call(v, 0xc5, notificationListEditLimit, 0)
+			}
+		}
+
 		children = append(children, v)
 		fields[id] = v
 		childBounds[v] = dashboardBounds{x: x, y: y, width: w, height: h}
@@ -252,14 +318,21 @@ func runDashboard(trayContext context.Context) error {
 		control("EDIT", value, id, x, y, w, 30, style)
 	}
 	button := func(id int, s string, x, y, w int) { control("BUTTON", s, id, x, y, w, 34, 0x10000|0xb) }
-	check := func(id int, s string, on bool, x, y, w int) {
-		v := control("BUTTON", s, id, x, y, w, 26, 0x10000|3)
-		if on {
-			user32.NewProc("SendMessageW").Call(v, 0xf1, 1, 0)
+	setToggle := func(id int, toggle dashboardToggle) {
+		toggles[id] = toggle
+		state := "off"
+		if toggle.on {
+			state = "on"
 		}
+		user32.NewProc("SetWindowTextW").Call(fields[id], uintptr(unsafe.Pointer(wide(toggle.label+" ("+state+")"))))
+		user32.NewProc("InvalidateRect").Call(fields[id], 0, 0)
+	}
+	check := func(id int, s string, on bool, x, y, w int) {
+		control("BUTTON", s, id, x, y, w, 26, 0x10000|0xb)
+		setToggle(id, dashboardToggle{label: s, on: on})
 	}
 	combo := func(id int, values []string, current string, x, y, w int) {
-		v := control("COMBOBOX", "", id, x, y, w, 260, 0x10000|0x200000|3)
+		v := control("COMBOBOX", "", id, x, y, w, 260, 0x10000|0x200000|0x210|3)
 		sel := 0
 		for i, s := range values {
 			user32.NewProc("SendMessageW").Call(v, 0x143, 0, uintptr(unsafe.Pointer(wide(s))))
@@ -272,41 +345,183 @@ func runDashboard(trayContext context.Context) error {
 	get := func(id int) string {
 		v := fields[id]
 		size, _, _ := user32.NewProc("GetWindowTextLengthW").Call(v)
-		if size > 4096 {
-			size = 4096
+		limit := uintptr(4096)
+		if id == 251 || id == 284 {
+			limit = notificationListEditLimit
 		}
+		size = min(size, limit)
 		buf := make([]uint16, size+1)
 		user32.NewProc("GetWindowTextW").Call(v, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
 		return syscall.UTF16ToString(buf)
 	}
-	checked := func(id int) bool {
-		v, _, _ := user32.NewProc("SendMessageW").Call(fields[id], 0xf0, 0, 0)
-		return v == 1
+	checked := func(id int) bool { return toggles[id].on }
+	updateClockSample := func() {
+		if pageIndex != 1 || wallpaperView {
+			return
+		}
+		if minimized, _, _ := user32.NewProc("IsIconic").Call(hwnd); minimized != 0 {
+			return
+		}
+		mu.Lock()
+		offset := state.Offset
+		mu.Unlock()
+		hourOnly := -1
+		switch get(2204) {
+		case "Show only the hour at :00":
+			hourOnly = 1
+		case "Show hour and minutes at :00":
+			hourOnly = 0
+		}
+		format := 0
+		switch get(2207) {
+		case "12 hour (AM/PM)":
+			format = 12
+		case "24 hour":
+			format = 24
+		}
+		appearance, _, _ := user32.NewProc("SendMessageW").Call(fields[222], 0x147, 0, 0)
+		choice := clockSample{face: get(220), theme: get(221), appearance: int(appearance), offset: offset, format: format, hourAtZero: hourOnly}
+		packet, err := nativeClockSample(choice)
+		clockPreview, clockPreviewError = packet, ""
+		if err != nil {
+			clockPreviewError = err.Error()
+		}
+		invalidate()
+	}
+	stopGalleryWork := func() {
+		if galleryCancel != nil {
+			galleryCancel()
+			galleryCancel = nil
+		}
+		galleryGeneration++
+		mu.Lock()
+		galleryResult = nil
+		mu.Unlock()
+	}
+	releaseGallery := func() {
+		stopGalleryWork()
+		gallery = nativeWallpaperCatalog{}
+		galleryFrame, galleryNote = nil, ""
+	}
+	loadGallery := func(loadCatalog bool) {
+		stopGalleryWork()
+		galleryFrame, galleryNote = nil, "Loading preview…"
+		if loadCatalog {
+			user32.NewProc("EnableWindow").Call(fields[2202], 0)
+		}
+		ctx, done := context.WithCancel(windowCtx)
+		galleryCancel = done
+		result := dashboardGalleryResult{gallery: gallery, generation: galleryGeneration, loaded: loadCatalog}
+		conf := c
+		go func() {
+			if loadCatalog {
+				list, err := readNativeWallpaperCatalog(ctx, conf)
+				if err != nil {
+					result.problem = err.Error()
+				} else {
+					result.gallery = list
+				}
+			}
+			if len(result.gallery.options) != 0 && ctx.Err() == nil {
+				frame, err := nativeWallpaperFrame(ctx, result.gallery.options[result.gallery.selected])
+				if err != nil {
+					result.problem = err.Error()
+				}
+				result.frame = frame
+			}
+			mu.Lock()
+			ready := alive && ctx.Err() == nil
+			if ready {
+				galleryResult = &result
+			}
+			mu.Unlock()
+			if ready {
+				user32.NewProc("PostMessageW").Call(hwnd, wmWallpaperPreview, 0, 0)
+			}
+		}()
+		invalidate()
+	}
+	selectWallpaper := func(index int) {
+		if len(gallery.options) == 0 {
+			return
+		}
+		gallery.selected = (index + len(gallery.options)) % len(gallery.options)
+		user32.NewProc("SendMessageW").Call(fields[2201], 0x14e, uintptr(gallery.selected), 0)
+		loadGallery(false)
+	}
+	noticeControls := func() {
+		groups := [][]int{{3310, 3311, 280}, {281, 282, 283}, {252, 254, 286}, {255, 256, 257}}
+		show := func(id int, visible bool) {
+			if fields[id] != 0 {
+				command := uintptr(0)
+				if visible {
+					command = 5
+				}
+				user32.NewProc("ShowWindow").Call(fields[id], command)
+			}
+		}
+		for section, ids := range groups {
+			for _, id := range ids {
+				show(id, section == noticeSection && noticeEditor == 0)
+			}
+		}
+		show(284, noticeSection == 0 && noticeEditor == 284)
+		show(251, noticeSection == 0 && noticeEditor == 251)
+		show(3312, noticeSection == 0 && noticeEditor != 0)
+		for _, id := range []int{282, 283} {
+			user32.NewProc("EnableWindow").Call(fields[id], uintptr(boolNumber(checked(281))))
+		}
+		invalidate()
+	}
+	deviceQuietControls := func() {
+		enabled := checked(3330)
+		for _, id := range []int{3331, 3332, 3333} {
+			user32.NewProc("EnableWindow").Call(fields[id], uintptr(boolNumber(enabled)))
+		}
+		user32.NewProc("EnableWindow").Call(fields[3334], uintptr(boolNumber(enabled && get(3331) == "Switch to Bedside")))
+	}
+	sectionTabs := func() {
+		type tab struct {
+			label string
+			page  int
+		}
+		var tabs []tab
+		switch dashboardNavIndex(pageIndex) {
+		case 1:
+			tabs = []tab{{"General", dashboardDevicePage}, {"Quiet hours", dashboardQuietPage}, {"Timers & alarm", dashboardTimersPage}}
+		case 2:
+			tabs = []tab{{"Clock & faces", 1}, {"Wallpaper", 25}}
+		case 3:
+			tabs = []tab{{"Weather", 3}, {"Agenda", dashboardAgendaPage}, {"Notifications", 4}, {"Media & sensors", dashboardMediaPage}, {"Audio", dashboardAudioPage}}
+		case 4:
+			tabs = []tab{{"Connection", 2}, {"Updates", 5}}
+		}
+		for i, tab := range tabs {
+			button(3000+tab.page, tab.label, 25+i*166, 86, 152)
+		}
 	}
 	var buildPage func()
 	buildPage = func() {
 		if latest, err := readConfig(); err == nil {
 			c = latest
 		}
-		mu.Lock()
-		previewVisible = pageIndex == 0
-		previewGeneration++
-		if !previewVisible {
-			preview = homePreviewPacket{}
-		}
-		mu.Unlock()
+		setHomePreviewVisible(pageIndex == 0 && mirrorCancel == nil)
 		if pageIndex != 0 {
 			renderer.close()
 		}
+		clockPreview = homePreviewPacket{}
+		releaseGallery()
 
 		for _, v := range children {
 			user32.NewProc("DestroyWindow").Call(v)
 		}
 		children = nil
 		childBounds = map[uintptr]dashboardBounds{}
+		editChrome = map[uintptr]bool{}
 		captions = captions[:0]
 		fields = map[int]uintptr{}
-		for i, s := range []string{"Overview", "Clock & faces", "Connection", "Weather", "Notifications", "Updates"} {
+		toggles = map[int]dashboardToggle{}
+		for i, s := range dashboardNav {
 			bounds := dashboardTabBounds(i, 0)
 			button(100+i, s, bounds.x, bounds.y, bounds.width)
 		}
@@ -314,6 +529,7 @@ func runDashboard(trayContext context.Context) error {
 		st := state
 		q := integrations
 		mu.Unlock()
+		sectionTabs()
 		switch pageIndex {
 		case 0:
 			button(201, "Minimal", 42, 428, 120)
@@ -324,74 +540,54 @@ func runDashboard(trayContext context.Context) error {
 			edit(210, "25", 482, 486, 86, false)
 			button(211, "Start timer", 580, 484, 134)
 			button(212, "Cancel", 726, 484, 134)
+			button(215, "Share PC screen", 42, 571, 170)
+			button(216, "Stop sharing", 224, 571, 143)
+			if mirrorCancel == nil {
+				user32.NewProc("EnableWindow").Call(fields[216], 0)
+			}
+			if mirrorCancel != nil {
+				user32.NewProc("EnableWindow").Call(fields[215], 0)
+			}
 		case 1:
-			label("Face", 42, 144)
-			combo(220, []string{"nunito", "neon", "blue-outline", "weather-blue", "aqua", "sunset", "numerals-duo", "lavender", "roboto", "ubuntu"}, st.Face, 42, 172, 250)
-			label("Theme", 322, 144)
-			combo(221, []string{"midnight", "teal", "amber", "blue"}, st.Theme, 322, 172, 230)
-			label("Appearance", 582, 144)
+			if wallpaperView {
+				label("Wallpaper", 42, 150)
+				combo(2201, []string{"Loading wallpapers…"}, "", 42, 185, 402)
+				button(2211, "‹ Previous", 42, 235, 138)
+				button(2212, "Next ›", 190, 235, 138)
+				button(2202, "Apply wallpaper", 42, 300, 210)
+				button(2203, "Custom / Crop studio", 42, 354, 210)
+				user32.NewProc("EnableWindow").Call(fields[2202], 0)
+				break
+			}
+			label("Face", 42, 146)
+			button(2220, "‹", 42, 171, 30)
+			combo(220, dashboardFaces, st.Face, 77, 174, 141)
+			button(2221, "›", 223, 171, 30)
+			label("Theme", 270, 146)
+			button(2222, "‹", 270, 171, 30)
+			combo(221, dashboardThemes, st.Theme, 305, 174, 141)
+			button(2223, "›", 451, 171, 30)
+			label("Appearance", 42, 214)
 			appearance := []string{"Night", "Day", "Auto (07:00-19:00)"}
-			a := st.Appearance
-			if a < 0 || a > 2 {
-				a = 0
-			}
-			combo(222, appearance, appearance[a], 582, 172, 280)
-			label("Brightness (1-100)", 42, 224)
-			edit(223, strconv.Itoa(st.Brightness), 42, 252, 200, false)
-			label("UTC offset (minutes)", 322, 224)
-			edit(224, strconv.Itoa(st.Offset), 322, 252, 230, false)
-			label("Menu timeout (0 = Off)", 582, 224)
-			timeout := ""
-			if st.Version != "" {
-				timeout = strconv.Itoa(st.MenuTimeout)
-			}
-			edit(228, timeout, 582, 252, 132, false)
-			label("Notify (s)", 730, 224)
-			edit(229, strconv.Itoa(st.NoticeSeconds), 730, 252, 132, false)
-			check(225, "Show telemetry on the TomTom", st.Telemetry != 0, 42, 316, 380)
-			check(226, "Enable media controls on the TomTom", st.Media != 0, 42, 348, 380)
-			check(262, "Look up lyrics when the Lyrics page is open", q.LyricsEnabled == nil || *q.LyricsEnabled, 452, 316, 410)
+			a := max(0, min(st.Appearance, 2))
+			combo(222, appearance, appearance[a], 42, 242, 211)
+			label("Time format", 270, 214)
+			formats := []string{"Face default", "12 hour (AM/PM)", "24 hour"}
+			format := formats[0]
 			if st.ClockFormat != nil {
-				formats := []string{"Face default", "12 hour (AM/PM)", "24 hour"}
-				current := formats[0]
 				if *st.ClockFormat == 12 {
-					current = formats[1]
+					format = formats[1]
 				} else if *st.ClockFormat == 24 {
-					current = formats[2]
+					format = formats[2]
 				}
-				label("Time format", 452, 350)
-				combo(2207, formats, current, 580, 346, 282)
 			}
-			button(227, "Apply to TomTom", 42, 384, 220)
-			combo(2204, []string{"Hour at :00 (keep setting)", "At :00, show only the hour", "At :00, show hour and minutes"}, "", 282, 386, 300)
-			button(2205, "Face layout studio", 598, 384, 212)
-			pcWallpaper := "PC wallpaper (auto)"
-			if effectiveConnectionMode(c) != "direct" {
-				pcWallpaper = "Use this PC's wallpaper"
+			combo(2207, formats, format, 270, 242, 211)
+			if st.ClockFormat == nil {
+				user32.NewProc("EnableWindow").Call(fields[2207], 0)
 			}
-			wpOpts := []string{pcWallpaper, "Legacy black (#000000)", "Preset: 01 Purple Blue", "Preset: 02 Midnight Sweep", "Preset: 03 Dual Current", "Custom (web studio)"}
-			wpCur := wpOpts[0]
-			switch c.Wallpaper.Mode {
-			case "color":
-				wpCur = wpOpts[1]
-			case "preset":
-				switch c.Wallpaper.Preset {
-				case "02-midnight-sweep.jpg":
-					wpCur = wpOpts[3]
-				case "03-dual-current.jpg":
-					wpCur = wpOpts[4]
-				default:
-					wpCur = wpOpts[2]
-				}
-			case "custom":
-				wpCur = wpOpts[5]
-			}
-			label("Wallpaper", 42, 434)
-			combo(2201, wpOpts, wpCur, 42, 460, 260)
-			button(2202, "Apply wallpaper", 316, 458, 175)
-			button(2203, "Custom / Crop studio...", 505, 458, 205)
-			button(2206, "Quiet hours and bedside…", 42, 504, 246)
-			labelWide("Preview changes on the Dashboard tab.", 310, 511, 510)
+			combo(2204, []string{"Keep hour display", "Show only the hour at :00", "Show hour and minutes at :00"}, "", 42, 294, 255)
+			button(227, "Apply appearance", 309, 291, 172)
+			button(2205, "Face and widget studio", 42, 355, 230)
 		case 2:
 			modeLabel := "Remote Linux hub"
 			if effectiveConnectionMode(c) == "direct" {
@@ -410,13 +606,17 @@ func runDashboard(trayContext context.Context) error {
 			check(292, "Collect CPU & RAM metrics while Desk mode is visible", c.HubMetrics, 42, 282, 540)
 			button(235, "Save connection", 42, 324, 210)
 			button(214, "Web dashboard", 270, 324, 210)
-			check(233, "Share Spotify from this PC", c.MediaEnabled, 42, 410, 390)
-			check(234, "Show active track in clock bar", c.MediaStatus, 456, 410, 400)
-			check(236, "Use this PC's CPU temperature (optional PawnIO driver)", c.WindowsTemperature, 42, 448, 620)
-			button(237, "Get sensor modules", 42, 496, 195)
-			button(238, "Install PawnIO", 252, 496, 185)
-			button(239, "Check sensor", 452, 496, 185)
-			button(261, "Authorize sensor", 652, 496, 212)
+		case dashboardMediaPage:
+			label("Windows media and sensors", 42, 140)
+			check(233, "Share Spotify from this PC", c.MediaEnabled, 42, 187, 812)
+			check(234, "Show active track in the clock bar", c.MediaStatus, 42, 225, 812)
+			check(236, "Use this PC’s CPU temperature", c.WindowsTemperature, 42, 263, 812)
+			button(237, "Get sensor modules", 42, 314, 195)
+			button(238, "Install PawnIO", 252, 314, 185)
+			button(239, "Check sensor", 452, 314, 185)
+			button(261, "Authorize sensor", 652, 314, 212)
+			check(262, "Look up lyrics when the Lyrics page is open", q.LyricsEnabled == nil || *q.LyricsEnabled, 42, 370, 812)
+			button(3315, "Save media settings", 42, 412, 222)
 		case 3:
 			check(240, "Enable weather on the host hub", q.Weather.Enabled, 42, 142, 480)
 			label("Latitude", 42, 182)
@@ -453,41 +653,104 @@ func runDashboard(trayContext context.Context) error {
 			if quietEnd == "" {
 				quietEnd = "07:00"
 			}
-			check(250, "Enable authenticated notification webhook", q.Notifications.Enabled, 42, 140, 440)
-			label("Block these apps (names or Windows app IDs)", 42, 182)
-			control("EDIT", strings.Join(q.Notifications.Excluded, "\r\n"), 251, 42, 210, 396, 118, 0x10000|0x800000|0x200000|4|0x40|0x1000)
-			label("Allow-list apps", 464, 182)
-			control("EDIT", strings.Join(q.Notifications.Allowed, "\r\n"), 284, 464, 210, 398, 118, 0x10000|0x800000|0x200000|4|0x40|0x1000)
-			check(280, "Only forward apps in allow list", q.Notifications.AllowListOnly, 42, 342, 390)
-			check(281, "Quiet hours (Windows local time)", q.Notifications.QuietHoursEnabled, 464, 342, 390)
-			label("From", 464, 382)
-			edit(282, quietStart, 520, 378, 110, false)
-			label("Until", 654, 382)
-			edit(283, quietEnd, 710, 378, 110, false)
-			check(252, "Allow notifications on the TomTom", st.Notifications != 0, 42, 424, 380)
-			label("Display seconds", 464, 424)
-			edit(254, strconv.Itoa(st.NoticeSeconds), 620, 420, 120, false)
-			check(255, "Forward new Windows notifications (opt-in)", c.WindowsNotifications, 42, 462, 410)
-			check(285, "Play a TomTom chime", q.Notifications.SoundEnabled, 464, 462, 390)
-			if st.Muted != nil {
-				check(286, "Mute TomTom notifications now", *st.Muted != 0, 42, 548, 400)
-				if st.NotificationsMuted {
-					labelWide("TomTom notifications are muted.", 464, 554, 400)
-				}
+			label("Forwarding", 42, 142)
+			check(250, "Allow forwarding through the hub", q.Notifications.Enabled, 42, 181, 374)
+			check(285, "Play a chime on the TomTom", q.Notifications.SoundEnabled, 42, 223, 374)
+			button(3320, "App filters", 42, 276, 374)
+			button(3321, "Quiet hours · Windows PC", 42, 320, 374)
+			button(3322, "TomTom display", 42, 364, 374)
+			button(3323, "Windows access", 42, 408, 374)
+			button(253, "Save notifications", 42, 466, 185)
+			button(258, "Send test", 238, 466, 178)
+			check(280, "Only forward allow-listed apps", q.Notifications.AllowListOnly, 483, 181, 366)
+			button(3310, "Edit", 774, 227, 78)
+			button(3311, "Edit", 774, 308, 78)
+			const filterEditStyle = 0x10000 | 0x200000 | 4 | 0x40 | 0x1000
+			control("EDIT", strings.Join(q.Notifications.Allowed, "\r\n"), 284, 483, 208, 368, 162, filterEditStyle)
+			control("EDIT", strings.Join(q.Notifications.Excluded, "\r\n"), 251, 483, 208, 368, 162, filterEditStyle)
+			button(3312, "Done", 483, 386, 130)
+			check(281, "Schedule quiet hours", q.Notifications.QuietHoursEnabled, 483, 181, 366)
+			edit(282, quietStart, 483, 246, 154, false)
+			edit(283, quietEnd, 657, 246, 154, false)
+			check(252, "Show notifications on the TomTom", st.Notifications != 0, 483, 181, 366)
+			duration := st.NoticeSeconds
+			if duration < 1 {
+				duration = 10
 			}
-			button(253, "Save notifications", 42, 502, 210)
-			button(256, "Windows access", 264, 502, 185)
-			button(257, "Permission settings", 462, 502, 195)
-			button(258, "Send test", 670, 502, 192)
+			edit(254, strconv.Itoa(duration), 483, 249, 140, false)
+			if st.Muted != nil {
+				check(286, "Mute notifications now", *st.Muted != 0, 483, 303, 366)
+			}
+			check(255, "Forward new Windows notifications", c.WindowsNotifications, 483, 181, 366)
+			button(256, "Grant access", 483, 239, 166)
+			button(257, "Windows settings", 660, 239, 192)
+			noticeControls()
+		case dashboardDevicePage:
+			label("Clock mode", 42, 146)
+			button(201, "Minimal", 42, 184, 145)
+			button(202, "Desk", 201, 184, 145)
+			button(203, "Bedside", 360, 184, 145)
+			label("Brightness (1–100)", 42, 241)
+			edit(223, strconv.Itoa(st.Brightness), 42, 269, 181, false)
+			label("UTC offset (minutes)", 257, 241)
+			edit(224, strconv.Itoa(st.Offset), 257, 269, 181, false)
+			label("Menu timeout (0 = off)", 472, 241)
+			edit(228, strconv.Itoa(st.MenuTimeout), 472, 269, 181, false)
+			check(225, "Enable telemetry", st.Telemetry != 0, 42, 324, 320)
+			check(226, "Enable media controls", st.Media != 0, 42, 362, 320)
+			button(3338, "Save device settings", 42, 413, 211)
+		case dashboardQuietPage:
+			label("TomTom quiet hours · device local time", 42, 146)
+			behavior := "Mute notifications"
+			if max(st.QuietMode, st.QuietAction) == 2 {
+				behavior = "Switch to Bedside"
+			}
+			if st.BedsideBrightness == 0 {
+				st.QuietStart, st.QuietEnd, st.BedsideBrightness = 1320, 420, 5
+			}
+			check(3330, "Schedule quiet hours", st.QuietMode != 0, 42, 189, 352)
+			label("During quiet hours", 42, 231)
+			combo(3331, []string{"Mute notifications", "Switch to Bedside"}, behavior, 42, 261, 235)
+			label("Starts (HH:MM)", 305, 231)
+			edit(3332, fmt.Sprintf("%02d:%02d", st.QuietStart/60, st.QuietStart%60), 305, 261, 132, false)
+			label("Ends (HH:MM)", 465, 231)
+			edit(3333, fmt.Sprintf("%02d:%02d", st.QuietEnd/60, st.QuietEnd%60), 465, 261, 132, false)
+			label("Bedside brightness", 630, 231)
+			edit(3334, strconv.Itoa(st.BedsideBrightness), 630, 261, 146, false)
+			button(3337, "Save quiet hours", 42, 318, 213)
+			if st.Muted != nil {
+				check(3335, "Mute TomTom notifications now", *st.Muted != 0, 42, 379, 412)
+			}
+			deviceQuietControls()
+		case dashboardTimersPage:
+			label("Countdown (minutes)", 42, 146)
+			edit(210, "25", 42, 196, 100, false)
+			button(211, "Start timer", 162, 193, 170)
+			button(212, "Cancel timer", 344, 193, 170)
+			button(3318, "Timers and visual alarm…", 42, 263, 250)
+		case dashboardAgendaPage:
+			label("Upcoming events", 42, 146)
+			button(2490, "Agenda settings…", 42, 196, 242)
+		case dashboardAudioPage:
+			label("TomTom audio", 42, 146)
+			button(3319, "Audio settings…", 42, 196, 242)
+
 		case 5:
-			labelWide("Installed app: "+version+"  ·  TomTom: "+st.Version, 42, 476, 520)
-			button(270, "Check for updates", 42, 512, 220)
-			button(271, "Update FractureOS", 280, 512, 230)
-			labelWide("Updates verify release SHA-256 checksums, close the app, and reopen when ready.", 42, 560, 820)
+			labelWide("Installed app: "+version+"  ·  TomTom: "+st.Version, 42, 149, 520)
+			button(270, "Check for updates", 42, 202, 220)
+			button(271, "Update FractureOS", 280, 202, 230)
+			labelWide("Updates verify release SHA-256 checksums, close the app, and reopen when ready.", 42, 261, 820)
 		}
 		var client winRect
 		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 		layoutChildren(int(client.Right))
+		if pageIndex == 1 {
+			if wallpaperView {
+				loadGallery(true)
+			} else {
+				updateClockSample()
+			}
+		}
 		invalidate()
 	}
 	runCommand := func(command string) {
@@ -515,6 +778,22 @@ func runDashboard(trayContext context.Context) error {
 		case 0x111:
 			id := int(wp & 0xffff)
 			notifyCode := wp >> 16
+			if notifyCode == 1 {
+				switch id {
+				case 3331:
+					deviceQuietControls()
+					return 0
+				case 220, 221, 222, 2204, 2207:
+					updateClockSample()
+					return 0
+				case 2201:
+					index, _, _ := user32.NewProc("SendMessageW").Call(fields[id], 0x147, 0, 0)
+					if index < uintptr(len(gallery.options)) {
+						selectWallpaper(int(index))
+					}
+					return 0
+				}
+			}
 			if id == 2480 && notifyCode == 1 {
 				index, _, _ := user32.NewProc("SendMessageW").Call(fields[2480], 0x147, 0, 0)
 				if index > 0 && index <= uintptr(len(displayedPlaces)) {
@@ -536,8 +815,32 @@ func runDashboard(trayContext context.Context) error {
 			if notifyCode != 0 {
 				return 0
 			}
+			if toggle, ok := toggles[id]; ok {
+				toggle.on = !toggle.on
+				setToggle(id, toggle)
+				if id == 281 {
+					noticeControls()
+				}
+				if id == 3330 {
+					deviceQuietControls()
+				}
+				return 0
+			}
 			if id >= 100 && id <= 105 {
-				pageIndex = id - 100
+				wallpaperView = false
+				pageIndex = dashboardNavPages[id-100]
+				noticeSection, noticeEditor = 0, 0
+				buildPage()
+				return 0
+			}
+			if id >= 3000 && id <= 3025 {
+				target := id - 3000
+				wallpaperView = target == 25
+				if wallpaperView {
+					target = 1
+				}
+				pageIndex = target
+				noticeSection, noticeEditor = 0, 0
 				buildPage()
 				return 0
 			}
@@ -553,42 +856,66 @@ func runDashboard(trayContext context.Context) error {
 				runCommand("timer 0")
 			case 213:
 				refresh()
+			case 215:
+				if mirrorCancel == nil {
+					ctx, stop := context.WithCancel(windowCtx)
+					mirrorCancel = stop
+					setHomePreviewVisible(false)
+					renderer.close()
+					mu.Lock()
+					mirrorMessage = "Sharing requested. Open Apps → Mirror on the TomTom."
+					mu.Unlock()
+					user32.NewProc("EnableWindow").Call(fields[215], 0)
+					user32.NewProc("EnableWindow").Call(fields[216], 1)
+					invalidate()
+					go func() {
+						err := platformMirror(ctx, mirrorCrop{}, func() {
+							mu.Lock()
+							mirrorMessage = "Sharing your primary display with the TomTom."
+							ok := alive
+							mu.Unlock()
+							if ok {
+								user32.NewProc("PostMessageW").Call(hwnd, 0x8002, 0, 0)
+							}
+						})
+						mu.Lock()
+						mirrorMessage = "Screen sharing ended."
+						if err != nil && ctx.Err() == nil {
+							mirrorMessage = err.Error()
+						}
+						ok := alive
+						mu.Unlock()
+						if ok {
+							user32.NewProc("PostMessageW").Call(hwnd, wmMirrorEnded, 0, 0)
+						}
+					}()
+				}
+			case 216:
+				if mirrorCancel != nil {
+					mirrorCancel()
+				}
 			case 214:
 				exe, _ := os.Executable()
 				cmd := exec.Command(exe, "web")
 				if cmd.Start() == nil {
 					go cmd.Wait()
 				}
-			case 227:
-				timeout := strings.TrimSpace(get(228))
-				if _, err := strconv.Atoi(timeout); err != nil {
-					mu.Lock()
-					message = "Enter a menu timeout in seconds (0 turns it off)."
-					mu.Unlock()
-					invalidate()
-					return 0
+			case 227, 3338:
+				var commands []string
+				if id == 3338 {
+					commands = []string{"brightness " + get(223), "offset " + get(224), "ui-timeout menu " + get(228),
+						fmt.Sprintf("feature telemetry %d", boolNumber(checked(225))), fmt.Sprintf("feature media %d", boolNumber(checked(226)))}
+				} else {
+					appearance, _, _ := user32.NewProc("SendMessageW").Call(fields[222], 0x147, 0, 0)
+					commands = []string{"face " + get(220), "theme " + get(221), fmt.Sprintf("feature appearance %d", appearance)}
 				}
-				appearance := 0
-				if get(222) == "Day" {
-					appearance = 1
-				} else if strings.HasPrefix(get(222), "Auto") {
-					appearance = 2
-				}
-				bit := func(b bool) int {
-					if b {
-						return 1
-					}
-					return 0
-				}
-				allowLyrics := checked(262)
-				commands := []string{"face " + get(220), "theme " + get(221), "brightness " + get(223), "offset " + get(224), fmt.Sprintf("feature appearance %d", appearance), fmt.Sprintf("feature telemetry %d", bit(checked(225))), fmt.Sprintf("feature media %d", bit(checked(226))), "ui-timeout menu " + timeout, "ui-timeout notification " + get(229)}
 				switch get(2204) {
-				case "At :00, show only the hour":
+				case "Show only the hour at :00":
 					commands = append(commands, "face-set hour_only 1")
-				case "At :00, show hour and minutes":
+				case "Show hour and minutes at :00":
 					commands = append(commands, "face-set hour_only 0")
 				}
-				if _, shown := fields[2207]; shown {
+				if enabled, _, _ := user32.NewProc("IsWindowEnabled").Call(fields[2207]); enabled != 0 {
 					format := map[string]string{"Face default": "0", "12 hour (AM/PM)": "12", "24 hour": "24"}[get(2207)]
 					commands = append(commands, "clock-format "+format)
 				}
@@ -611,79 +938,133 @@ func runDashboard(trayContext context.Context) error {
 							return "", e
 						}
 					}
-					q, e := integrationGet(conf)
-					if e != nil {
-						return "", e
-					}
-					q.LyricsEnabled = &allowLyrics
-					if e = integrationSave(conf, q); e != nil {
-						return "", e
-					}
-					return "Clock updated", nil
+					return "TomTom settings saved", nil
 				})
+			case 2220, 2221, 2222, 2223:
+				comboID := 220 + (id-2220)/2
+				step := -1
+				if id%2 == 1 {
+					step = 1
+				}
+				field := fields[comboID]
+				index, _, _ := user32.NewProc("SendMessageW").Call(field, 0x147, 0, 0)
+				count, _, _ := user32.NewProc("SendMessageW").Call(field, 0x146, 0, 0)
+				if count > 0 && index < count {
+					next := (int(index) + step + int(count)) % int(count)
+					user32.NewProc("SendMessageW").Call(field, 0x14e, uintptr(next), 0)
+					updateClockSample()
+				}
+			case 2211:
+				selectWallpaper(gallery.selected - 1)
+			case 2212:
+				selectWallpaper(gallery.selected + 1)
 			case 2202:
-				sel := get(2201)
+				if len(gallery.options) != 0 {
+					choice, style, conf := gallery.options[gallery.selected], gallery.settings, c
+					async(func() (string, error) { return applyNativeWallpaper(windowCtx, conf, style, choice) })
+				}
+			case 3320, 3321, 3322, 3323:
+				noticeSection, noticeEditor = id-3320, 0
+				noticeControls()
+			case 3310, 3311:
+				noticeEditor = 284
+				if id == 3311 {
+					noticeEditor = 251
+				}
+				noticeControls()
+				user32.NewProc("SetFocus").Call(fields[noticeEditor])
+			case 3312:
+				focus := 3310
+				if noticeEditor == 251 {
+					focus = 3311
+				}
+				noticeEditor = 0
+				noticeControls()
+				user32.NewProc("SetFocus").Call(fields[focus])
+			case 3337:
+				enabled := checked(3330)
+				action := 1
+				if get(3331) == "Switch to Bedside" {
+					action = 2
+				}
+				start, okStart := clockMinutes(strings.TrimSpace(get(3332)))
+				end, okEnd := clockMinutes(strings.TrimSpace(get(3333)))
+				level, err := strconv.Atoi(get(3334))
+				mu.Lock()
+				st := state
+				mu.Unlock()
+				if !enabled && (!okStart || !okEnd || start == end) {
+					start, end = st.QuietStart, st.QuietEnd
+					if start == end {
+						start, end = 1320, 420
+					}
+				}
+				if (!enabled || action != 2) && (err != nil || level < 1 || level > 100) {
+					level = st.BedsideBrightness
+					if level < 1 {
+						level = 5
+					}
+				}
+				mode := action * boolNumber(enabled)
+				schedule := fmt.Sprintf("quiet-hours %d,%d,%d,%d", mode, start, end, level)
+				if st.QuietAction != 0 {
+					schedule += fmt.Sprintf(",%d", action)
+				}
+				hasMute, mute := fields[3335] != 0, checked(3335)
+				if enabled && (!okStart || !okEnd) {
+					schedule = "invalid"
+				}
 				async(func() (string, error) {
+					if err := validateCommand(schedule); err != nil {
+						return "", fmt.Errorf("choose different 24-hour times and brightness from 1–100")
+					}
 					conf, e := readConfig()
 					if e != nil {
 						return "", e
 					}
-					raw, err := hubRequest(conf, "/api/wallpaper", map[string]string{"operation": "get"})
+					if _, e = hubCall(conf, schedule); e != nil {
+						return "", e
+					}
+					if hasMute {
+						if _, e = hubCall(conf, fmt.Sprintf("mute %d", boolNumber(mute))); e != nil {
+							return "", e
+						}
+					}
+					out, e := hubCall(conf, "status")
+					if e == nil {
+						var updated dashboardStatus
+						if json.Unmarshal([]byte(out), &updated) == nil {
+							mu.Lock()
+							state = updated
+							mu.Unlock()
+						}
+					}
+					return "Quiet hours saved", nil
+				})
+			case 3315:
+				media, track, temperature, lyrics := checked(233), checked(234), checked(236), checked(262)
+				async(func() (string, error) {
+					conf, err := updateConfig(func(conf *Config) {
+						conf.MediaEnabled, conf.MediaStatus, conf.WindowsTemperature = media, track, temperature
+					})
 					if err != nil {
 						return "", err
 					}
-					var wallpaper struct {
-						Config WallpaperConfig `json:"config"`
-					}
-					if err := json.Unmarshal([]byte(raw), &wallpaper); err != nil {
+					q, err := integrationGet(conf)
+					if err != nil {
 						return "", err
 					}
-					payload := map[string]any{
-						"mode": "pc", "color": "000000", "dim_percent": wallpaper.Config.DimPercent,
-						"blur_level": wallpaper.Config.BlurLevel, "day_night_auto": wallpaper.Config.DayNightAuto,
-						"night_dim_percent": wallpaper.Config.NightDimPercent, "slideshow_minutes": wallpaper.Config.SlideshowMinutes,
-					}
-					if conf.Wallpaper.Color != "" {
-						payload["color"] = conf.Wallpaper.Color
-					}
-					switch sel {
-					case "Legacy black (#000000)":
-						payload["mode"] = "color"
-						payload["color"] = "000000" // always black, never the previously saved colour
-					case "Preset: 01 Purple Blue":
-						payload["mode"] = "preset"
-						payload["preset"] = "01-purple-blue-ribbon-flow.jpg"
-					case "Preset: 02 Midnight Sweep":
-						payload["mode"] = "preset"
-						payload["preset"] = "02-midnight-sweep.jpg"
-					case "Preset: 03 Dual Current":
-						payload["mode"] = "preset"
-						payload["preset"] = "03-dual-current.jpg"
-					case "Custom (web studio)":
-						if wallpaper.Config.CustomID == "" {
-							return "", fmt.Errorf("Open Custom / Crop studio to upload your first custom wallpaper.")
-						}
-						payload["mode"] = "custom"
-						payload["custom_id"] = wallpaper.Config.CustomID
-					}
-					if err := localWallpaperPayload(conf, payload); err != nil {
+					q.LyricsEnabled = &lyrics
+					if err = integrationSave(conf, q); err != nil {
 						return "", err
 					}
-					raw, e = hubRequest(conf, "/api/wallpaper", payload)
-					if e != nil {
-						return "", e
-					}
-					var resp struct {
-						Warning string `json:"warning"`
-					}
-					_ = json.Unmarshal([]byte(raw), &resp)
-					if resp.Warning != "" {
-						return resp.Warning, nil
-					}
-					return "Wallpaper applied to TomTom", nil
+					mu.Lock()
+					integrations = q
+					mu.Unlock()
+					return "Media settings saved", nil
 				})
-			case 2203, 2205, 2206, 2490:
-				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance", 2206: "device/quiet", 2490: "integrations/agenda"}[id]
+			case 2203, 2205, 2490, 3318, 3319:
+				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers", 3319: "integrations/audio"}[id]
 				async(func() (string, error) {
 					exe, err := os.Executable()
 					if err != nil {
@@ -694,7 +1075,7 @@ func runDashboard(trayContext context.Context) error {
 						return "", err
 					}
 					go cmd.Wait()
-					return "Opening the studio in your browser", nil
+					return "Opened in your browser", nil
 				})
 			case 235:
 				next, err := readConfig()
@@ -719,9 +1100,6 @@ func runDashboard(trayContext context.Context) error {
 					next.Token = v
 				}
 				next.HubMetrics = checked(292)
-				next.MediaEnabled = checked(233)
-				next.MediaStatus = checked(234)
-				next.WindowsTemperature = checked(236)
 				if next.ConnectionMode == "direct" {
 					configureDirectConnection(&next)
 					user32.NewProc("SetWindowTextW").Call(fields[230], uintptr(unsafe.Pointer(wide(next.Hub))))
@@ -845,16 +1223,8 @@ func runDashboard(trayContext context.Context) error {
 				notifications := NotificationConfig{Enabled: checked(250), SoundEnabled: checked(285)}
 				_, supportsMute := fields[286]
 				muted := checked(286)
-				for _, v := range strings.Split(get(251), "\n") {
-					if v = strings.TrimSpace(v); v != "" {
-						notifications.Excluded = append(notifications.Excluded, v)
-					}
-				}
-				for _, v := range strings.Split(get(284), "\n") {
-					if v = strings.TrimSpace(v); v != "" {
-						notifications.Allowed = append(notifications.Allowed, v)
-					}
-				}
+				notifications.Excluded = notificationAppList(get(251))
+				notifications.Allowed = notificationAppList(get(284))
 				notifications.AllowListOnly = checked(280)
 				notifications.QuietHoursEnabled = checked(281)
 				notifications.QuietStart = strings.TrimSpace(get(282))
@@ -880,11 +1250,19 @@ func runDashboard(trayContext context.Context) error {
 					if e != nil {
 						return "", e
 					}
+					if !notifications.QuietHoursEnabled && !validQuietTimes(notifications.QuietStart, notifications.QuietEnd) {
+						notifications.QuietStart, notifications.QuietEnd = q.Notifications.QuietStart, q.Notifications.QuietEnd
+					}
 					q.Notifications = notifications
 					if e = validateCommand("ui-timeout notification " + notificationDuration); e != nil {
 						return "", e
 					}
 					if e = integrationSave(conf, q); e != nil {
+						return "", e
+					}
+					if _, e = updateConfig(func(latest *Config) {
+						latest.WindowsNotifications = enableWindows
+					}); e != nil {
 						return "", e
 					}
 					if _, e = hubCall(conf, fmt.Sprintf("feature notifications %d", bit)); e != nil {
@@ -905,14 +1283,7 @@ func runDashboard(trayContext context.Context) error {
 					if _, e = hubCall(conf, "ui-timeout notification "+notificationDuration); e != nil {
 						return "", e
 					}
-					latest, e := readConfig()
-					if e != nil {
-						return "", e
-					}
-					latest.WindowsNotifications = enableWindows
-					if e = saveConfig(latest); e != nil {
-						return "", e
-					}
+
 					return "Notification settings saved", nil
 				})
 			case 256:
@@ -946,18 +1317,17 @@ func runDashboard(trayContext context.Context) error {
 			if client.Right > 0 {
 				layoutChildren(int(client.Right))
 			}
-			mu.Lock()
-			wasVisible := previewVisible
-			previewVisible = pageIndex == 0 && wp != 1
-			if wasVisible != previewVisible {
-				previewGeneration++
-			}
-			if !previewVisible && wasVisible {
-				preview = homePreviewPacket{}
-			}
-			mu.Unlock()
+			setHomePreviewVisible(pageIndex == 0 && wp != 1 && mirrorCancel == nil)
 			if wp == 1 {
 				renderer.close()
+				clockPreview = homePreviewPacket{}
+				releaseGallery()
+			} else if pageIndex == 1 {
+				if wallpaperView && len(gallery.options) == 0 && galleryCancel == nil {
+					loadGallery(true)
+				} else if !wallpaperView && clockPreview.Model == "" {
+					updateClockSample()
+				}
 			}
 			return 0
 		case 0x113:
@@ -992,28 +1362,148 @@ func runDashboard(trayContext context.Context) error {
 			}
 			invalidate()
 			return 0
+		case wmMirrorEnded:
+			if mirrorCancel != nil {
+				mirrorCancel()
+				mirrorCancel = nil
+			}
+			if pageIndex == 0 {
+				user32.NewProc("EnableWindow").Call(fields[215], 1)
+				user32.NewProc("EnableWindow").Call(fields[216], 0)
+				if minimized, _, _ := user32.NewProc("IsIconic").Call(wnd); minimized == 0 {
+					setHomePreviewVisible(true)
+				}
+			}
+			invalidate()
+			return 0
+		case wmWallpaperPreview:
+			mu.Lock()
+			result := galleryResult
+			galleryResult = nil
+			mu.Unlock()
+			if result == nil || result.generation != galleryGeneration || pageIndex != 1 || !wallpaperView {
+				return 0
+			}
+			galleryCancel()
+			galleryCancel = nil
+			gallery, galleryFrame, galleryNote = result.gallery, result.frame, result.problem
+			if result.loaded {
+				list := fields[2201]
+				user32.NewProc("SendMessageW").Call(list, 0x14b, 0, 0)
+				for _, choice := range gallery.options {
+					user32.NewProc("SendMessageW").Call(list, 0x143, 0, uintptr(unsafe.Pointer(wide(choice.label))))
+				}
+				user32.NewProc("SendMessageW").Call(list, 0x14e, uintptr(gallery.selected), 0)
+				var enabled uintptr
+				if len(gallery.options) != 0 {
+					enabled = 1
+				}
+				user32.NewProc("EnableWindow").Call(fields[2202], enabled)
+			}
+			invalidate()
+			return 0
+		case 0x2c:
+			// The system keeps ownership of keyboard selection and the drop-down.
+			measure := (*struct{ Type, ID, Item, Width, Height uint32 })(unsafe.Pointer(lp))
+			if measure.Type == 3 {
+				measure.Height = 26
+				return 1
+			}
+			return 0
 		case 0x2b:
 			item := (*winDrawItem)(unsafe.Pointer(lp))
+			if item.Type == 3 {
+				r := item.Rect
+				fill, ink := inputBrush, foreground
+				if item.State&1 != 0 {
+					fill = primaryBrush
+				}
+				if item.State&4 != 0 {
+					ink = muted
+				}
+				user32.NewProc("FillRect").Call(item.DC, uintptr(unsafe.Pointer(&r)), fill)
+				oldFont, _, _ := gdi32.NewProc("SelectObject").Call(item.DC, normal)
+				defer gdi32.NewProc("SelectObject").Call(item.DC, oldFont)
+				text := ""
+				if item.Item != ^uint32(0) {
+					length, _, _ := user32.NewProc("SendMessageW").Call(item.Window, 0x149, uintptr(item.Item), 0)
+					if length < 4096 {
+						buf := make([]uint16, length+1)
+						user32.NewProc("SendMessageW").Call(item.Window, 0x148, uintptr(item.Item), uintptr(unsafe.Pointer(&buf[0])))
+						text = syscall.UTF16ToString(buf)
+					}
+				}
+				gdi32.NewProc("SetBkMode").Call(item.DC, 1)
+				gdi32.NewProc("SetTextColor").Call(item.DC, ink)
+				r.Left += 8
+				r.Right -= 6
+				user32.NewProc("DrawTextW").Call(item.DC, uintptr(unsafe.Pointer(wide(text))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x8824)
+				if item.State&0x10 != 0 {
+					user32.NewProc("DrawFocusRect").Call(item.DC, uintptr(unsafe.Pointer(&r)))
+				}
+				return 1
+			}
 			if item.Type != 4 {
 				return 0
 			}
 			dc := item.DC
 			r := item.Rect
+			if toggle, ok := toggles[int(item.ID)]; ok {
+				user32.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&r)), cardBrush)
+				track := raisedBrush
+				knobX := r.Right - 37
+				if toggle.on {
+					track = cyanBrush
+					knobX += 17
+				}
+				oldBrush, _, _ := gdi32.NewProc("SelectObject").Call(dc, track)
+				pen := borderPen
+				if toggle.on {
+					pen = accentPen
+				}
+				oldPen, _, _ := gdi32.NewProc("SelectObject").Call(dc, pen)
+				y := (r.Top+r.Bottom)/2 - 10
+				gdi32.NewProc("RoundRect").Call(dc, uintptr(r.Right-41), uintptr(y), uintptr(r.Right-3), uintptr(y+20), 20, 20)
+				white, _, _ := gdi32.NewProc("GetStockObject").Call(0)
+				gdi32.NewProc("SelectObject").Call(dc, white)
+				gdi32.NewProc("Ellipse").Call(dc, uintptr(knobX), uintptr(y+3), uintptr(knobX+14), uintptr(y+17))
+				gdi32.NewProc("SelectObject").Call(dc, oldBrush)
+				gdi32.NewProc("SelectObject").Call(dc, oldPen)
+				oldFont, _, _ := gdi32.NewProc("SelectObject").Call(dc, normal)
+				gdi32.NewProc("SetBkMode").Call(dc, 1)
+				gdi32.NewProc("SetTextColor").Call(dc, foreground)
+				r.Left += 3
+				r.Right -= 49
+				user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(toggle.label))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x824)
+				if item.State&0x10 != 0 {
+					user32.NewProc("DrawFocusRect").Call(dc, uintptr(unsafe.Pointer(&r)))
+				}
+				gdi32.NewProc("SelectObject").Call(dc, oldFont)
+				return 1
+			}
 			mu.Lock()
 			activeProfile := state.Profile
 			mu.Unlock()
-			isPrimary := item.ID == uint32(100+pageIndex) || item.ID == 211 || item.ID == 227 || item.ID == 235 || item.ID == 247 || item.ID == 253 || item.ID == 271
+			activeNav := item.ID == uint32(100+dashboardNavIndex(pageIndex))
+			activeTab := item.ID == uint32(3000+pageIndex) && !wallpaperView || item.ID == 3025 && wallpaperView
+			activeSection := pageIndex == 4 && item.ID == uint32(3320+noticeSection)
+			isPrimary := item.ID == 211 || item.ID == 227 || item.ID == 235 || item.ID == 247 || item.ID == 253 || item.ID == 271 || item.ID == 3315 || item.ID == 3337 || item.ID == 3338
 			isProfileActive := (item.ID == 201 && activeProfile == "minimal") || (item.ID == 202 && activeProfile == "desk") || (item.ID == 203 && activeProfile == "bedside")
 			fill := raisedBrush
-			if isPrimary || isProfileActive || item.State&1 != 0 {
+			if activeNav || activeTab || activeSection || isProfileActive || item.State&1 != 0 {
 				fill = primaryBrush
 			}
+			if isPrimary && item.State&4 == 0 {
+				fill = cyanBrush
+			}
 			pen := borderPen
-			if item.ID == uint32(100+pageIndex) || isProfileActive || item.State&1 != 0 {
+			if activeNav || activeTab || activeSection || isProfileActive || item.State&1 != 0 {
 				pen = accentPen
 			}
 			outer := brush
-			if item.ID < 100 || item.ID > 105 {
+			if item.ID >= 100 && item.ID <= 105 {
+				outer = cardBrush
+			} else if item.ID < 3000 || item.ID > 3025 {
 				outer = cardBrush
 			}
 			oldBrush, _, _ := gdi32.NewProc("SelectObject").Call(dc, fill)
@@ -1028,13 +1518,31 @@ func runDashboard(trayContext context.Context) error {
 			}
 			gdi32.NewProc("SetBkMode").Call(dc, 1)
 			col := foreground
-			if item.ID == uint32(100+pageIndex) || isProfileActive || item.State&1 != 0 {
+			if activeNav || activeTab || activeSection || isProfileActive || item.State&1 != 0 {
 				col = accent
+			}
+			if isPrimary && item.State&4 == 0 {
+				col = bg
+			}
+			if item.State&4 != 0 {
+				col = muted
 			}
 			gdi32.NewProc("SetTextColor").Call(dc, col)
 			buf := make([]uint16, 128)
 			user32.NewProc("GetWindowTextW").Call(item.Window, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-			user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(&buf[0])), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x825)
+			textRect := r
+			textStyle := uintptr(0x825)
+			if item.ID >= 100 && item.ID <= 105 {
+				icons := [6]string{"⌂", "◷", "◈", "◇", "⚙", "↻"}
+				iconRect := r
+				iconRect.Left += 9
+				iconRect.Right = iconRect.Left + 16
+				user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(icons[item.ID-100]))), ^uintptr(0), uintptr(unsafe.Pointer(&iconRect)), 0x825)
+				textRect.Left += 30
+				textRect.Right -= 5
+				textStyle = 0x824
+			}
+			user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(&buf[0])), ^uintptr(0), uintptr(unsafe.Pointer(&textRect)), textStyle)
 			if item.State&0x10 != 0 {
 				r.Left += 4
 				r.Top += 4
@@ -1045,12 +1553,21 @@ func runDashboard(trayContext context.Context) error {
 			gdi32.NewProc("SelectObject").Call(dc, oldFont)
 			return 1
 		case 0x135, 0x138:
+			if editChrome[lp] {
+				gdi32.NewProc("SetTextColor").Call(wp, muted)
+				gdi32.NewProc("SetBkColor").Call(wp, inputBg)
+				return inputBrush
+			}
 			gdi32.NewProc("SetTextColor").Call(wp, foreground)
 			gdi32.NewProc("SetBkMode").Call(wp, 1)
 			gdi32.NewProc("SetBkColor").Call(wp, surface)
 			return cardBrush
-		case 0x133:
-			gdi32.NewProc("SetTextColor").Call(wp, foreground)
+		case 0x133, 0x134:
+			col := foreground
+			if enabled, _, _ := user32.NewProc("IsWindowEnabled").Call(lp); enabled == 0 {
+				col = muted
+			}
+			gdi32.NewProc("SetTextColor").Call(wp, col)
 			gdi32.NewProc("SetBkColor").Call(wp, inputBg)
 			return inputBrush
 		case 0x14:
@@ -1082,7 +1599,13 @@ func runDashboard(trayContext context.Context) error {
 			user32.NewProc("DrawIconEx").Call(dc, 16, 25, brandIcon, 30, 30, 0, 0, 3)
 			draw("FractureOS", 54-dashboardSidebarWidth, 22, 100, 36, normal, foreground)
 			draw("v"+version, 16-dashboardSidebarWidth, 62, dashboardSidebarWidth-20, 24, navFont, muted)
-			draw([]string{"Overview", "Clock & faces", "Connection", "Weather", "Notifications", "Updates"}[pageIndex], 25, 37, clientWidth-50, 55, titleFont, foreground)
+			draw("MAIN", 16-dashboardSidebarWidth, 99, 130, 23, navFont, muted)
+			draw("CONNECT", 16-dashboardSidebarWidth, 251, 130, 23, navFont, muted)
+			draw("SYSTEM", 16-dashboardSidebarWidth, 317, 130, 23, navFont, muted)
+			navIndex := dashboardNavIndex(pageIndex)
+			draw(dashboardNav[navIndex], 25, 20, clientWidth-50, 40, titleFont, foreground)
+			subtitles := [...]string{"Live TomTom preview and host telemetry", "Clock, local time and device behavior", "Clock faces, themes and wallpaper", "Weather, notifications and connected services", "Hub connection and app updates", "FractureOS release notes"}
+			draw(subtitles[navIndex], 26, 58, clientWidth-50, 22, navFont, muted)
 			mu.Lock()
 			st := state
 			note := message
@@ -1095,15 +1618,29 @@ func runDashboard(trayContext context.Context) error {
 				card(leftCard.x, leftCard.y, leftCard.width, leftCard.height)
 				card(rightCard.x, rightCard.y, rightCard.width, rightCard.height)
 				card(bottomRightCard.x, bottomRightCard.y, bottomRightCard.width, bottomRightCard.height)
+				mirrorCard := dashboardFullCardBounds(clientWidth, 557, 61)
+				card(mirrorCard.x, mirrorCard.y, mirrorCard.width, mirrorCard.height)
+				mu.Lock()
+				sharing := mirrorMessage
+				mu.Unlock()
+				if sharing == "" {
+					sharing = "Open Apps → Mirror on the TomTom to share your primary display."
+				}
+				mirrorLabel := dashboardControlBounds(384, 572, 478, 36, clientWidth)
+				draw(sharing, mirrorLabel.x, mirrorLabel.y, mirrorLabel.width, mirrorLabel.height, navFont, muted)
 				mu.Lock()
 				packet := preview
 				mu.Unlock()
 				previewX := leftCard.x + (leftCard.width-320)/2
-				if e := renderer.draw(dc, previewX+dashboardSidebarWidth, 142, packet); e != nil {
+				if mirrorCancel != nil {
+					draw("Home preview paused while sharing the PC screen.", leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
+				} else if e := renderer.draw(dc, previewX+dashboardSidebarWidth, 142, packet); e != nil {
 					draw(e.Error(), leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
 				}
 				summary := "Live home preview · rendered on this PC"
-				if last.IsZero() || time.Since(last) > 10*time.Second {
+				if mirrorCancel != nil {
+					summary = "PC screen sharing"
+				} else if last.IsZero() || time.Since(last) > 10*time.Second {
 					summary = "TomTom offline · last cached home preview"
 				}
 				draw(summary, leftCard.x+18, 394, leftCard.width-36, 24, normal, muted)
@@ -1157,28 +1694,98 @@ func runDashboard(trayContext context.Context) error {
 				}
 				draw(timerText, bottomRightCard.x+22, bottomRightCard.y+54, bottomRightCard.width-44, 28, normal, accent)
 			case 1:
-				c1 := dashboardFullCardBounds(clientWidth, 126, 298)
-				c2 := dashboardFullCardBounds(clientWidth, 432, 102)
-				card(c1.x, c1.y, c1.width, c1.height)
-				card(c2.x, c2.y, c2.width, c2.height)
+				left := dashboardControlBounds(25, 126, 475, 435, clientWidth)
+				right := dashboardControlBounds(512, 126, 369, 435, clientWidth)
+				card(left.x, left.y, left.width, left.height)
+				card(right.x, right.y, right.width, right.height)
+				if !wallpaperView {
+					c3 := dashboardFullCardBounds(clientWidth, 568, 51)
+					card(c3.x, c3.y, c3.width, c3.height)
+				}
+				previewWidth := min(320, right.width-32)
+				previewHeight := previewWidth * 3 / 4
+				x := right.x + (right.width-previewWidth)/2
+				y := right.y + 67
+				if wallpaperView {
+					draw("Wallpaper preview", right.x+16, right.y+18, right.width-32, 34, sectionFont, foreground)
+					if len(galleryFrame) > 0 {
+						drawBGRA(dc, x+dashboardSidebarWidth, y, previewWidth, previewHeight, galleryFrame)
+					} else {
+						draw(galleryNote, right.x+16, y+30, right.width-32, 65, normal, muted)
+					}
+					if len(gallery.options) != 0 {
+						draw(fmt.Sprintf("%s   ·   %d/%d", gallery.options[gallery.selected].label, gallery.selected+1, len(gallery.options)),
+							right.x+16, y+previewHeight+12, right.width-32, 36, normal, foreground)
+					}
+				} else {
+					draw("Clock preview", right.x+16, right.y+18, right.width-32, 34, sectionFont, foreground)
+					if clockPreview.Model != "" {
+						if err := renderer.drawSized(dc, x+dashboardSidebarWidth, y, previewWidth, previewHeight, clockPreview); err != nil {
+							draw(err.Error(), right.x+16, y+30, right.width-32, 65, normal, muted)
+						}
+					} else {
+						draw(clockPreviewError, right.x+16, y+30, right.width-32, 65, normal, muted)
+					}
+					draw("Sample with the selected face and theme", right.x+16, y+previewHeight+12, right.width-32, 36, navFont, muted)
+				}
 			case 2:
-				c1 := dashboardFullCardBounds(clientWidth, 126, 250)
-				c2 := dashboardFullCardBounds(clientWidth, 392, 162)
-				card(c1.x, c1.y, c1.width, c1.height)
-				card(c2.x, c2.y, c2.width, c2.height)
+				bounds := dashboardFullCardBounds(clientWidth, 126, 250)
+				card(bounds.x, bounds.y, bounds.width, bounds.height)
+			case dashboardMediaPage:
+				bounds := dashboardFullCardBounds(clientWidth, 126, 348)
+				card(bounds.x, bounds.y, bounds.width, bounds.height)
 			case 3:
 				c1 := dashboardFullCardBounds(clientWidth, 126, 268)
 				c2 := dashboardFullCardBounds(clientWidth, 406, 158)
 				card(c1.x, c1.y, c1.width, c1.height)
 				card(c2.x, c2.y, c2.width, c2.height)
 			case 4:
-				c1 := dashboardFullCardBounds(clientWidth, 126, 434)
-				card(c1.x, c1.y, c1.width, c1.height)
-			case 5:
-				c1 := dashboardFullCardBounds(clientWidth, 126, 320)
-				c2 := dashboardFullCardBounds(clientWidth, 460, 140)
-				card(c1.x, c1.y, c1.width, c1.height)
-				card(c2.x, c2.y, c2.width, c2.height)
+				left, right := dashboardCardBounds(clientWidth)
+				card(left.x, left.y, left.width, 400)
+				card(right.x, right.y, right.width, 400)
+				noteText := func(text string, y, width int, f, col uintptr) {
+					bounds := dashboardControlBounds(483, y, width, 24, clientWidth)
+					draw(text, bounds.x, y, bounds.width, 24, f, col)
+				}
+				headings := [4]string{"App filters", "Quiet hours · Windows PC", "TomTom display", "Windows access"}
+				heading := headings[noticeSection]
+				if noticeEditor == 284 {
+					heading = "Edit allowed apps"
+				}
+				if noticeEditor == 251 {
+					heading = "Edit blocked apps"
+				}
+				noteText(heading, 142, 365, sectionFont, foreground)
+				switch {
+				case noticeEditor != 0:
+					noteText("One app name or Windows app ID per line", 177, 365, navFont, muted)
+				case noticeSection == 0:
+					noteText("Allowed apps", 222, 265, normal, foreground)
+					noteText(notificationListSummary(get(284)), 256, 265, navFont, muted)
+					noteText("Blocked apps", 303, 265, normal, foreground)
+					noteText(notificationListSummary(get(251)), 337, 265, navFont, muted)
+				case noticeSection == 1:
+					col := muted
+					if checked(281) {
+						col = foreground
+					}
+					noteText("Starts", 215, 156, normal, col)
+					bounds := dashboardControlBounds(657, 215, 160, 24, clientWidth)
+					draw("Ends", bounds.x, 215, bounds.width, 24, normal, col)
+					noteText("Windows local time · HH:MM", 291, 360, navFont, muted)
+				case noticeSection == 2:
+					noteText("Display duration (seconds)", 217, 360, normal, foreground)
+				}
+			case 5, dashboardDevicePage, dashboardQuietPage, dashboardAgendaPage, dashboardAudioPage, dashboardTimersPage:
+				height := 226
+				if pageIndex == dashboardQuietPage || pageIndex == dashboardDevicePage {
+					height = 340
+				}
+				bounds := dashboardFullCardBounds(clientWidth, 126, height)
+				card(bounds.x, bounds.y, bounds.width, bounds.height)
+			case dashboardNewsPage:
+				bounds := dashboardFullCardBounds(clientWidth, 100, 355)
+				card(bounds.x, bounds.y, bounds.width, bounds.height)
 				draw("Recent changes", 42, 138, clientWidth-84, 30, sectionFont, foreground)
 				y := 174
 				for _, entry := range releaseNotes[:2] {
@@ -1197,6 +1804,20 @@ func runDashboard(trayContext context.Context) error {
 					y += 8
 				}
 			}
+			for field := range editChrome {
+				if visible, _, _ := user32.NewProc("IsWindowVisible").Call(field); visible == 0 {
+					continue
+				}
+				raw := childBounds[field]
+				box := dashboardControlBounds(raw.x, raw.y, raw.width, raw.height, clientWidth)
+				x := box.x + dashboardSidebarWidth
+				oldBrush, _, _ := gdi32.NewProc("SelectObject").Call(dc, inputBrush)
+				oldPen, _, _ := gdi32.NewProc("SelectObject").Call(dc, borderPen)
+				gdi32.NewProc("RoundRect").Call(dc, uintptr(x-2), uintptr(box.y-3), uintptr(x+box.width+2), uintptr(box.y+box.height+3), 12, 12)
+				gdi32.NewProc("SelectObject").Call(dc, oldPen)
+				gdi32.NewProc("SelectObject").Call(dc, oldBrush)
+			}
+
 			for _, caption := range captions {
 				width := caption.width
 				for _, next := range captions {

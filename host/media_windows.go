@@ -222,35 +222,19 @@ func sessionSnapshot(session, props uintptr) mediaSnapshot {
 		_ = comCall(timeline, 7, uintptr(unsafe.Pointer(&end)))
 		_ = comCall(timeline, 10, uintptr(unsafe.Pointer(&pos)))
 		_ = comCall(timeline, 11, uintptr(unsafe.Pointer(&updated)))
+		sampledAt := time.Now().UnixMilli()
 		if s.Playing && updated > 116444736000000000 {
-			delta := time.Now().UnixMilli() - (updated-116444736000000000)/10000
+			delta := sampledAt - (updated-116444736000000000)/10000
 			if delta > 0 && delta < 86400000 {
 				pos += delta * 10000
 			}
 		}
-		s.Duration = int((end - start) / 10000000)
-		ms := (pos - start) / 10000
-		if ms < 0 {
-			ms = 0
-		}
-		if ms > int64(s.Duration)*1000 {
-			ms = int64(s.Duration) * 1000
-		}
+		duration := max(int64(0), min((end-start)/10000, 86400000))
+		s.Duration = int((duration + 999) / 1000)
+		ms := max(int64(0), min((pos-start)/10000, duration))
 		s.PositionMS = &ms
-		s.SampledAt = time.Now().UnixMilli()
+		s.SampledAt = sampledAt
 		s.Position = int(ms / 1000)
-		if s.Duration < 0 {
-			s.Duration = 0
-		}
-		if s.Duration > 86400 {
-			s.Duration = 86400
-		}
-		if s.Position < 0 {
-			s.Position = 0
-		}
-		if s.Position > s.Duration {
-			s.Position = s.Duration
-		}
 	}
 	if volume, e := windowsVolume(-1); e == nil {
 		s.Volume = volume
@@ -441,7 +425,7 @@ func localMediaWorker() error {
 		if json.Unmarshal([]byte(raw), &ds) != nil {
 			continue
 		}
-		if !ds.View && !(c.MediaStatus && ds.Menu == 0) {
+		if !mediaRequested(ds, c.MediaStatus) {
 			return nil
 		}
 		session, e := spotifySession(manager)
@@ -531,7 +515,7 @@ func localMediaSupervisor(ctx context.Context) {
 			}
 			raw, e := hubCallContext(ctx, c, "status")
 			var ds mediaDeviceStatus
-			if e != nil || json.Unmarshal([]byte(raw), &ds) != nil || (ds.Enabled != nil && *ds.Enabled == 0) || (!ds.View && !(c.MediaStatus && ds.Menu == 0)) {
+			if e != nil || json.Unmarshal([]byte(raw), &ds) != nil || !mediaRequested(ds, c.MediaStatus) {
 				stop()
 				continue
 			}

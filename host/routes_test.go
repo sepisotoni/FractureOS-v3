@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -455,6 +458,67 @@ func TestHubNotificationsFlow(t *testing.T) {
 	e.dev.replies["status"] = `{"notifications":0}`
 	if code, body := post(`{"app":"Mail","title":"Hi3","body":"b","seconds":5}`); code != 200 || body != "disabled on device" {
 		t.Fatalf("device-side disable: %d %q", code, body)
+	}
+}
+
+func TestNotificationsRememberScheduleAndUseCachedIcon(t *testing.T) {
+	e := newRouteEnv(t)
+	_, err := updateConfig(func(c *Config) {
+		c.Notifications.Enabled = true
+		c.Notifications.QuietHoursEnabled = true
+		c.Notifications.QuietStart = "21:30"
+		c.Notifications.QuietEnd = "06:45"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := readConfig()
+	q, err := integrationGet(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Notifications.QuietHoursEnabled = false
+	q.Notifications.QuietStart, q.Notifications.QuietEnd = "", ""
+	if err := integrationSave(c, q); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := integrationGet(c)
+	if err != nil || saved.Notifications.QuietHoursEnabled || saved.Notifications.QuietStart != "21:30" ||
+		saved.Notifications.QuietEnd != "06:45" {
+		t.Fatalf("quiet schedule %+v: %v", saved.Notifications, err)
+	}
+	e.broker.cacheStatus(`{"notice_push":true,"notice_icon_cache":true}`)
+	e.dev.reset()
+	code, reply := hubDo(t, e, "POST", "/api/notifications", hubToken, "application/json",
+		`{"app":"Mail","title":"Hi","artwork":"YWJj"}`)
+	hash := sha256.Sum256([]byte("abc"))
+	commands := e.dev.commands()
+	if code != 200 || reply != "OK" || len(commands) != 1 ||
+		!strings.HasPrefix(commands[0], "notice-push ") || !strings.Contains(commands[0], fmt.Sprintf(",%x ", hash[:8])) {
+		t.Fatalf("cached icon delivery = %d %q, commands %v", code, reply, commands)
+	}
+	time.Sleep(260 * time.Millisecond)
+	var artwork bytes.Buffer
+	if err := png.Encode(&artwork, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	e.dev.mu.Lock()
+	e.dev.replies["notice-push"] = "OK art-miss"
+	e.dev.mu.Unlock()
+	data, _ := json.Marshal(Notification{App: "Calendar", Title: "Agenda", Artwork: artwork.Bytes()})
+	code, reply = hubDo(t, e, "POST", "/api/notifications", hubToken, "application/json", string(data))
+	if code != 200 || reply != "OK" {
+		t.Fatalf("icon miss should still accept the text: %d %q", code, reply)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !strings.Contains(strings.Join(e.dev.commands(), "\n"), "notice-art store ") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.dev.mu.Lock()
+	staged := len(e.dev.files["/tmp/fracture-notice.rgb"])
+	e.dev.mu.Unlock()
+	if staged != 4608 || !strings.Contains(strings.Join(e.dev.commands(), "\n"), "notice-art store ") {
+		t.Fatalf("cache fill did not stage the icon: bytes=%d commands=%v", staged, e.dev.commands())
 	}
 }
 

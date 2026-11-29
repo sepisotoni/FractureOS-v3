@@ -31,11 +31,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
-const version = "0.1.19"
+const version = "0.1.20"
 
 //go:embed ui.html
 var page string
@@ -94,7 +95,7 @@ func configDir() string {
 }
 func readConfig() (Config, error) {
 	c := Config{Device: "192.168.101.115", Hub: "https://127.0.0.1:47831", Listen: "127.0.0.1:47831", Weather: defaultWeather(), Agenda: defaultAgenda(), LyricsEnabled: true, Audio: defaultAudioConfig(), Wallpaper: defaultWallpaper()}
-	b, e := os.ReadFile(filepath.Join(configDir(), "config.json"))
+	b, e := readConfigFile(filepath.Join(configDir(), "config.json"))
 	if errors.Is(e, os.ErrNotExist) {
 		return c, nil
 	}
@@ -117,7 +118,27 @@ func readConfig() (Config, error) {
 	}
 	return c, e
 }
+
+var configWriteMu sync.Mutex
+
 func saveConfig(c Config) error {
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+	return writeConfig(c)
+}
+
+func updateConfig(change func(*Config)) (Config, error) {
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+	c, err := readConfig()
+	if err != nil {
+		return c, err
+	}
+	change(&c)
+	return c, writeConfig(c)
+}
+
+func writeConfig(c Config) error {
 	if c.ConnectionMode != "" && c.ConnectionMode != "hub" && c.ConnectionMode != "direct" {
 		return errors.New("connection mode must be direct or hub")
 	}
@@ -182,7 +203,7 @@ func randomToken() (string, error) {
 func fatal(e error) { fmt.Fprintln(os.Stderr, "FractureOS:", e); os.Exit(1) }
 func validateCommand(cmd string) error {
 	a := strings.Fields(cmd)
-	if len(a) == 0 || len(cmd) > 240 {
+	if len(a) == 0 || len(cmd) > 550 || (len(cmd) > 240 && a[0] != "notice-push" && a[0] != "wallpaper-options" && a[0] != "wallpaper-gallery") {
 		return errors.New("invalid command")
 	}
 	n := func(i, lo, hi int) bool {
@@ -193,7 +214,7 @@ func validateCommand(cmd string) error {
 		return e == nil && v >= lo && v <= hi
 	}
 	switch a[0] {
-	case "forecast-reload", "weather-clear", "media-clear", "audio-stop", "status", "face-get", "face-reset", "theme-get", "theme-reset", "agenda-clear":
+	case "forecast-reload", "weather-clear", "media-clear", "lyrics-clear", "audio-stop", "status", "face-get", "face-reset", "theme-get", "theme-reset", "agenda-clear":
 		if len(a) == 1 {
 			return nil
 		}
@@ -215,10 +236,16 @@ func validateCommand(cmd string) error {
 		}
 	case "quiet-hours":
 		if len(a) == 2 {
-			var mode, start, end, level int
-			count, err := fmt.Sscanf(a[1], "%d,%d,%d,%d", &mode, &start, &end, &level)
-			if count == 4 && err == nil && mode >= 0 && mode <= 2 && start >= 0 && start < 1440 && end >= 0 && end < 1440 && start != end && level >= 1 && level <= 100 && fmt.Sprintf("%d,%d,%d,%d", mode, start, end, level) == a[1] {
-				return nil
+			parts := strings.Split(a[1], ",")
+			if len(parts) == 4 || len(parts) == 5 {
+				var values [5]int
+				if settingNumbers(a[1], values[:len(parts)]) {
+					mode, start, end, level, action := values[0], values[1], values[2], values[3], values[4]
+					if mode <= 2 && start < 1440 && end < 1440 && start != end && level >= 1 && level <= 100 &&
+						(len(parts) == 4 || (action >= 1 && action <= 2 && (mode == 0 || mode == action))) {
+						return nil
+					}
+				}
 			}
 		}
 	case "weather-warning":
@@ -252,6 +279,14 @@ func validateCommand(cmd string) error {
 		if len(a) == 3 && regexp.MustCompile(`^[a-z][a-z0-9_]*$`).MatchString(a[1]) && regexp.MustCompile(`^[a-z0-9,._-]+$`).MatchString(a[2]) && !strings.Contains(a[2], "..") {
 			return nil
 		}
+	case "face-layout":
+		if len(a) == 3 && faceIDPattern.MatchString(a[1]) && validFaceLayout(a[2]) {
+			return nil
+		}
+	case "hub-settings":
+		if len(a) == 2 && validHubSettings(a[1]) {
+			return nil
+		}
 	case "ui-timeout":
 		if len(a) == 3 && ((a[1] == "menu" && n(2, 0, 600)) || (a[1] == "notification" && n(2, 1, 120))) {
 			return nil
@@ -260,9 +295,17 @@ func validateCommand(cmd string) error {
 		if len(a) == 3 && (a[1] == "app" || a[1] == "title" || a[1] == "body") && mediaTextValid(a[2]) {
 			return nil
 		}
+	case "notice-push":
+		if len(a) == 3 && validNoticePush(a[1], a[2]) {
+			return nil
+		}
 	case "notice-art":
 		if (len(a) == 2 && (a[1] == "load" || a[1] == "clear")) ||
 			(len(a) == 3 && a[1] == "load" && validNoticeID(a[2])) {
+			return nil
+		}
+		if len(a) == 3 && a[1] == "store" && len(a[2]) == 33 && a[2][16] == ',' &&
+			validNoticeID(a[2][:16]) && validNoticeID(a[2][17:]) {
 			return nil
 		}
 	case "notice-show":
@@ -326,6 +369,22 @@ func validateCommand(cmd string) error {
 		}
 	case "wallpaper":
 		if len(a) == 2 && (a[1] == "load" || a[1] == "clear") {
+			return nil
+		}
+	case "wallpaper-options":
+		if len(a) == 2 && validWallpaperOptions(a[1]) {
+			return nil
+		}
+	case "wallpaper-gallery":
+		if len(a) == 3 && validWallpaperResult(a[1], "-") && validWallpaperOptions(a[2]) {
+			return nil
+		}
+	case "mirror-start":
+		if len(a) == 2 && validMirrorSecret(a[1]) {
+			return nil
+		}
+	case "wallpaper-result":
+		if len(a) == 3 && validWallpaperResult(a[1], a[2]) {
 			return nil
 		}
 	case "wallpaper-style":
@@ -509,6 +568,8 @@ func hubRequestContext(ctx context.Context, c Config, path string, payload any) 
 		limit = 384 * 1024
 	} else if path == "/api/wallpaper" {
 		limit = 4 * 1024 * 1024
+	} else if path == "/api/integrations" {
+		limit = integrationSettingsMaxBody
 	}
 	data, e := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if len(data) > int(limit) {
@@ -558,6 +619,9 @@ type Broker struct {
 	audioMu            sync.Mutex
 	audioActive        bool
 	device             string
+	noticePush         atomic.Bool
+	noticeIconCache    atomic.Bool
+	mirrorMu           sync.Mutex
 	cached             string
 	cachedAt           time.Time
 	temperaturePCUntil time.Time
@@ -602,17 +666,45 @@ func (b *Broker) call(cmd string) (string, error) {
 		b.temperaturePCUntil = time.Now().Add(8 * time.Second)
 	}
 	if e == nil && cmd == "status" {
-		b.cached = out
-		b.cachedAt = time.Now()
+		b.cacheStatus(out)
 	} else if cmd != "stats" && !strings.HasPrefix(cmd, "stats ") {
 		b.cachedAt = time.Time{}
 	}
 	return out, e
 }
-func (b *Broker) batch(commands []string) error {
+
+func (b *Broker) cacheStatus(raw string) {
+	b.noticePush.Store(strings.Contains(raw, `"notice_push":true`))
+	b.noticeIconCache.Store(strings.Contains(raw, `"notice_icon_cache":true`))
+	b.cached = raw
+	b.cachedAt = time.Now()
+}
+
+func (b *Broker) heartbeat() (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	_, err := deviceCommandsContext(b.context(), b.device, commands)
+	out, err := deviceCommandsContext(b.context(), b.device, []string{"link 1", "status"})
+	if err != nil {
+		b.cachedAt = time.Time{}
+		return "", err
+	}
+	status := strings.TrimSpace(strings.TrimPrefix(out, "OK\n"))
+	if !json.Valid([]byte(status)) {
+		b.cachedAt = time.Time{}
+		return "", errors.New("invalid device status")
+	}
+	b.cacheStatus(status)
+	return status, nil
+}
+
+func (b *Broker) batch(commands []string) error {
+	return b.batchWithMediaClock(commands, nil)
+}
+
+func (b *Broker) batchWithMediaClock(commands []string, clock *mediaClockSample) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, err := sendDeviceCommands(b.context(), b.device, commands, clock)
 	b.cachedAt = time.Time{}
 	return err
 }
@@ -686,6 +778,7 @@ func newHubMux(b *Broker, token string) *http.ServeMux {
 	registerPreview(mux, b, token)
 	registerAudio(mux, b, token)
 	registerWallpaper(mux, b, token)
+	registerMirror(mux, b, token)
 	mux.HandleFunc("/api/media", func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			http.Error(w, "unauthorized", 401)
@@ -771,12 +864,15 @@ func hubBackground(ctx context.Context, b *Broker) {
 					lastSync = time.Now()
 				}
 			}
-			_, _ = b.call("link 1")
+			status, err := b.heartbeat()
+			if err == nil {
+				serviceWallpaperPicker(b, status)
+				serviceHubSettings(b, status)
+			}
 			if !c.HubMetrics {
 				stopWorker()
 				continue
 			}
-			status, err := b.call("status")
 			if err != nil {
 				if statusFailure.IsZero() {
 					statusFailure = time.Now()
@@ -914,7 +1010,7 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 			var payload any = map[string]string{"operation": "get"}
 			if r.Method == "POST" {
 				var q IntegrationSettings
-				r.Body = http.MaxBytesReader(w, r.Body, 4096)
+				r.Body = http.MaxBytesReader(w, r.Body, integrationSettingsMaxBody)
 				if e = json.NewDecoder(r.Body).Decode(&q); e != nil {
 					http.Error(w, "invalid settings", 400)
 					return
@@ -941,13 +1037,10 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 					http.Error(w, "invalid wallpaper request", 400)
 					return
 				}
-				if err := localWallpaperPayload(c, q); err != nil {
-					http.Error(w, err.Error(), 400)
-					return
-				}
+				localWallpaperPayload(c, q)
 				payload = q
 			}
-			out, err := hubRequest(c, "/api/wallpaper", payload)
+			out, err := hubRequestContext(r.Context(), c, "/api/wallpaper", payload)
 			if err != nil {
 				http.Error(w, err.Error(), 502)
 				return
@@ -981,26 +1074,25 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 			}
 			// Hub integrations are edited through /integrations. Preserve their latest
 			// values when saving local connection/media settings from an older form.
-			current, err := readConfig()
-			if err != nil {
-				http.Error(w, "settings unavailable", 500)
-				return
-			}
-			newc.Weather = current.Weather
-			newc.Agenda = current.Agenda
-			newc.Notifications = current.Notifications
-			newc.Audio = current.Audio
-			newc.Wallpaper = current.Wallpaper
-			if newc.Token == "" {
-				newc.Token = c.Token
-			}
 			if newc.ConnectionMode == "direct" {
 				configureDirectConnection(&newc)
 				if newc.Device == "" {
 					newc.Device = "192.168.101.115"
 				}
 			}
-			if e = saveConfig(newc); e != nil {
+			newc, e = updateConfig(func(current *Config) {
+				newc.Weather = current.Weather
+				newc.Agenda = current.Agenda
+				newc.Notifications = current.Notifications
+				newc.Audio = current.Audio
+				newc.Wallpaper = current.Wallpaper
+				newc.LyricsEnabled = current.LyricsEnabled
+				if newc.Token == "" {
+					newc.Token = current.Token
+				}
+				*current = newc
+			})
+			if e != nil {
 				http.Error(w, e.Error(), 400)
 				return
 			}
@@ -1157,6 +1249,14 @@ func main() {
 		e = platformTray()
 	case "media-worker":
 		e = localMediaWorker()
+	case "mirror":
+		var crop mirrorCrop
+		crop, e = parseMirrorCrop(a[1:])
+		if e == nil {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			e = platformMirror(ctx, crop, nil)
+		}
 	case "audio-worker":
 		e = audioWorkerCommand()
 	case "metrics-worker":
@@ -1281,7 +1381,7 @@ func configCommand(a []string) error {
 	return saveConfig(c)
 }
 func help() {
-	fmt.Println(`FractureOS 0.1.19
+	fmt.Println(`FractureOS 0.1.20
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
   fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset
@@ -1293,6 +1393,7 @@ func help() {
   fracture pair-info                Show private hub pairing credentials
   fracture serve                    Run TLS hub (Linux or Direct USB Windows)
   fracture device install|restore   USB host deployment (TomTom at 192.168.101.115)
+  fracture mirror [X Y WIDTH HEIGHT]   Share the Windows desktop or a cropped region
   fracture uninstall                Remove host app; keep user settings
   fracture version
 No resource collector starts unless hub_metrics is enabled and Desk is visible.`)

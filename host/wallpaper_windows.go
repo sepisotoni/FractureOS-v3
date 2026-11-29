@@ -1,13 +1,17 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -73,4 +77,49 @@ func readPCWallpaper() ([]byte, string, error) {
 	}
 	sum := sha256.Sum256(data)
 	return data, hex.EncodeToString(sum[:]), nil
+}
+
+func remotePCWallpaperSupervisor(ctx context.Context) {
+	ticker := time.NewTicker(remotePCPoll)
+	defer ticker.Stop()
+	lastHub, lastHash := "", ""
+	var lastRequest int64
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			c, err := readConfig()
+			if err != nil || effectiveConnectionMode(c) != "hub" || c.Hub == "" || c.Token == "" {
+				lastHub, lastHash = "", ""
+				continue
+			}
+			hub := c.Hub + "|" + c.Fingerprint
+			if hub != lastHub {
+				lastHub, lastHash = hub, ""
+			}
+			raw, err := hubRequestContext(ctx, c, "/api/wallpaper", map[string]string{"operation": "pc-status"})
+			var status struct {
+				Wanted      bool  `json:"wanted"`
+				Cached      bool  `json:"cached"`
+				RequestedAt int64 `json:"requested_at"`
+			}
+			if err != nil || json.Unmarshal([]byte(raw), &status) != nil || !status.Wanted {
+				lastHash = ""
+				continue
+			}
+			data, hash, err := readPCWallpaper()
+			if err != nil || (status.Cached && hash == lastHash && status.RequestedAt == lastRequest) {
+				continue
+			}
+			_, png, err := imageToWallpaper(data)
+			if err != nil {
+				continue
+			}
+			payload := map[string]string{"operation": "pc-cache", "image_base64": base64.StdEncoding.EncodeToString(png)}
+			if _, err = hubRequestContext(ctx, c, "/api/wallpaper", payload); err == nil {
+				lastHash, lastRequest = hash, status.RequestedAt
+			}
+		}
+	}
 }

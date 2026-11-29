@@ -1,3 +1,31 @@
+# Dashboard and notification development for planned v0.1.20
+
+- Browser tests and headless Chrome verified the Notifications section, app-filter editor focus and collapse, and disabled schedule fields that keep their saved values. The browser test also verified that disabling TomTom quiet hours retains the selected behavior, times and Bedside brightness.
+- Go loopback tests verified that a disabled Windows schedule retains its times, a cache hit sends only the notification command, and a miss accepts the text and fills the cache afterward. Native C tests covered cache hit, eviction, cleanup and quiet preferences across settings reload. Eight existing Home preview comparisons remained pixel-identical.
+- Linux and Windows amd64/arm64 Go builds and the ARMv5 device build passed. The native Windows UI and live USB notification delivery remain unverified.
+
+# PC mirroring prototype development
+
+- A pinned-TLS loopback test confirmed that capture waits for an authenticated receiver on the Mirror page and stops when that receiver closes. Go tests covered full frames, single-tile changes, heartbeats, and invalid tile indices. The native C check rendered fragmented full and delta packets and released frame buffers on disconnect.
+- Linux and Windows amd64/arm64 builds, ARMv5 compilation, Go vet and race tests, and native C and preview checks passed. Windows desktop capture and USB display behavior still need a live session. Device frame rate, bandwidth, latency, and memory usage remain unmeasured.
+
+# Face studio, GPS and hub settings development for planned v0.1.20
+
+- Native tests covered atomic layout saving, reload and active-face checking. Eight Home preview scenarios matched pixel for pixel, including a modified Neon layout with widgets and the GPS placeholder. Browser tests covered lazy loading, keyboard movement and the Windows shortcut. Headless Chrome exercised real pointer dragging, staged JSON import and one Apply command.
+- Native tests covered fragmented and invalid GPS sentences, duplicate fixes, cache expiry and exclusion of fix data from the exported Home model. Hub settings tests covered device requests and acknowledgements, independent preference writes, immediate wallpaper restyling and lyrics cleanup when lookup is disabled.
+- The Linux host and Windows amd64/arm64 Go builds, x64 preview DLL build, ARMv5 firmware build, and Go vet and race tests passed. The build has not been installed on the TomTom. Satellite acquisition, handheld interaction with the new pages and native Windows runtime checks remain open.
+
+# Preview and appearance development for planned v0.1.20
+
+- Native C checks covered gallery pixels, preview cancellation, unsaved appearance choices, and release of the gallery buffer. All 40 bundled face/theme combinations rendered through the shared C renderer. Six existing home preview comparisons matched the device drawing path pixel for pixel.
+- Go vet and race tests, Linux and Windows amd64/arm64 builds, the ARMv5 build, the browser UI suite, and a headless Chrome gallery smoke test passed. Windows window rendering and physical TomTom interaction still require checks.
+
+# Local lyrics and wallpaper test for planned v0.1.20
+
+- The USB TomTom booted `v0.1.19-lyrics-wallpaper` after platform self-test and SHA-256 readback of 27 payloads. The device still reports 0.1.19. Its settings file matched the pre-deployment copy byte for byte and the wallpaper hash matched.
+- The Linux hub is running the matching local build through the runtime user service drop-in `90-lyrics-wallpaper-test.conf`. The previous `v0.1.19-notifyfast` device slot and hub override remain available for rollback. The test hub override clears on Linux reboot.
+- The TomTom opened Lyrics, received a 12-line timed window and advanced from index 1 to 3 during the live check. Audio alignment and the physical wallpaper picker still need owner checks. Private evidence is in `artifacts/lyrics-wallpaper-live-20261129`.
+
 # v0.1.19 prerelease
 
 - Candidate Windows binaries and renderers were built from commit `83aab08` in [Windows CI 46175218986](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46175218986). Both Inno Setup installers built. The x64 runner downloaded and verified the public v0.1.18.1 installer, then upgraded while the earlier app was running. It opened every new page, saved connection settings, maximized and restored the dashboard, closed and reopened it in the same tray process, verified the staged updater, and uninstalled. The [Weather screenshot](images/windows-weather-v019.png) shows the original problem columns on the new layout.
@@ -6,6 +34,16 @@
 - Local checks loaded a previous settings file and confirmed the old brightness, timeout and offset survive switching clock formats. The early notification card rejected artwork intended for a different card and respected mute. An isolated Linux hub served the web dashboard, integrations, and wallpaper routes. Fake-device tests cover transfer, reconnect, restore, agenda, weather, lyrics, and USB hub settings flows.
 - The old bundled apps, face assets and deployment scripts remain in the source and release payloads. Device deployment still preserves shared settings and overrides outside release slots. The installed Windows app retrieves the matching portable tools when needed.
 - Windows ARM64 execution, primary monitor wallpaper on the owner's PC, real Windows toast latency, live ICS reminders, and physical Windows USB and TomTom appearance still need owner-device checks.
+
+## Live notification experiment after v0.1.19
+
+The Linux package and the TomTom were both running v0.1.18. The host was updated to the published v0.1.19 package before the matching device slot was installed. Payload readback hashes and platform checks passed. The existing profile, face, theme, brightness, offset, menu timeout, and wallpaper were retained.
+
+On USB, the published v0.1.19 text-only webhook acknowledged in 6.883 seconds. Two fresh-artwork cards took 9.667 and 9.847 seconds. Running its five device control commands directly in an open Telnet shell took 5.794 seconds. These are samples of the Linux-to-TomTom path, including the HTTPS response for the webhook samples.
+
+In the local `v0.1.19-notifyfast` device slot a single validated command applies the whole card and checks notification enablement and mute. The hub sends it independently of the background preview and telemetry queue. Text confirmed in 1.820 seconds. Fresh-artwork card text confirmed in 1.580, 1.664 and 3.887 seconds. An isolated artwork card subsequently reported a nonzero artwork hash while still visible. A rapid series can drop artwork while a transfer is busy. Real Windows toast capture and end-to-end latency still need checking on the owner's PC.
+
+The experimental ARM build, Go race tests and vet, Windows x64 cross-build, six native preview checks, and local full-size card, malformed input, mute and disabled-state checks passed. The hub uses the local test binary through the runtime user service drop-in `80-notifyfast.conf`; the published v0.1.19 host and device slots are retained. The runtime drop-in clears when the Linux host reboots.
 
 # v0.1.18.1 candidate status
 

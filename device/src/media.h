@@ -5,11 +5,18 @@ static char notification[81],notice_app[81],notice_title[81],notice_body[81];
 static uint16_t *notice_art;
 static char lyrics_line[3][81],lyrics_message[81]="Open lyrics to look up this track";
 static int lyrics_plain,lyrics_page;
+static unsigned int lyrics_generation;
 /* A small rolling LRC window is allocated only while lyrics are open. */
 typedef struct {int count,filled;double at[12];char line[12][81];} LyricsWindow;
 static LyricsWindow *lyrics_window,*lyrics_pending;
 static int lyrics_index=-2;
 static void lyrics_release(void){free(lyrics_window);free(lyrics_pending);lyrics_window=lyrics_pending=NULL;lyrics_index=-2;}
+static void lyrics_reset(const char *message){
+ lyrics_release();
+ lyrics_plain=0;
+ memset(lyrics_line,0,sizeof lyrics_line);
+ snprintf(lyrics_message,sizeof lyrics_message,"%s",message);
+}
 static double media_position_ms,media_clock_at;
 static unsigned long media_identity(void){const char *p;unsigned long h=2166136261UL;for(p=media_title;*p;p++)h=((h^(unsigned char)*p)*16777619UL)&0xffffffffUL;h=((h^124)*16777619UL)&0xffffffffUL;for(p=media_artist;*p;p++)h=((h^(unsigned char)*p)*16777619UL)&0xffffffffUL;return h;}
 static double playback_ms(void);
@@ -30,6 +37,67 @@ static int notice_live(void){return cfg.notifications&&!notifications_muted()&&n
 static void notice_clear(void){notice_until=0;notice_id[0]=notification[0]=0;notice_release_art();}
 static int media_live(void){return cfg.media&&media_at>0&&mono()-media_at<20;}
 static int hex_digit(int c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;return -1;}
+static int notice_valid_id(const char *id){return strlen(id)==16&&strspn(id,"0123456789abcdef")==16;}
+static const char *notice_art_path="/tmp/fracture-notice.rgb";
+static uint16_t *notice_read_art(void){
+ FILE *f=fopen(notice_art_path,"rb");
+ uint16_t *data;
+ if(!f)return NULL;
+ data=malloc(4608);
+ if(data&&(fread(data,1,4608,f)!=4608||fgetc(f)!=EOF)){free(data);data=NULL;}
+ fclose(f);
+ return data;
+}
+#ifndef FRACTURE_RENDER_ONLY
+#define NOTICE_ICON_COUNT 5
+typedef struct {char key[17];uint16_t *pixels;} NoticeIcon;
+static NoticeIcon notice_icons[NOTICE_ICON_COUNT];
+static void notice_icons_clear(void){
+ int i;
+ for(i=0;i<NOTICE_ICON_COUNT;i++)free(notice_icons[i].pixels);
+ memset(notice_icons,0,sizeof notice_icons);
+}
+static int notice_icon_find(const char *key){
+ int i;
+ for(i=0;i<NOTICE_ICON_COUNT;i++)if(!strcmp(notice_icons[i].key,key))return i;
+ return -1;
+}
+static void notice_icon_promote(int index,NoticeIcon icon){
+ memmove(notice_icons+1,notice_icons,(size_t)index*sizeof icon);
+ notice_icons[0]=icon;
+}
+static int notice_icon_attach(const char *key){
+ int index=notice_icon_find(key);
+ uint16_t *pixels;
+ if(index<0)return 0;
+ pixels=malloc(4608);
+ if(!pixels)return 0;
+ memcpy(pixels,notice_icons[index].pixels,4608);
+ notice_icon_promote(index,notice_icons[index]);
+ notice_release_art();
+ notice_art=pixels;
+ return 1;
+}
+static int notice_icon_store(const char *ids){
+ char id[17];
+ const char *key;
+ NoticeIcon icon;
+ int index;
+ if(strlen(ids)!=33||ids[16]!=',')return 0;
+ memcpy(id,ids,16);id[16]=0;key=ids+17;
+ if(!notice_valid_id(id)||!notice_valid_id(key))return 0;
+ index=notice_icon_find(key);
+ if(index<0){
+  icon.pixels=notice_read_art();
+  if(!icon.pixels)return 0;
+  strcpy(icon.key,key);
+  free(notice_icons[NOTICE_ICON_COUNT-1].pixels);
+  notice_icon_promote(NOTICE_ICON_COUNT-1,icon);
+ }
+ if(notice_live()&&!strcmp(id,notice_id))notice_icon_attach(key);
+ return 1;
+}
+#endif
 static int decode_text(const char *v,char *out,size_t cap){size_t i,n=strlen(v);if(!strcmp(v,"-")){out[0]=0;return 1;}if(n%2||n/2>=cap)return 0;for(i=0;i<n;i+=2){int a=hex_digit(v[i]),b=hex_digit(v[i+1]),c;if(a<0||b<0)return 0;c=a*16+b;if(c<32||c>126)return 0;}for(i=0;i<n;i+=2)out[i/2]=(char)(hex_digit(v[i])*16+hex_digit(v[i+1]));out[n/2]=0;return 1;}
 static void media_release_art(void){free(media_art);media_art=NULL;media_art_loaded=0;}
 static int media_load_art(void){FILE *f;uint16_t *data;if(menu!=12)return 0;f=fopen("/tmp/fracture-media.rgb","rb");if(!f)return 0;data=malloc(18432);if(!data){fclose(f);return 0;}if(fread(data,1,18432,f)!=18432||fgetc(f)!=EOF){free(data);fclose(f);return 0;}fclose(f);media_release_art();media_art=data;media_art_loaded=1;return 1;}
@@ -40,15 +108,25 @@ static int media_command(const char *name,const char *a,const char *b){int p,pos
  if(!strcmp(name,"lyrics-commit")&&!a&&lyrics_pending&&lyrics_pending->filled==lyrics_pending->count){free(lyrics_window);lyrics_window=lyrics_pending;lyrics_pending=NULL;lyrics_index=-2;lyrics_plain=0;lyrics_sync();return 1;}
  if(!strcmp(name,"media-clock")&&a&&!b){double at;int playing;if(sscanf(a,"%lf,%d%c",&at,&playing,&extra)!=2||at<0||at>86400000||playing<0||playing>1)return 0;media_position_ms=at;media_clock_at=mono();media_playing=playing;return 1;}
  if(!strncmp(name,"media-",6)&&!cfg.media&&strcmp(name,"media-clear"))return 0;
- if(!strcmp(name,"media-text")&&a&&b){char *dst=NULL;if(!strcmp(a,"title"))dst=media_title;else if(!strcmp(a,"artist"))dst=media_artist;else if(!strcmp(a,"message"))dst=media_message;if(!dst)return 0;if(dst==media_title){char next[81];if(!decode_text(b,next,81))return 0;if(strcmp(next,media_title)){lyrics_release();memset(lyrics_line,0,sizeof lyrics_line);strcpy(lyrics_message,"Looking up lyrics...");}strcpy(dst,next);return 1;}if(dst==media_artist){char next[81];if(!decode_text(b,next,81))return 0;if(strcmp(next,media_artist))lyrics_release();strcpy(dst,next);return 1;}return decode_text(b,dst,81);}
+ if(!strcmp(name,"media-text")&&a&&b){char *dst=NULL;if(!strcmp(a,"title"))dst=media_title;else if(!strcmp(a,"artist"))dst=media_artist;else if(!strcmp(a,"message"))dst=media_message;if(!dst)return 0;if(dst==media_title){char next[81];if(!decode_text(b,next,81))return 0;if(strcmp(next,media_title))lyrics_reset("Looking up lyrics...");strcpy(dst,next);return 1;}if(dst==media_artist){char next[81];if(!decode_text(b,next,81))return 0;if(strcmp(next,media_artist))lyrics_reset("Looking up lyrics...");strcpy(dst,next);return 1;}return decode_text(b,dst,81);}
  if(!strcmp(name,"notice")&&a&&!b){if(!cfg.notifications)return 0;if(!decode_text(a,notification,sizeof notification))return 0;notice_id[0]=0;notice_app[0]=notice_title[0]=notice_body[0]=0;notice_release_art();notice_until=notification[0]?mono()+cfg.notice_seconds:0;return 1;}
  if(!strcmp(name,"notice-text")&&cfg.notifications&&a&&b){char *dst=!strcmp(a,"app")?notice_app:!strcmp(a,"title")?notice_title:!strcmp(a,"body")?notice_body:NULL;if(!dst)return 0;return decode_text(b,dst,81);}
- if(!strcmp(name,"notice-art")&&cfg.notifications&&a){FILE *f;uint16_t *data;if(!strcmp(a,"clear")){notice_release_art();return 1;}if(strcmp(a,"load"))return 0;if(b&&(!notice_live()||strcmp(b,notice_id)))return 1;f=fopen("/tmp/fracture-notice.rgb","rb");if(!f)return 0;data=malloc(4608);if(!data){fclose(f);return 0;}if(fread(data,1,4608,f)!=4608||fgetc(f)!=EOF){free(data);fclose(f);return 0;}fclose(f);notice_release_art();notice_art=data;return 1;}
+ if(!strcmp(name,"notice-art")&&cfg.notifications&&a){
+  uint16_t *data;
+#ifndef FRACTURE_RENDER_ONLY
+  if(!strcmp(a,"store")&&b)return notice_icon_store(b);
+#endif
+  if(!strcmp(a,"clear")&&!b){notice_release_art();return 1;}
+  if(strcmp(a,"load"))return 0;
+  if(b&&(!notice_live()||strcmp(b,notice_id)))return 1;
+  data=notice_read_art();if(!data)return 0;
+  notice_release_art();notice_art=data;return 1;
+ }
  if(!strcmp(name,"notice-show")&&cfg.notifications&&a){int i;if(b){if(strlen(b)!=16)return 0;for(i=0;i<16;i++)if(hex_digit(b[i])<0)return 0;}if(notifications_muted()){notice_clear();return 1;}char *end;long seconds=strtol(a,&end,10);if(*end||seconds<0||seconds>120)return 0;notification[0]=notice_id[0]=0;if(b)strcpy(notice_id,b);notice_until=mono()+(seconds?seconds:cfg.notice_seconds);return 1;}
  if(!strcmp(name,"media-lyrics")&&a&&b){char *dst=NULL;if(!strcmp(a,"previous"))dst=lyrics_line[0];else if(!strcmp(a,"current"))dst=lyrics_line[1];else if(!strcmp(a,"next"))dst=lyrics_line[2];else if(!strcmp(a,"message"))dst=lyrics_message;if(!dst)return 0;return decode_text(b,dst,81);}
- if(!strcmp(name,"lyrics-state")&&a&&!b){if(strcmp(a,"0")&&strcmp(a,"1"))return 0;lyrics_plain=atoi(a);return 1;}
+ if(!strcmp(name,"lyrics-state")&&a&&!b){if(strcmp(a,"0")&&strcmp(a,"1"))return 0;lyrics_release();lyrics_plain=atoi(a);return 1;}
  if(!strcmp(name,"media-state")&&a&&!b){if(sscanf(a,"%d,%d,%d,%d,%d,%d,%d,%d%c",&p,&pos,&dur,&vol,&vok,&play,&prev,&next,&extra)!=8||p<0||p>1||pos<0||dur<0||dur>86400||pos>dur||vol< -1||vol>100||vok<0||vok>1||play<0||play>1||prev<0||prev>1||next<0||next>1)return 0;media_playing=p;media_position_ms=pos*1000.0;media_clock_at=mono();media_progress=pos;media_duration=dur;media_volume=vol;media_volume_ok=vok;media_can_play=play;media_can_prev=prev;media_can_next=next;media_at=mono();return 1;}
- if(!strcmp(name,"media-clear")&&!a){lyrics_release();media_at=0;media_ack=media_sequence;media_title[0]=media_artist[0]=0;memset(lyrics_line,0,sizeof lyrics_line);strcpy(lyrics_message,"Waiting for a playing track");media_release_art();return 1;}
+ if(!strcmp(name,"media-clear")&&!a){lyrics_reset("Waiting for a playing track");media_at=0;media_ack=media_sequence;media_title[0]=media_artist[0]=0;media_release_art();return 1;}
  if(!strcmp(name,"media-art")&&a&&!b){if(!strcmp(a,"load"))return media_load_art();if(!strcmp(a,"clear")){media_release_art();return 1;}return 0;}
  if(!strcmp(name,"media-ack")&&a&&!b){char *end;unsigned long n=strtoul(a,&end,10);if(*end||n!=media_sequence)return 0;media_ack=(unsigned int)n;return 1;}
  return 0;}

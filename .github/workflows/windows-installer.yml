@@ -1,10 +1,20 @@
 name: Windows installers
 on:
   workflow_dispatch:
+    inputs:
+      published_release:
+        description: Published candidate tag to test with the previous app's Update button
+        type: string
+        default: ''
+      previous_release:
+        description: Previous published tag for the in-app update smoke test
+        type: string
+        default: v0.1.19
 permissions:
   contents: read
 jobs:
   build:
+    if: inputs.published_release == ''
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +26,7 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.19.0 --product-version 0.1.19.0
+          go-winres make --arch amd64,arm64 --file-version 0.1.20.0 --product-version 0.1.20.0
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
       - name: Compile native Windows apps
@@ -83,9 +93,9 @@ jobs:
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'FractureOS-acceptance'
           $installer = Get-ChildItem build/inno/*-amd64-setup.exe | Select-Object -First 1
-          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0181-baseline'
-          $oldName = 'fracture-v0.1.18.1-windows-amd64-setup.exe'
-          gh release download v0.1.18.1 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
+          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v019-baseline'
+          $oldName = 'fracture-v0.1.19-windows-amd64-setup.exe'
+          gh release download v0.1.19 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
           if ($LASTEXITCODE) { throw 'Could not download the published baseline' }
           $oldManifest = @(Get-Content "$baseline/SHA256SUMS" | Where-Object { ($_ -split '\s+')[1] -eq $oldName })
           if ($oldManifest.Count -ne 1 -or ($oldManifest[0] -split '\s+')[0] -ne (Get-FileHash "$baseline/$oldName" -Algorithm SHA256).Hash) { throw 'Baseline installer checksum mismatch' }
@@ -95,7 +105,7 @@ jobs:
           Start-Sleep -Seconds 5
           $previousApp.Refresh()
           if ($previousApp.HasExited -or !$previousApp.MainWindowHandle) { throw 'Baseline dashboard did not open' }
-          "v0.1.18.1 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
+          "v0.1.19 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
           $p = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
           if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
           if (!$previousApp.WaitForExit(5000)) { throw 'Setup left the old dashboard running' }
@@ -134,6 +144,8 @@ jobs:
             [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
             [StructLayout(LayoutKind.Sequential)] public struct Rect { public int X, Y, Right, Bottom; }
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect rect);
             [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int Style(IntPtr h, int index);
@@ -164,7 +176,7 @@ jobs:
             Get-Process fracture | Select-Object Id, Path, MainWindowTitle | Format-Table
             throw "Window owners differ: launch $($p.Id), dashboard $dashboardOwner, tray $trayOwner"
           }
-          [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]102,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]104,[IntPtr]::Zero)
           $inputHandle=[FractureWindow]::GetDlgItem($p.MainWindowHandle,230)
           if (!$inputHandle) { throw 'Connection input is missing' }
           $changed=[FractureWindow]::SetText($inputHandle,0x0c,[IntPtr]::Zero,'https://127.0.0.1:47832')
@@ -194,6 +206,32 @@ jobs:
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
           Start-Sleep -Milliseconds 200
           Save-DashboardImage $dashboard 'weather'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3004,[IntPtr]::Zero)
+          $allowed=[FractureWindow]::GetDlgItem($dashboard,284)
+          if (!$allowed -or [FractureWindow]::IsWindowVisible($allowed)) { throw 'Allowed app list should start collapsed' }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3310,[IntPtr]::Zero)
+          if (![FractureWindow]::IsWindowVisible($allowed)) { throw 'Allowed app editor did not open' }
+          [void][FractureWindow]::SetText($allowed,0x0c,[IntPtr]::Zero,"Calendar`r`nMail")
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3312,[IntPtr]::Zero)
+          if ([FractureWindow]::IsWindowVisible($allowed)) { throw 'Allowed app editor did not collapse' }
+          Save-DashboardImage $dashboard 'notifications'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3321,[IntPtr]::Zero)
+          $quietTime=[FractureWindow]::GetDlgItem($dashboard,282)
+          if (!$quietTime -or [FractureWindow]::IsWindowEnabled($quietTime)) { throw 'Windows quiet schedule should start disabled' }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]281,[IntPtr]::Zero)
+          if (![FractureWindow]::IsWindowEnabled($quietTime)) { throw 'Windows quiet schedule did not enable' }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]281,[IntPtr]::Zero)
+          if ([FractureWindow]::IsWindowEnabled($quietTime)) { throw 'Windows quiet schedule did not disable' }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]101,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3009,[IntPtr]::Zero)
+          $deviceTime=[FractureWindow]::GetDlgItem($dashboard,3332)
+          if (!$deviceTime -or [FractureWindow]::IsWindowEnabled($deviceTime)) { throw 'TomTom quiet schedule should start disabled' }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3330,[IntPtr]::Zero)
+          if (![FractureWindow]::IsWindowEnabled($deviceTime)) { throw 'TomTom quiet schedule did not enable' }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3330,[IntPtr]::Zero)
+          if ([FractureWindow]::IsWindowEnabled($deviceTime)) { throw 'TomTom quiet schedule did not disable' }
+          Save-DashboardImage $dashboard 'quiet-hours'
+          'Native notification lists and both quiet-hours switches passed' | Add-Content build/inno/validation.txt
           # Close the window and reopen via a normal Start-menu command.
           [void]$p.CloseMainWindow()
           Start-Sleep -Seconds 2
@@ -251,3 +289,67 @@ jobs:
         with:
           name: windows-installers
           path: build/inno/
+  public-upgrade:
+    if: inputs.published_release != ''
+    runs-on: windows-latest
+    steps:
+      - name: Use the previous app's Update button
+        shell: pwsh
+        env:
+          FRACTURE_PREVIOUS_TAG: ${{ inputs.previous_release }}
+          FRACTURE_CANDIDATE_TAG: ${{ inputs.published_release }}
+        run: |
+          $previousTag=$env:FRACTURE_PREVIOUS_TAG
+          $candidateTag=$env:FRACTURE_CANDIDATE_TAG
+          foreach ($tag in @($previousTag,$candidateTag)) {
+            if ($tag -notmatch '^v[0-9]+(\.[0-9]+){2,3}$') { throw 'Invalid release tag' }
+          }
+          $candidate=$candidateTag.Substring(1)
+          $base="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$previousTag"
+          $asset="fracture-$previousTag-windows-amd64-setup.exe"
+          $dest=Join-Path $env:RUNNER_TEMP 'FractureOS-published-upgrade'
+          $installer=Join-Path $env:RUNNER_TEMP $asset
+          $exe=Join-Path $dest 'fracture.exe'
+          $cfg=Join-Path $env:APPDATA 'fracture-v3'
+          Invoke-WebRequest "$base/$asset" -OutFile $installer
+          Invoke-WebRequest "$base/SHA256SUMS" -OutFile "$installer.sha"
+          $line=(Get-Content "$installer.sha") | Where-Object { ($_ -split '\s+')[1] -eq $asset }
+          if (@($line).Count -ne 1 -or ($line -split '\s+')[0] -ne (Get-FileHash $installer).Hash) { throw 'Previous installer SHA-256 mismatch' }
+          $install=Start-Process $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
+          if ($install.ExitCode) { throw "Previous installer failed: $($install.ExitCode)" }
+          New-Item -ItemType Directory -Path $cfg -Force | Out-Null
+          '{"connection_mode":"hub","hub":"https://127.0.0.1:47832","device":"127.0.0.1"}' | Set-Content -Path (Join-Path $cfg 'config.json')
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class UpgradeWindow {
+            [DllImport("user32.dll", EntryPoint="PostMessageW")]
+            public static extern bool Post(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="FindWindowW")]
+            public static extern IntPtr Find(string category, IntPtr windowTitle);
+            [DllImport("user32.dll")]
+            private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+            public static uint Owner(IntPtr window) { GetWindowThreadProcessId(window, out uint pid); return pid; }
+          }
+          '@
+          $old=Start-Process $exe -ArgumentList dashboard -PassThru
+          Start-Sleep -Seconds 4
+          $old.Refresh()
+          if ($old.HasExited -or $old.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Previous dashboard did not open' }
+          [void][UpgradeWindow]::Post($old.MainWindowHandle,0x111,[IntPtr]105,[IntPtr]::Zero)
+          Start-Sleep -Milliseconds 500
+          [void][UpgradeWindow]::Post($old.MainWindowHandle,0x111,[IntPtr]271,[IntPtr]::Zero)
+          $deadline=(Get-Date).AddSeconds(90)
+          do {
+            Start-Sleep -Seconds 2
+            $version=(Get-Item $exe -ErrorAction SilentlyContinue).VersionInfo.FileVersion
+            if ($version -in @($candidate,"$candidate.0")) {
+              $dashboard=[UpgradeWindow]::Find('FractureOSNativeDashboard',[IntPtr]::Zero)
+              $tray=[UpgradeWindow]::Find('FractureOSv3Tray',[IntPtr]::Zero)
+              if ($dashboard -ne [IntPtr]::Zero -and $tray -ne [IntPtr]::Zero -and ([UpgradeWindow]::Owner($dashboard) -eq [UpgradeWindow]::Owner($tray))) { break }
+            }
+          } while ((Get-Date) -lt $deadline)
+          if ((Get-Date) -ge $deadline -or !$old.HasExited) { throw "In-app update did not reopen the unified $candidateTag app. Installed version: $version" }
+          $persisted=Get-Content (Join-Path $cfg 'config.json') -Raw | ConvertFrom-Json
+          if ($persisted.hub -ne 'https://127.0.0.1:47832' -or $persisted.device -ne '127.0.0.1') { throw 'Upgrade changed pairing settings' }
+          "PASS: public $previousTag Update button verified and installed $candidateTag, reopened the app and preserved connection settings." >> $env:GITHUB_STEP_SUMMARY

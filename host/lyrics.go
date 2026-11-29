@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -45,6 +46,7 @@ type lyricsSession struct {
 	Playing    bool          `json:"playing"`
 	View       bool          `json:"view"`
 	Page       int           `json:"page"`
+	Generation uint          `json:"generation,omitempty"`
 	Provided   *lyricsRecord `json:"provided,omitempty"`
 	Enabled    bool          `json:"enabled"`
 }
@@ -81,13 +83,14 @@ func (b *Broker) lyricSession() (lyricsSession, error) {
 	s.Enabled = c.LyricsEnabled
 	s.View = status.LyricsView
 	s.Page = status.LyricsPage
+	s.Generation = status.LyricsGeneration
 	if time.Since(b.mediaReceived) > 20*time.Second {
-		return lyricsSession{View: s.View, Enabled: s.Enabled}, nil
+		return lyricsSession{View: s.View, Enabled: s.Enabled, Generation: s.Generation}, nil
 	}
 	if s.Playing {
 		s.PositionMS += time.Since(b.mediaReceived).Milliseconds()
 		s.Position = int(s.PositionMS / 1000)
-		if s.Position > s.Duration {
+		if s.PositionMS > int64(s.Duration)*1000 {
 			s.Position = s.Duration
 			s.PositionMS = int64(s.Duration) * 1000
 		}
@@ -171,7 +174,7 @@ func registerLyrics(mux *http.ServeMux, b *Broker, token string) {
 					return
 				}
 				previous = line.At
-				commands = append(commands, fmt.Sprintf("lyrics-line %d %s", int64(line.At*1000), asciiHex(line.Text)))
+				commands = append(commands, fmt.Sprintf("lyrics-line %d %s", int64(math.Round(line.At*1000)), asciiHex(line.Text)))
 			}
 			commands = append(commands, "lyrics-commit")
 			if e = b.batch(commands); e != nil {
@@ -271,7 +274,7 @@ func parseLyrics(record lyricsRecord) ([]lyricLine, bool) {
 	offset := 0.0
 	for _, line := range strings.Split(record.Synced, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "[offset:") {
-			v := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(line), "[offset:"), "]")
+			v := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(line), "[offset:"), "]"))
 			if ms, e := strconv.Atoi(v); e == nil && ms >= -60000 && ms <= 60000 {
 				offset = float64(ms) / 1000
 			}
@@ -299,7 +302,7 @@ func parseLyrics(record lyricsRecord) ([]lyricLine, bool) {
 			line = line[:512]
 		}
 		for _, at := range times {
-			at += offset
+			at = math.Round((at-offset)*1000) / 1000
 			if at < 0 {
 				at = 0
 			}
@@ -427,6 +430,7 @@ func lyricsWorker() error {
 	defer ticker.Stop()
 	key, lastUpdate := "", ""
 	windowStart, windowEnd := -1, -1
+	var generation uint
 	var record lyricsRecord
 	var lines []lyricLine
 	plain := false
@@ -447,6 +451,11 @@ func lyricsWorker() error {
 		}
 		if !s.View || !s.Enabled {
 			return nil
+		}
+		if generation != s.Generation {
+			generation = s.Generation
+			lastUpdate = ""
+			windowStart, windowEnd = -1, -1
 		}
 		providedChanged := (s.Provided == nil) != (provided == nil) || (s.Provided != nil && provided != nil && *provided != *s.Provided)
 		if next := lyricsKey(s); next != key || providedChanged {
@@ -485,15 +494,21 @@ func lyricsWorker() error {
 		if len(lines) > 0 && !plain {
 			raw, e = hubRequest(c, "/api/lyrics", lyricsRequest{Operation: "session"})
 			var current lyricsSession
-			if e != nil || json.Unmarshal([]byte(raw), &current) != nil {
+			if e != nil {
 				return e
 			}
-			if lyricsKey(current) != key {
+			if e = json.Unmarshal([]byte(raw), &current); e != nil {
+				return e
+			}
+			if !current.View || !current.Enabled {
+				return nil
+			}
+			if lyricsKey(current) != key || current.Generation != generation {
 				continue
 			}
 			s = current
 			index := sort.Search(len(lines), func(i int) bool { return lines[i].At > float64(s.PositionMS)/1000 }) - 1
-			if windowStart < 0 || index < windowStart || index >= windowEnd-4 {
+			if windowStart < 0 || (windowStart > 0 && index <= windowStart) || index >= windowEnd-4 {
 				start := index - 1
 				if start < 0 {
 					start = 0

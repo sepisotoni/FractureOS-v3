@@ -1,33 +1,182 @@
 /* Small page model. A numeric editor is entered explicitly before taps change values. */
 enum {PAGE_CLOCK, PAGE_APPS, PAGE_TIMER, PAGE_TIMER_CUSTOM, PAGE_WATCH, PAGE_ALARM,
  PAGE_ALARM_CUSTOM, PAGE_SETTINGS, PAGE_MODES, PAGE_POWER, PAGE_CONFIRM, PAGE_MEDIA,
- PAGE_PLAYER, PAGE_MEDIA_MORE, PAGE_EDIT, PAGE_INFO, PAGE_FACES, PAGE_THEMES, PAGE_FEATURES,PAGE_LYRICS,PAGE_WEATHER,PAGE_WEATHER_HOURS,PAGE_WEATHER_DAYS,PAGE_CLOCK_TOOLS,PAGE_QUICK,PAGE_AGENDA,PAGE_PRESETS,PAGE_QUICK_MORE,PAGE_QUIET,PAGE_COUNT};
+ PAGE_PLAYER, PAGE_MEDIA_MORE, PAGE_EDIT, PAGE_INFO, PAGE_FACES, PAGE_THEMES, PAGE_FEATURES,PAGE_LYRICS,PAGE_WEATHER,PAGE_WEATHER_HOURS,PAGE_WEATHER_DAYS,PAGE_CLOCK_TOOLS,PAGE_QUICK,PAGE_AGENDA,PAGE_PRESETS,PAGE_QUICK_MORE,PAGE_QUIET,PAGE_WALLPAPER,
+ PAGE_SETTINGS_CLOCK, PAGE_SETTINGS_DISPLAY, PAGE_SETTINGS_ALERTS, PAGE_SETTINGS_SYSTEM, PAGE_STYLE_PREVIEW, PAGE_MIRROR, PAGE_GPS, PAGE_HUB_WALLPAPER, PAGE_HUB_AUDIO, PAGE_COUNT};
+
+enum {SETTING_OPEN, SETTING_PREVIEW, SETTING_BRIGHTNESS, SETTING_OFFSET, SETTING_APPEARANCE,
+ SETTING_HOLD, SETTING_MENU_TIMEOUT, SETTING_NOTICE_TIME, SETTING_HOUR_ONLY, SETTING_CONTRAST, SETTING_CLOCK_FORMAT};
+typedef struct {const char *label; int symbol, page, action;} SettingsRow;
+
+static const SettingsRow *settings_rows(int page,int *count){
+ static const SettingsRow root[]={
+  {"Clock",0,PAGE_SETTINGS_CLOCK,SETTING_OPEN},
+  {"Display",2,PAGE_SETTINGS_DISPLAY,SETTING_OPEN},
+  {"Apps & alerts",8,PAGE_SETTINGS_ALERTS,SETTING_OPEN},
+  {"System",12,PAGE_SETTINGS_SYSTEM,SETTING_OPEN}
+ };
+ static const SettingsRow clock[]={
+  {"Clock mode",0,PAGE_MODES,SETTING_OPEN},
+  {"Faces",0,PAGE_FACES,SETTING_PREVIEW},
+  {"Clock format",0,0,SETTING_CLOCK_FORMAT},
+  {"Time zone",7,0,SETTING_OFFSET},
+  {"Hour only at :00",0,0,SETTING_HOUR_ONLY},
+  {"Quick presets",0,PAGE_PRESETS,SETTING_PREVIEW}
+ };
+ static const SettingsRow display[]={
+  {"Wallpaper",2,PAGE_WALLPAPER,SETTING_OPEN},
+  {"Brightness",6,0,SETTING_BRIGHTNESS},
+  {"Themes",12,PAGE_THEMES,SETTING_PREVIEW},
+  {"Appearance",2,0,SETTING_APPEARANCE},
+  {"Wallpaper contrast",12,0,SETTING_CONTRAST},
+  {"Wallpaper style",2,PAGE_HUB_WALLPAPER,SETTING_OPEN}
+ };
+ static const SettingsRow alerts[]={
+  {"Quiet hours",2,PAGE_QUIET,SETTING_OPEN},
+  {"Notification time",8,0,SETTING_NOTICE_TIME},
+  {"Features",12,PAGE_FEATURES,SETTING_OPEN},
+  {"Hub settings",12,PAGE_HUB_AUDIO,SETTING_OPEN}
+ };
+ static const SettingsRow system[]={
+  {"Menu timeout",3,0,SETTING_MENU_TIMEOUT},
+  {"Hold indicator",6,0,SETTING_HOLD},
+  {"Power",13,PAGE_POWER,SETTING_OPEN}
+ };
+ switch(page){
+ case PAGE_SETTINGS:*count=sizeof root/sizeof root[0];return root;
+ case PAGE_SETTINGS_CLOCK:*count=sizeof clock/sizeof clock[0];return clock;
+ case PAGE_SETTINGS_DISPLAY:*count=sizeof display/sizeof display[0];return display;
+ case PAGE_SETTINGS_ALERTS:*count=sizeof alerts/sizeof alerts[0];return alerts;
+ case PAGE_SETTINGS_SYSTEM:*count=sizeof system/sizeof system[0];return system;
+ default:*count=0;return NULL;
+ }
+}
+
 static int weather_page(int page){return page>=PAGE_WEATHER&&page<=PAGE_WEATHER_DAYS;}
 static int notice_overlay_allowed(void){return menu==PAGE_CLOCK||menu==PAGE_PLAYER||menu==PAGE_LYRICS||menu==PAGE_AGENDA||weather_page(menu);}
 static int saved_selection[PAGE_COUNT],edit_parent,info_parent,edit_field,edit_value,edit_min,edit_max,edit_step;
+static int hub_settings_page(int page){return page==PAGE_HUB_WALLPAPER||page==PAGE_HUB_AUDIO;}
+static int hub_settings_open(void){return hub_settings_page(menu)||(menu==PAGE_EDIT&&hub_settings_page(edit_parent));}
+static int settings_parent=PAGE_APPS,preview_parent,quiet_parent=PAGE_SETTINGS_ALERTS;
 static int custom_timer[3]={0,25,0},custom_alarm[2]={7,0},pending_power;
 static double watch_lap;
 static const char *edit_label="Value",*info_text="";
 static void power_action(int action);
 static const char *face_names[]={"nunito","neon","roboto","ubuntu","numerals-duo","weather-blue","blue-outline","aqua","sunset","lavender"};
 static const char *theme_names[]={"midnight","teal","amber","blue"};
-static char preview_face[32],preview_theme[32];
-static void preview_cancel(void){if(preview_face[0]){strcpy(cfg.face,preview_face);preview_face[0]=0;face_load();}if(preview_theme[0]){strcpy(cfg.theme_name,preview_theme);preview_theme[0]=0;theme_load();}}
-static void preview_next(void){if(menu==PAGE_FACES){char old[32];strcpy(old,cfg.face);strcpy(cfg.face,face_names[selected]);if(!face_load())strcpy(cfg.face,old);}else if(menu==PAGE_THEMES){strcpy(cfg.theme_name,theme_names[selected]);theme_load();}}
+static const struct {const char *face,*theme,*label;int layout;} clock_presets[]={
+ {"blue-outline","blue","Blue outline",1},{"sunset","amber","Sunset",1},
+ {"aqua","teal","Aqua",2},{"neon","midnight","Neon",2}
+};
+static int preview_style;
+static const char *preview_style_label;
+static Face preview_face_model;
+static Theme preview_theme_model;
+static unsigned char *preview_face_pixels;
+static int preview_face_ready,preview_theme_ready;
 
-static const char *page_title(void){switch(menu){case PAGE_APPS:return "Apps";case PAGE_CLOCK_TOOLS:return "Clock";case PAGE_QUICK:case PAGE_QUICK_MORE:return "Quick settings";case PAGE_QUIET:return "Quiet hours";case PAGE_TIMER:return "Timer";case PAGE_TIMER_CUSTOM:return "Custom timer";case PAGE_WATCH:return "Stopwatch";case PAGE_ALARM:return "Alarm";case PAGE_ALARM_CUSTOM:return "Custom alarm";case PAGE_SETTINGS:return "Settings";case PAGE_FACES:return "Faces";case PAGE_THEMES:return "Themes";case PAGE_FEATURES:return "Features";case PAGE_MODES:return "Clock mode";case PAGE_POWER:return "Power";case PAGE_CONFIRM:return pending_power==1?"Suspend?":pending_power==2?"Restart?":"Shut down?";case PAGE_MEDIA:return "Media";case PAGE_MEDIA_MORE:return "Spotify options";case PAGE_AGENDA:return "Agenda";case PAGE_PRESETS:return "Quick presets";case PAGE_EDIT:return edit_label;default:return "Information";}}
-static int page_count(void){switch(menu){case PAGE_APPS:return 6;case PAGE_CLOCK_TOOLS:return 4;case PAGE_QUICK:case PAGE_QUICK_MORE:return 4;case PAGE_QUIET:return 5;case PAGE_AGENDA:return agenda_count?agenda_count:1;case PAGE_PRESETS:return 4;case PAGE_WEATHER:return 3;case PAGE_WEATHER_HOURS:return forecast?forecast->nhours:1;case PAGE_WEATHER_DAYS:return forecast?forecast->ndays:1;case PAGE_TIMER:return 6;case PAGE_TIMER_CUSTOM:return 4;case PAGE_WATCH:return 4;case PAGE_ALARM:return 5;case PAGE_ALARM_CUSTOM:return 3;case PAGE_SETTINGS:return 16;case PAGE_FACES:return 10;case PAGE_THEMES:return 4;case PAGE_FEATURES:return 4;case PAGE_MODES:return 3;case PAGE_POWER:return 3;case PAGE_CONFIRM:return 2;case PAGE_MEDIA:return 1;case PAGE_PLAYER:return 5;case PAGE_MEDIA_MORE:return 3;default:return 1;}}
-static void page_open(int page){menu_activity=mono();if(page!=PAGE_LYRICS)lyrics_release();if(weather_page(page)){if(!forecast)forecast_load();}else forecast_release();if(page==PAGE_INFO&&menu!=PAGE_INFO)info_parent=menu;if(menu>=0&&menu<PAGE_COUNT)saved_selection[menu]=selected;menu=page;selected=page>=0&&page<PAGE_COUNT?saved_selection[page]:0;if(selected>=page_count())selected=0;if(page==PAGE_CONFIRM)selected=0;menu_anim_start=0;if(page!=PAGE_PLAYER)media_release_art();dirty=1;}
-static void page_back(void){if(menu==PAGE_FACES||menu==PAGE_THEMES){preview_cancel();page_open(PAGE_SETTINGS);return;}switch(menu){case PAGE_WEATHER_HOURS:case PAGE_WEATHER_DAYS:page_open(PAGE_WEATHER);break;case PAGE_WEATHER:case PAGE_AGENDA:page_open(PAGE_APPS);break;case PAGE_CLOCK:break;case PAGE_APPS:case PAGE_QUICK:page_open(PAGE_CLOCK);break;case PAGE_QUICK_MORE:page_open(PAGE_QUICK);break;case PAGE_QUIET:page_open(PAGE_SETTINGS);break;case PAGE_CLOCK_TOOLS:page_open(PAGE_APPS);break;case PAGE_TIMER:case PAGE_WATCH:case PAGE_ALARM:page_open(PAGE_CLOCK_TOOLS);break;case PAGE_TIMER_CUSTOM:page_open(PAGE_TIMER);break;case PAGE_ALARM_CUSTOM:page_open(PAGE_ALARM);break;case PAGE_PRESETS:case PAGE_FEATURES:case PAGE_MODES:case PAGE_POWER:page_open(PAGE_SETTINGS);break;case PAGE_CONFIRM:page_open(PAGE_POWER);break;case PAGE_PLAYER:page_open(PAGE_MEDIA);break;case PAGE_LYRICS:page_open(PAGE_MEDIA_MORE);break;case PAGE_MEDIA_MORE:page_open(PAGE_PLAYER);break;case PAGE_EDIT:page_open(edit_parent);break;case PAGE_INFO:page_open(info_parent);break;default:page_open(PAGE_APPS);break;}}
+static void preview_cancel(void){
+ free(preview_face_pixels);preview_face_pixels=NULL;
+ preview_face_ready=preview_theme_ready=0;
+}
+static void preview_next(void){
+ Settings saved=cfg;
+ preview_cancel();
+ if(menu==PAGE_FACES||menu==PAGE_PRESETS){
+  Face active_face=face;
+  unsigned char *active_pixels=face_pixels;
+  unsigned long active_hash=atlas_hash;
+  int active_ready=face_ready;
+  const char *name=menu==PAGE_FACES?face_names[selected]:clock_presets[selected].face;
+  strcpy(cfg.face,name);
+  face_pixels=NULL;
+  if(face_load()){
+   preview_face_model=face;
+   preview_face_pixels=face_pixels;
+   preview_face_ready=1;
+  }
+  face=active_face;face_pixels=active_pixels;atlas_hash=active_hash;face_ready=active_ready;
+  if(preview_face_ready&&menu==PAGE_PRESETS)face_layout(&preview_face_model,clock_presets[selected].layout);
+ }
+ if(menu==PAGE_THEMES||menu==PAGE_PRESETS){
+  Theme active_theme=theme;
+  strcpy(cfg.theme_name,menu==PAGE_THEMES?theme_names[selected]:clock_presets[selected].theme);
+  if(theme_load()){
+   preview_theme_model=theme;
+   preview_theme_ready=1;
+  }
+  theme=active_theme;
+ }
+ cfg=saved;
+}
+static int style_option(void){
+ static const int formats[]={0,12,24};
+ return preview_style==SETTING_CLOCK_FORMAT?formats[selected]:selected;
+}
+static void apply_style_option(void){
+ if(preview_style==SETTING_APPEARANCE)cfg.appearance=style_option();
+ else if(preview_style==SETTING_CLOCK_FORMAT)cfg.clock_format=style_option();
+ else cfg.wallpaper_contrast=style_option();
+}
+
+static const char *page_title(void){switch(menu){case PAGE_APPS:return "Apps";case PAGE_CLOCK_TOOLS:return "Clock";case PAGE_QUICK:case PAGE_QUICK_MORE:return "Quick settings";case PAGE_QUIET:return "Quiet hours";case PAGE_TIMER:return "Timer";case PAGE_TIMER_CUSTOM:return "Custom timer";case PAGE_WATCH:return "Stopwatch";case PAGE_ALARM:return "Alarm";case PAGE_ALARM_CUSTOM:return "Custom alarm";case PAGE_SETTINGS:return "Settings";case PAGE_SETTINGS_CLOCK:return "Clock";case PAGE_SETTINGS_DISPLAY:return "Display";case PAGE_SETTINGS_ALERTS:return "Apps & alerts";case PAGE_SETTINGS_SYSTEM:return "System";case PAGE_WALLPAPER:return "Wallpaper";case PAGE_HUB_WALLPAPER:return "Wallpaper style";case PAGE_HUB_AUDIO:return "Hub settings";case PAGE_FACES:return "Faces";case PAGE_THEMES:return "Themes";case PAGE_FEATURES:return "Features";case PAGE_MODES:return "Clock mode";case PAGE_POWER:return "Power";case PAGE_CONFIRM:return pending_power==1?"Suspend?":pending_power==2?"Restart?":"Shut down?";case PAGE_MEDIA:return "Media";case PAGE_MEDIA_MORE:return "Spotify options";case PAGE_AGENDA:return "Agenda";case PAGE_PRESETS:return "Quick presets";case PAGE_EDIT:return edit_label;default:return "Information";}}
+static int page_count(void){int count;if(settings_rows(menu,&count))return count;switch(menu){case PAGE_APPS:return 8;case PAGE_CLOCK_TOOLS:return 4;case PAGE_QUICK:case PAGE_QUICK_MORE:return 4;case PAGE_QUIET:return cfg.quiet_mode?6:2;case PAGE_AGENDA:return agenda_count?agenda_count:1;case PAGE_PRESETS:return sizeof clock_presets/sizeof clock_presets[0];case PAGE_STYLE_PREVIEW:return preview_style==SETTING_CONTRAST?2:3;case PAGE_WEATHER:return 3;case PAGE_WEATHER_HOURS:return forecast?forecast->nhours:1;case PAGE_WEATHER_DAYS:return forecast?forecast->ndays:1;case PAGE_TIMER:return 6;case PAGE_TIMER_CUSTOM:return 4;case PAGE_WATCH:return 4;case PAGE_ALARM:return 5;case PAGE_ALARM_CUSTOM:return 3;case PAGE_HUB_WALLPAPER:return 4;case PAGE_HUB_AUDIO:return 2;case PAGE_WALLPAPER:return 4+wallpaper_option_count;case PAGE_FACES:return 10;case PAGE_THEMES:return 4;case PAGE_FEATURES:return 4;case PAGE_MODES:return 3;case PAGE_POWER:return 3;case PAGE_CONFIRM:return 2;case PAGE_MEDIA:return 1;case PAGE_PLAYER:return 5;case PAGE_MEDIA_MORE:return 3;default:return 1;}}
+static void page_open(int page){menu_activity=mono();if(menu==PAGE_MIRROR&&page!=PAGE_MIRROR)mirror_release();if(menu==PAGE_GPS&&page!=PAGE_GPS)gps_close_page();if(page==PAGE_GPS&&menu!=PAGE_GPS)gps_open_page();if(page!=PAGE_LYRICS)lyrics_release();else if(menu!=PAGE_LYRICS){lyrics_reset("Looking up lyrics...");lyrics_page=0;lyrics_generation++;}
+ if(page==PAGE_SETTINGS&&(menu==PAGE_APPS||menu==PAGE_QUICK_MORE))settings_parent=menu;
+ if(page==PAGE_QUIET&&(menu==PAGE_QUICK||menu==PAGE_SETTINGS_ALERTS))quiet_parent=menu;
+ if(page!=PAGE_WALLPAPER)wallpaper_gallery_release();
+ if(page!=PAGE_FACES&&page!=PAGE_THEMES&&page!=PAGE_PRESETS)preview_cancel();
+ if(page==PAGE_WALLPAPER&&menu!=PAGE_WALLPAPER){
+  if(!++wallpaper_gallery_generation)wallpaper_gallery_generation=1;
+  wallpaper_options_ready=wallpaper_option_count=0;
+  if(!wallpaper_request[0])wallpaper_result[0]=0;
+ }if(weather_page(page)){if(!forecast)forecast_load();}else forecast_release();if(page==PAGE_INFO&&menu!=PAGE_INFO)info_parent=menu;if(menu>=0&&menu<PAGE_COUNT)saved_selection[menu]=selected;menu=page;selected=page>=0&&page<PAGE_COUNT?saved_selection[page]:0;if(selected>=page_count())selected=0;if(page==PAGE_CONFIRM)selected=0;menu_anim_start=0;if(page!=PAGE_PLAYER)media_release_art();dirty=1;}
+static void preview_open(int page){
+ int i;
+ preview_parent=menu;
+ page_open(page);
+ if(page==PAGE_FACES)
+  for(i=0;i<page_count();i++)if(!strcmp(cfg.face,face_names[i])){selected=i;break;}
+ if(page==PAGE_THEMES)
+  for(i=0;i<page_count();i++)if(!strcmp(cfg.theme_name,theme_names[i])){selected=i;break;}
+ preview_next();
+}
+static void page_back(void){
+ switch(menu){
+ case PAGE_FACES:case PAGE_THEMES:page_open(preview_parent);break;
+ case PAGE_SETTINGS:page_open(settings_parent);break;
+ case PAGE_SETTINGS_CLOCK:case PAGE_SETTINGS_DISPLAY:case PAGE_SETTINGS_ALERTS:case PAGE_SETTINGS_SYSTEM:
+  page_open(PAGE_SETTINGS);break;
+ case PAGE_PRESETS:page_open(PAGE_SETTINGS_CLOCK);break;
+ case PAGE_STYLE_PREVIEW:page_open(preview_parent);break;
+ case PAGE_MODES:page_open(PAGE_SETTINGS_CLOCK);break;
+ case PAGE_WALLPAPER:case PAGE_HUB_WALLPAPER:page_open(PAGE_SETTINGS_DISPLAY);break;
+ case PAGE_FEATURES:case PAGE_HUB_AUDIO:page_open(PAGE_SETTINGS_ALERTS);break;
+ case PAGE_QUIET:page_open(quiet_parent);break;
+ case PAGE_POWER:page_open(PAGE_SETTINGS_SYSTEM);break;
+ case PAGE_WEATHER_HOURS:case PAGE_WEATHER_DAYS:page_open(PAGE_WEATHER);break;
+ case PAGE_GPS:case PAGE_MIRROR:case PAGE_WEATHER:case PAGE_AGENDA:case PAGE_CLOCK_TOOLS:page_open(PAGE_APPS);break;
+ case PAGE_CLOCK:break;
+ case PAGE_APPS:case PAGE_QUICK:page_open(PAGE_CLOCK);break;
+ case PAGE_QUICK_MORE:page_open(PAGE_QUICK);break;
+ case PAGE_TIMER:case PAGE_WATCH:case PAGE_ALARM:page_open(PAGE_CLOCK_TOOLS);break;
+ case PAGE_TIMER_CUSTOM:page_open(PAGE_TIMER);break;
+ case PAGE_ALARM_CUSTOM:page_open(PAGE_ALARM);break;
+ case PAGE_CONFIRM:page_open(PAGE_POWER);break;
+ case PAGE_PLAYER:page_open(PAGE_MEDIA);break;
+ case PAGE_LYRICS:page_open(PAGE_MEDIA_MORE);break;
+ case PAGE_MEDIA_MORE:page_open(PAGE_PLAYER);break;
+ case PAGE_EDIT:page_open(edit_parent);break;
+ case PAGE_INFO:page_open(info_parent);break;
+ default:page_open(PAGE_APPS);break;
+ }
+}
 static void editor(int field,const char *label,int value,int lo,int hi,int step){edit_parent=menu;edit_field=field;edit_label=label;edit_value=value;edit_min=lo;edit_max=hi;edit_step=step;page_open(PAGE_EDIT);}
 static void settings_commit(Settings old){if(memcmp(&old,&cfg,sizeof cfg)&&save())cfg=old;if(notifications_muted())notice_clear();brightness();dirty=1;}
 static void watch_toggle(void){if(watch_start){watch_elapsed+=mono()-watch_start;watch_start=0;}else watch_start=mono();}
 static void apply_device_preset(int index){
- static const char *faces[]={"blue-outline","sunset","aqua","neon"};
- static const char *themes[]={"blue","amber","teal","midnight"};
- static const int layouts[]={1,1,2,2};
  Settings old=cfg;Face next;
- strcpy(cfg.face,faces[index]);strcpy(cfg.theme_name,themes[index]);
+ strcpy(cfg.face,clock_presets[index].face);strcpy(cfg.theme_name,clock_presets[index].theme);
  if(save()){cfg=old;info_text="Preset settings could not be saved";page_open(PAGE_INFO);return;}
  if(!face_load()){
   cfg=old;if(save())info_text="Preset failed; restoring settings also failed";else info_text="Preset face is unavailable";
@@ -37,15 +186,46 @@ static void apply_device_preset(int index){
   cfg=old;if(save())info_text="Preset failed; restoring settings also failed";else info_text="Preset theme is unavailable";
   face_load();theme_load();page_open(PAGE_INFO);return;
  }
- next=face;face_layout(&next,layouts[index]);
+ next=face;face_layout(&next,clock_presets[index].layout);
  if(!face_save(&next)){
   cfg=old;if(save())info_text="Preset failed; restoring settings also failed";else info_text="Preset layout could not be saved";
   face_load();theme_load();page_open(PAGE_INFO);return;
  }
  face=next;page_open(PAGE_CLOCK);
 }
-static void choose(void){Settings old=cfg;switch(menu){
- case PAGE_APPS:{static const int pages[]={PAGE_CLOCK,PAGE_CLOCK_TOOLS,PAGE_MEDIA,PAGE_WEATHER,PAGE_AGENDA,PAGE_SETTINGS};page_open(pages[selected]);break;}
+static void choose_setting(const SettingsRow *row){
+ switch(row->action){
+ case SETTING_OPEN:page_open(row->page);break;
+ case SETTING_PREVIEW:preview_open(row->page);break;
+ case SETTING_BRIGHTNESS:editor(SETTING_BRIGHTNESS,"Brightness",cfg.brightness,1,100,1);break;
+ case SETTING_OFFSET:editor(SETTING_OFFSET,"UTC offset (minutes)",cfg.offset,-720,840,15);break;
+ case SETTING_MENU_TIMEOUT:editor(SETTING_MENU_TIMEOUT,"Menu timeout (0 = Off)",cfg.menu_timeout,0,600,5);break;
+ case SETTING_NOTICE_TIME:editor(SETTING_NOTICE_TIME,"Notification duration",cfg.notice_seconds,1,120,1);break;
+ case SETTING_HOLD:cfg.hold_indicator=!cfg.hold_indicator;break;
+ case SETTING_APPEARANCE:case SETTING_CONTRAST:case SETTING_CLOCK_FORMAT:{
+  int value=row->action==SETTING_APPEARANCE?cfg.appearance:row->action==SETTING_CONTRAST?cfg.wallpaper_contrast:
+   cfg.clock_format==12?1:cfg.clock_format==24?2:0;
+  preview_style=row->action;preview_style_label=row->label;preview_parent=menu;
+  page_open(PAGE_STYLE_PREVIEW);
+  selected=value;
+  break;
+ }
+ case SETTING_HOUR_ONLY:
+  if(face_ready){
+   Face next=face;next.hour_only=!next.hour_only;
+   if(face_save(&next))face=next;
+   else{info_text="Could not save clock face";page_open(PAGE_INFO);}
+  }
+  break;
+ }
+}
+static void choose(void){
+ Settings old=cfg;
+ int count;
+ const SettingsRow *rows=settings_rows(menu,&count);
+ if(rows)choose_setting(&rows[selected]);
+ else switch(menu){
+ case PAGE_APPS:{static const int pages[]={PAGE_CLOCK,PAGE_CLOCK_TOOLS,PAGE_MEDIA,PAGE_WEATHER,PAGE_AGENDA,PAGE_SETTINGS,PAGE_MIRROR,PAGE_GPS};page_open(pages[selected]);break;}
  case PAGE_CLOCK_TOOLS:{static const int pages[]={PAGE_TIMER,PAGE_WATCH,PAGE_ALARM,PAGE_APPS};page_open(pages[selected]);break;}
  case PAGE_QUICK:
   if(selected==0){int bedside=effective_profile()==2;editor(bedside,"Brightness",bedside?cfg.bedside_brightness:cfg.brightness,1,100,1);}
@@ -54,16 +234,17 @@ static void choose(void){Settings old=cfg;switch(menu){
   else page_open(PAGE_QUICK_MORE);
   break;
  case PAGE_QUICK_MORE:
-  if(selected==0){strcpy(preview_theme,cfg.theme_name);page_open(PAGE_THEMES);preview_next();}
+  if(selected==0)preview_open(PAGE_THEMES);
   else if(selected==1)page_open(PAGE_WEATHER);
   else if(selected==2)page_open(PAGE_AGENDA);
   else page_open(PAGE_SETTINGS);
   break;
  case PAGE_QUIET:
-  if(selected==0)cfg.quiet_mode=(cfg.quiet_mode+1)%3;
-  else if(selected==1||selected==2)editor(selected,selected==1?"Quiet start":"Quiet end",selected==1?cfg.quiet_start:cfg.quiet_end,0,1439,15);
-  else if(selected==3)editor(3,"Bedside brightness",cfg.bedside_brightness,1,100,1);
-  else page_back();
+  if(selected==0)cfg.quiet_mode=cfg.quiet_mode?0:cfg.quiet_action;
+  else if(!cfg.quiet_mode||selected==5)page_back();
+  else if(selected==1)cfg.quiet_mode=cfg.quiet_action=3-cfg.quiet_mode;
+  else if(selected==2||selected==3)editor(selected-1,selected==2?"Quiet start":"Quiet end",selected==2?cfg.quiet_start:cfg.quiet_end,0,1439,15);
+  else editor(3,"Bedside brightness",cfg.bedside_brightness,1,100,1);
   break;
  case PAGE_WEATHER:if(selected==0)page_open(PAGE_WEATHER_HOURS);else if(selected==1)page_open(PAGE_WEATHER_DAYS);else page_back();break;
  case PAGE_AGENDA:page_back();break;
@@ -73,33 +254,87 @@ static void choose(void){Settings old=cfg;switch(menu){
  case PAGE_WATCH:if(selected==0)watch_toggle();else if(selected==1)watch_lap=watch_elapsed+(watch_start?mono()-watch_start:0);else if(selected==2){watch_elapsed=watch_start=watch_lap=0;}else page_back();break;
  case PAGE_ALARM:if(selected<2){cfg.alarm_hour=selected?8:7;cfg.alarm_minute=0;cfg.last_alarm_day=-1;page_open(PAGE_CLOCK);}else if(selected==2){custom_alarm[0]=cfg.alarm_hour>=0?cfg.alarm_hour:7;custom_alarm[1]=cfg.alarm_minute;page_open(PAGE_ALARM_CUSTOM);}else if(selected==3)cfg.alarm_hour=-1;else page_back();break;
  case PAGE_ALARM_CUSTOM:if(selected<2)editor(selected,selected?"Minutes":"Hour (24h)",custom_alarm[selected],0,selected?59:23,1);else{cfg.alarm_hour=custom_alarm[0];cfg.alarm_minute=custom_alarm[1];cfg.last_alarm_day=-1;page_open(PAGE_CLOCK);}break;
- case PAGE_SETTINGS:if(selected==0)page_open(PAGE_MODES);else if(selected==1)editor(0,"Brightness",cfg.brightness,1,100,1);else if(selected==2)editor(1,"UTC offset (minutes)",cfg.offset,-720,840,15);else if(selected==3){strcpy(preview_theme,cfg.theme_name);page_open(PAGE_THEMES);preview_next();}else if(selected==4)cfg.hold_indicator=!cfg.hold_indicator;else if(selected==5)page_open(PAGE_POWER);else if(selected==6){strcpy(preview_face,cfg.face);page_open(PAGE_FACES);preview_next();}else if(selected==7)cfg.appearance=(cfg.appearance+1)%3;else if(selected==8)page_open(PAGE_FEATURES);else if(selected==9)editor(2,"Menu timeout (0 = Off)",cfg.menu_timeout,0,600,5);else if(selected==10)editor(3,"Notification duration",cfg.notice_seconds,1,120,1);else if(selected==11)page_open(PAGE_PRESETS);else if(selected==13)page_open(PAGE_QUIET);else if(selected==14)cfg.wallpaper_contrast=!cfg.wallpaper_contrast;else if(selected==15)cfg.clock_format=cfg.clock_format==0?12:cfg.clock_format==12?24:0;else if(face_ready){Face next=face;next.hour_only=!next.hour_only;if(face_save(&next))face=next;else{info_text="Could not save clock face";page_open(PAGE_INFO);}}break;
- case PAGE_PRESETS:apply_device_preset(selected);break;
- case PAGE_FACES:preview_face[0]=0;save();page_open(PAGE_CLOCK);break;
- case PAGE_THEMES:preview_theme[0]=0;save();page_open(PAGE_CLOCK);break;
+ case PAGE_HUB_WALLPAPER:case PAGE_HUB_AUDIO:
+  if(hub_settings_ready()&&!hub_pending){
+   int field=menu==PAGE_HUB_AUDIO?HUB_LYRICS+selected:selected;
+   if(hub_options[field].hi==1)hub_settings_request(field,!hub_values[field]);
+   else editor(field,hub_options[field].name,hub_values[field],hub_options[field].lo,hub_options[field].hi,hub_options[field].step);
+  }
+  break;
+ case PAGE_WALLPAPER:wallpaper_choose(selected);break;
+ case PAGE_PRESETS:apply_device_preset(selected);old=cfg;break;
+ case PAGE_STYLE_PREVIEW:apply_style_option();page_open(preview_parent);break;
+ case PAGE_FACES:
+  strcpy(cfg.face,face_names[selected]);
+  if(!face_load()||save()){
+   cfg=old;face_load();info_text="Could not keep face";page_open(PAGE_INFO);
+  }else page_open(PAGE_CLOCK);
+  old=cfg;break;
+ case PAGE_THEMES:
+  strcpy(cfg.theme_name,theme_names[selected]);
+  if(!theme_load()||save()){
+   cfg=old;theme_load();info_text="Could not keep theme";page_open(PAGE_INFO);
+  }else page_open(PAGE_CLOCK);
+  old=cfg;break;
  case PAGE_FEATURES:if(selected==0){cfg.telemetry=!cfg.telemetry;stats_at=0;}else if(selected==1){cfg.weather=(cfg.weather+1)%3;if(!cfg.weather){weather_at=0;weather_warning=weather_ahead=0;}}else if(selected==2){cfg.notifications=!cfg.notifications;notice_until=0;}else{cfg.media=!cfg.media;media_at=0;media_release_art();}break;
  case PAGE_MODES:set_profile(selected);page_open(PAGE_CLOCK);break;
  case PAGE_POWER:pending_power=selected+1;page_open(PAGE_CONFIRM);break;
  case PAGE_CONFIRM:if(selected==1)power_action(pending_power);else page_back();break;
+ case PAGE_GPS:if(!gps_wanted)gps_open_page();break;
+ case PAGE_MIRROR:page_back();break;
  case PAGE_MEDIA:page_open(PAGE_PLAYER);break;
  case PAGE_PLAYER:if(selected==0&&media_can_prev)media_send("previous",0);else if(selected==1&&media_can_play)media_send(media_playing?"pause":"play",0);else if(selected==2&&media_can_next)media_send("next",0);else if(selected==3){if(media_live()&&media_volume_ok)editor(0,"Windows volume",media_volume<0?50:media_volume,0,100,5);else{info_text="Volume unavailable on this player";page_open(PAGE_INFO);}}else if(selected==4)page_open(PAGE_MEDIA_MORE);break;
  case PAGE_MEDIA_MORE:if(selected==0){page_open(PAGE_LYRICS);lyrics_page=0;}else if(selected==1){info_text="Audio forwarding is set in host Settings";page_open(PAGE_INFO);}else page_back();break;
- case PAGE_EDIT:if(edit_parent==PAGE_QUICK){if(edit_field)cfg.bedside_brightness=edit_value;else cfg.brightness=edit_value;}
+ case PAGE_EDIT:if(hub_settings_page(edit_parent))hub_settings_request(edit_field,edit_value);
+ else if(edit_parent==PAGE_QUICK){if(edit_field)cfg.bedside_brightness=edit_value;else cfg.brightness=edit_value;}
  else if(edit_parent==PAGE_QUIET){
   if(edit_field==1&&edit_value!=cfg.quiet_end)cfg.quiet_start=edit_value;
   else if(edit_field==2&&edit_value!=cfg.quiet_start)cfg.quiet_end=edit_value;
   else if(edit_field==3)cfg.bedside_brightness=edit_value;
- }else if(edit_parent==PAGE_TIMER_CUSTOM)custom_timer[edit_field]=edit_value;else if(edit_parent==PAGE_ALARM_CUSTOM)custom_alarm[edit_field]=edit_value;else if(edit_parent==PAGE_SETTINGS){if(edit_field==0)cfg.brightness=edit_value;else if(edit_field==1)cfg.offset=edit_value;else if(edit_field==2)cfg.menu_timeout=edit_value;else cfg.notice_seconds=edit_value;}else if(edit_parent==PAGE_PLAYER)media_send("volume",edit_value);page_open(edit_parent);break;
+ }
+ else if(edit_parent==PAGE_TIMER_CUSTOM)custom_timer[edit_field]=edit_value;
+ else if(edit_parent==PAGE_ALARM_CUSTOM)custom_alarm[edit_field]=edit_value;
+ else if(edit_parent==PAGE_PLAYER)media_send("volume",edit_value);
+ else switch(edit_field){
+ case SETTING_BRIGHTNESS:cfg.brightness=edit_value;break;
+ case SETTING_OFFSET:cfg.offset=edit_value;break;
+ case SETTING_MENU_TIMEOUT:cfg.menu_timeout=edit_value;break;
+ case SETTING_NOTICE_TIME:cfg.notice_seconds=edit_value;break;
+ }
+ page_open(edit_parent);break;
  case PAGE_INFO:page_back();break;
  default:page_open(PAGE_APPS);break;}
- if(!preview_face[0]&&!preview_theme[0])settings_commit(old);}
+ settings_commit(old);}
 static void event(const char *kind){int before=selected;dirty=1;menu_activity=mono();if(notice_live()&&notice_overlay_allowed()){notice_until=0;notice_release_art();return;}if(alert){alert=0;return;}if(!strcmp(kind,"home")){preview_cancel();page_open(PAGE_CLOCK);return;}if(!strcmp(kind,"hold")||!strcmp(kind,"long")||!strcmp(kind,"back")){page_back();return;}
  if(menu==PAGE_LYRICS&&lyrics_plain&&(!strcmp(kind,"tap")||!strcmp(kind,"double"))){lyrics_page+=!strcmp(kind,"tap")?1:-1;if(lyrics_page<0)lyrics_page=0;if(lyrics_page>600)lyrics_page=600;return;}
  if(menu==PAGE_EDIT&&(!strcmp(kind,"tap")||!strcmp(kind,"double"))){edit_value+=!strcmp(kind,"tap")?edit_step:-edit_step;if(edit_parent==PAGE_QUIET&&(edit_field==1||edit_field==2)){edit_value=(edit_value+1440)%1440;return;}if(edit_value>edit_max)edit_value=edit_min;if(edit_value<edit_min)edit_value=edit_max;return;}
  if(!strcmp(kind,"power")||!strcmp(kind,"double")){if(menu)choose();else page_open(PAGE_APPS);return;}
- if(!strcmp(kind,"tap")){if(menu){selected=(selected+1)%page_count();if(menu==PAGE_FACES||menu==PAGE_THEMES)preview_next();if(menu!=PAGE_PLAYER&&menu!=PAGE_EDIT){menu_anim_from=69+(before%4)*32;menu_anim_to=69+(selected%4)*32;menu_anim_start=(before/4==selected/4)?mono():0;}}else page_open(PAGE_QUICK);}}
-static void page_label(int i,char *s,size_t cap,int *symbol){const char *v="Back";*symbol=9;switch(menu){
- case PAGE_APPS:{static const char *labels[]={"Home","Clock","Media","Weather","Agenda","Settings"};static const int icons[]={9,0,11,6,8,12};v=labels[i];*symbol=icons[i];break;}
+ if(!strcmp(kind,"tap")){if(menu){selected=(selected+1)%page_count();if(menu==PAGE_FACES||menu==PAGE_THEMES||menu==PAGE_PRESETS)preview_next();if(menu!=PAGE_PLAYER&&menu!=PAGE_EDIT){menu_anim_from=69+(before%4)*32;menu_anim_to=69+(selected%4)*32;menu_anim_start=(before/4==selected/4)?mono():0;}}else page_open(PAGE_QUICK);}}
+static const char *setting_value(int action){
+ switch(action){
+ case SETTING_APPEARANCE:return cfg.appearance==0?"night":cfg.appearance==1?"day":"auto";
+ case SETTING_HOLD:return cfg.hold_indicator?"on":"off";
+ case SETTING_MENU_TIMEOUT:return cfg.menu_timeout?NULL:"off";
+ case SETTING_CLOCK_FORMAT:return cfg.clock_format==12?"12 hour":cfg.clock_format==24?"24 hour":"face default";
+ case SETTING_CONTRAST:return cfg.wallpaper_contrast?"on":"off";
+ case SETTING_HOUR_ONLY:return !face_ready?"unavailable":face.hour_only?"on":"off";
+ default:return NULL;
+ }
+}
+static void page_label(int i,char *s,size_t cap,int *symbol){
+ const char *v="Back";
+ int count;
+ const SettingsRow *rows=settings_rows(menu,&count);
+ if(rows){
+  const SettingsRow *row=&rows[i];
+  const char *value=setting_value(row->action);
+  *symbol=row->symbol;
+  if(value)snprintf(s,cap,"%s / %s",row->label,value);
+  else snprintf(s,cap,"%s",row->label);
+  return;
+ }
+ *symbol=9;switch(menu){
+ case PAGE_APPS:{static const char *labels[]={"Home","Clock","Media","Weather","Agenda","Settings","Mirror","GPS"};static const int icons[]={9,0,11,6,8,12,12,7};v=labels[i];*symbol=icons[i];break;}
  case PAGE_CLOCK_TOOLS:{static const char *labels[]={"Timer","Stopwatch","Alarm","Back"};static const int icons[]={3,5,8,9};v=labels[i];*symbol=icons[i];break;}
  case PAGE_QUICK:
   if(i==0){v="Brightness";*symbol=6;}
@@ -109,17 +344,27 @@ static void page_label(int i,char *s,size_t cap,int *symbol){const char *v="Back
   break;
  case PAGE_QUICK_MORE:{static const char *labels[]={"Theme","Weather","Agenda","Settings"};static const int icons[]={2,6,0,12};v=labels[i];*symbol=icons[i];break;}
  case PAGE_QUIET:
-  if(i==0){snprintf(s,cap,"Schedule / %s",cfg.quiet_mode==0?"off":cfg.quiet_mode==1?"mute":"bedside");return;}
-  if(i==1||i==2){int minute=i==1?cfg.quiet_start:cfg.quiet_end;snprintf(s,cap,"%s / %02d:%02d",i==1?"Start":"End",minute/60,minute%60);return;}
-  if(i==3){snprintf(s,cap,"Bedside brightness / %d",cfg.bedside_brightness);return;}
-  break;
+  if(i==0){snprintf(s,cap,"Schedule / %s",cfg.quiet_mode?"on":"off");return;}
+  if(!cfg.quiet_mode||i==5)break;
+  if(i==1){snprintf(s,cap,"Behavior / %s",cfg.quiet_mode==1?"mute":"bedside");return;}
+  if(i==2||i==3){int minute=i==2?cfg.quiet_start:cfg.quiet_end;snprintf(s,cap,"%s / %02d:%02d",i==2?"Start":"End",minute/60,minute%60);return;}
+  snprintf(s,cap,"Bedside brightness / %d",cfg.bedside_brightness);return;
  case PAGE_TIMER:{static const char *labels[]={"5 minutes","15 minutes","25 minutes","Custom duration","Cancel timer","Back"};v=labels[i];*symbol=3;break;}
  case PAGE_TIMER_CUSTOM:if(i<3){snprintf(s,cap,"%s   %02d",i==0?"Hours":i==1?"Minutes":"Seconds",custom_timer[i]);*symbol=3;return;}v="Start timer";*symbol=3;break;
  case PAGE_WATCH:v=i==0?(watch_start?"Pause":watch_elapsed?"Resume":"Start"):i==1?"Record lap":i==2?"Reset":"Back";*symbol=5;break;
  case PAGE_ALARM:{static const char *labels[]={"07:00 daily","08:00 daily","Custom time","Disable alarm","Back"};v=labels[i];*symbol=8;break;}
  case PAGE_ALARM_CUSTOM:if(i<2){snprintf(s,cap,"%s   %02d",i?"Minutes":"Hour",custom_alarm[i]);*symbol=8;return;}v="Save daily alarm";*symbol=8;break;
- case PAGE_SETTINGS:{static const char *labels[]={"Clock mode","Brightness","Time zone","Themes","Hold indicator","Power","Faces","Appearance","Features","Menu timeout","Notification time","Quick presets","Hour only at :00","Quiet hours","Wallpaper contrast","Clock format"};static const int icons[]={0,6,7,12,6,13,0,2,12,3,8,0,0,2,12,0};v=labels[i];*symbol=icons[i];if(i==7){snprintf(s,cap,"Appearance / %s",cfg.appearance==0?"night":cfg.appearance==1?"day":"auto");return;}if(i==4){snprintf(s,cap,"Hold indicator / %s",cfg.hold_indicator?"on":"off");return;}if(i==9&&!cfg.menu_timeout){snprintf(s,cap,"Menu timeout / off");return;}if(i==15){snprintf(s,cap,"Clock format / %s",cfg.clock_format==12?"12 hour":cfg.clock_format==24?"24 hour":"face default");return;}if(i==14){snprintf(s,cap,"Wallpaper contrast / %s",cfg.wallpaper_contrast?"on":"off");return;}if(i==12){snprintf(s,cap,"Hour only at :00 / %s",!face_ready?"unavailable":face.hour_only?"on":"off");return;}break;}
- case PAGE_PRESETS:{static const char *labels[]={"Blue outline","Sunset","Aqua","Neon"};static const int icons[]={0,12,0,0};v=labels[i];*symbol=icons[i];break;}
+ case PAGE_HUB_WALLPAPER:case PAGE_HUB_AUDIO:{
+  int field=menu==PAGE_HUB_AUDIO?HUB_LYRICS+i:i;
+  int value=hub_pending&&hub_pending_field==field?hub_pending_value:hub_values[field];
+  *symbol=field==HUB_CHIME?8:field==HUB_LYRICS?11:2;
+  if(!hub_settings_ready())snprintf(s,cap,"%s",hub_options[field].name);
+  else if(hub_options[field].hi==1)snprintf(s,cap,"%s / %s",hub_options[field].name,value?"on":"off");
+  else snprintf(s,cap,"%s / %d%%",hub_options[field].name,value);
+  return;
+ }
+ case PAGE_WALLPAPER:*symbol=2;v=i==0?"PC wallpaper":i<=3?wallpaper_presets[i-1]:wallpaper_options[i-4].name;break;
+ case PAGE_PRESETS:v=clock_presets[i].label;*symbol=0;break;
  case PAGE_FEATURES:snprintf(s,cap,"%s / %s",i==0?"Telemetry":i==1?"Weather":i==2?"Notifications":"Media",i==1?(cfg.weather==0?"off":cfg.weather==1?"unusual":"always"):(i==0?cfg.telemetry:i==2?cfg.notifications:cfg.media)?"on":"off");*symbol=i==0?1:i==1?6:i==2?8:11;return;
  case PAGE_MODES:{static const char *labels[]={"Minimal","Desk","Bedside"};v=labels[i];*symbol=i;break;}
  case PAGE_POWER:v=i==0?"Suspend":i==1?"Restart":"Shut down";*symbol=13;break;
@@ -161,8 +406,65 @@ static void quick_settings_draw(void){char label[64];int symbol;static const int
  rounded(282,14,16,9,5,link_live()?accent:muted);rounded(284,16,12,5,3,bg);rounded(292,8,16,9,5,link_live()?accent:muted);rounded(294,10,12,5,3,bg);if(link_live())stroke(291,17,299,13,accent);else rect(288,13,8,5,bg);
  for(i=0;i<4;i++){int x=xs[i],y=ys[i];uint16_t tile_bg=wallpaper?rgb(12,17,28):bg;if(wallpaper)glass_rounded(x,y,128,54,12,i==selected?active:tile_bg,i==selected?210:155);else rounded(x,y,128,54,12,i==selected?active:bg);page_label(i,label,sizeof label,&symbol);icon(x+10,y+16,symbol,i==selected?accent:muted,i==selected?active:tile_bg);text_fit(x+41,y+19,label,78,1,i==selected?fg:muted);}
  center(211,"Tap: browse / power: select",1,muted);}
+static void wallpaper_gallery_draw(void){
+ const uint16_t *thumb=NULL;
+ char label[96],counter[24];
+ int x,y,symbol;
+ uint16_t bg=theme_color(theme.background),fg=theme_color(theme.foreground),muted=theme_color(theme.muted);
+ const char *status=wallpaper_request[0]?"Waiting for hub...":wallpaper_result[0]?wallpaper_result:
+  !wallpaper_options_ready?"Loading previews...":NULL;
+ rect(0,0,W,H,bg);
+ page_label(selected,label,sizeof label,&symbol);
+ snprintf(counter,sizeof counter,"%d/%d",selected+1,page_count());
+ text_fit(14,7,label,236,1,fg);
+ text(W-14-measured(counter),7,counter,1,muted);
+ rounded(38,22,244,184,8,theme_color(theme.surface));
+ if(wallpaper_gallery&&(wallpaper_gallery_mask&(1u<<selected)))
+  thumb=wallpaper_gallery+(size_t)selected*WALLPAPER_THUMB_W*WALLPAPER_THUMB_H;
+ if(thumb){
+  for(y=0;y<180;y++)for(x=0;x<240;x++)
+   pixels[(y+24)*W+x+40]=thumb[(y/3)*WALLPAPER_THUMB_W+x/3];
+ }else center(105,wallpaper_options_ready?"Preview unavailable":"Waiting for hub",1,muted);
+ if(status)text_fit(12,210,status,296,1,fg);
+ center(225,"Tap next / Power apply / Hold back",1,muted);
+}
 static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4)*4;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=theme_color(theme.accent),bg=theme_color(theme.background);double now=mono();
- if(menu==PAGE_FACES||menu==PAGE_THEMES){struct tm t;localtime_now(&t);face_draw_height(&t,193);rounded(8,194,304,46,10,theme_color(theme.surface));snprintf(s,sizeof s,"%s  %d/%d",menu==PAGE_FACES?cfg.face:cfg.theme_name,selected+1,page_count());center(196,s,1,fg);center(218,"Tap: preview / power: keep",1,muted);return;}
+ if(menu==PAGE_FACES||menu==PAGE_THEMES||menu==PAGE_PRESETS||menu==PAGE_STYLE_PREVIEW){
+  struct tm t;
+  int preview_page=menu;
+  Settings saved=cfg;
+  Face active_face=face;
+  Theme active_theme=theme;
+  unsigned char *active_pixels=face_pixels;
+  int active_ready=face_ready;
+  const char *label=menu==PAGE_FACES?face_names[selected]:menu==PAGE_THEMES?theme_names[selected]:
+   menu==PAGE_PRESETS?clock_presets[selected].label:
+   preview_style==SETTING_APPEARANCE?(selected==0?"Night":selected==1?"Day":"Auto"):
+   preview_style==SETTING_CLOCK_FORMAT?(selected==0?"Face default":selected==1?"12 hour":"24 hour"):
+   selected?"On":"Off";
+  if((menu==PAGE_FACES||menu==PAGE_PRESETS)&&preview_face_ready){
+   strcpy(cfg.face,menu==PAGE_FACES?face_names[selected]:clock_presets[selected].face);
+   face=preview_face_model;
+   if(preview_face_pixels)face_pixels=preview_face_pixels;
+   face_ready=1;
+  }
+  if((menu==PAGE_THEMES||menu==PAGE_PRESETS)&&preview_theme_ready)theme=preview_theme_model;
+  if(menu==PAGE_STYLE_PREVIEW)apply_style_option();
+  localtime_now(&t);appearance_apply(t.tm_hour);
+  menu=PAGE_CLOCK;
+  if(face_ready)face_draw_height(&t,193);
+  else wallpaper_bg(theme_color(theme.background));
+  menu=preview_page;
+  rounded(8,194,304,46,10,theme_color(theme.surface));
+  if(menu==PAGE_STYLE_PREVIEW)snprintf(s,sizeof s,"%s / %s",preview_style_label,label);
+  else snprintf(s,sizeof s,"%s  %d/%d",label,selected+1,page_count());
+  center(196,s,1,theme_color(theme.foreground));
+  center(218,"Tap next / Power keep / Hold back",1,theme_color(theme.muted));
+  cfg=saved;face=active_face;theme=active_theme;face_pixels=active_pixels;face_ready=active_ready;appearance_apply(t.tm_hour);
+  return;
+ }
+ if(menu==PAGE_GPS){gps_draw();return;}
+ if(menu==PAGE_WALLPAPER){wallpaper_gallery_draw();return;}
  if(weather_page(menu)){weather_draw();return;}
  if(menu==PAGE_AGENDA){agenda_draw();return;}
  if(menu==PAGE_LYRICS){lyrics_draw();return;}
@@ -175,8 +477,14 @@ static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4
  else if(menu==PAGE_CONFIRM)text(20,43,pending_power==1?"Alarms cannot wake the device":"Clock will stop until restarted",1,muted);
  else if(menu==PAGE_ALARM)text(20,43,"Daily / silent visual alerts",1,muted);
  else if(menu==PAGE_MEDIA)text(20,43,"Controls your connected Spotify player",1,muted);
+ else if(hub_settings_page(menu)){
+  const char *message=hub_pending?"Saving to hub...":!hub_settings_ready()?"Connect the hub to edit":hub_result==1?"Saved on hub":hub_result==2?"Could not save":"";
+  text_fit(20,43,message,280,1,muted);
+ }
  else if(page_count()>4){snprintf(s,sizeof s,"%d / %d",selected+1,page_count());text(255,43,s,1,muted);}
  if(wallpaper)glass_rounded(8,63,W-16,138,12,rgb(10,14,24),150);
  {double progress=menu_anim_start?(now-menu_anim_start)/0.18:1;int y;if(progress>1)progress=1;if(progress<0)progress=0;progress=1-(1-progress)*(1-progress);y=menu_anim_start?(int)(menu_anim_from+(menu_anim_to-menu_anim_from)*progress):69+(selected%4)*32;if(wallpaper)glass_rounded(12,y,296,30,11,theme_color(theme.surface),210);else rounded(12,y,296,30,11,theme_color(theme.surface));}
  for(i=start;i<start+4&&i<page_count();i++){int y=73+(i-start)*32,symbol;uint16_t surface=i==selected?theme_color(theme.surface):(wallpaper?rgb(10,14,24):bg);page_label(i,s,sizeof s,&symbol);if(symbol==SYM_SPOTIFY)spotify_mark(23,y-2,23);else icon(23,y-2,symbol,accent,surface);text_fit(57,y-2,s,238,2,i==selected?fg:muted);}
- center(221,"Tap: browse / power: select",1,muted);}
+ if(menu==PAGE_SETTINGS||(menu>=PAGE_SETTINGS_CLOCK&&menu<=PAGE_SETTINGS_SYSTEM))
+  center(221,"Tap next / Power select / Hold back",1,muted);
+ else center(221,"Tap: browse / power: select",1,muted);}

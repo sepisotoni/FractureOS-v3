@@ -31,14 +31,18 @@ const (
 	wallpaperHeight     = 240
 	wallpaperRGB565Size = wallpaperWidth * wallpaperHeight * 2
 	maxCustomWallpapers = 5
+	remotePCPoll        = 6 * time.Second
+	remotePCWait        = remotePCPoll + 2*time.Second
 )
 
 type WallpaperConfig struct {
-	Mode       string `json:"mode"` // "pc", "color", "preset", "custom"
-	Color      string `json:"color"`
-	Preset     string `json:"preset"`
-	CustomID   string `json:"custom_id"`
-	LastPCHash string `json:"last_pc_hash,omitempty"` // legacy; superseded by Applied
+	Mode          string `json:"mode"` // "pc", "color", "preset", "custom"
+	Color         string `json:"color"`
+	Preset        string `json:"preset"`
+	CustomID      string `json:"custom_id"`
+	RemotePC      bool   `json:"remote_pc,omitempty"`
+	PCRequestedAt int64  `json:"pc_requested_at,omitempty"`
+	LastPCHash    string `json:"last_pc_hash,omitempty"` // legacy; superseded by Applied
 
 	// Applied/AppliedHash record what the host last confirmed on the TomTom:
 	// a content key of the wallpaper and the wallpaper_hash the device reported
@@ -298,12 +302,14 @@ func readWallpaperHistory(withPreviews bool) []wallpaperHistoryEntry {
 			continue
 		}
 		imgPath := filepath.Join(wallpaperDir(), entry.ID+".png")
-		raw, err := os.ReadFile(imgPath)
-		if err != nil {
-			continue
-		}
 		if withPreviews {
+			raw, err := os.ReadFile(imgPath)
+			if err != nil {
+				continue
+			}
 			entry.Preview = "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw)
+		} else if info, err := os.Stat(imgPath); err != nil || !info.Mode().IsRegular() {
+			continue
 		}
 		kept = append(kept, entry)
 		if len(kept) >= maxCustomWallpapers {
@@ -464,10 +470,36 @@ func customWallpaperID(pngBytes []byte) string {
 // ---- resolving a selection to pixels ---------------------------------------
 
 type resolvedWallpaper struct {
-	RGB    []byte // 320x240 RGB565 little-endian; nil for a solid colour
-	PNG    []byte // 320x240 PNG preview; nil for a solid colour
-	Key    string // content key; identical selections give identical keys
-	PCHash string
+	RGB      []byte // 320x240 RGB565 little-endian; nil for a solid colour
+	PNG      []byte // 320x240 PNG preview; nil for a solid colour
+	Key      string // content key; identical selections give identical keys
+	PCHash   string
+	RemotePC bool
+}
+
+var errNoPCWallpaper = errors.New("no current or saved PC wallpaper available")
+
+func (w WallpaperConfig) awaitingRemotePC(now time.Time) bool {
+	age := now.UnixMilli() - w.PCRequestedAt
+	return w.Mode == "pc" && w.RemotePC && w.PCRequestedAt > 0 && age >= 0 && age < remotePCWait.Milliseconds()
+}
+
+func pcWallpaperCache(remote bool) string {
+	if remote {
+		return filepath.Join(wallpaperDir(), "pc-remote.png")
+	}
+	return filepath.Join(wallpaperDir(), "pc-local.png")
+}
+
+func savePCWallpaper(remote bool, png []byte) error {
+	path := pcWallpaperCache(remote)
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, png) {
+		return nil
+	}
+	if err := os.MkdirAll(wallpaperDir(), 0700); err != nil {
+		return err
+	}
+	return writeWallpaperFile(path, png, 0600)
 }
 
 func effectiveWallpaperDim(w WallpaperConfig, now time.Time) int {
@@ -514,7 +546,27 @@ func resolveWallpaper(w WallpaperConfig, uploaded []byte) (resolvedWallpaper, er
 		r.Key = "color:" + strings.ToLower(w.Color)
 		return r, nil
 	case "pc":
-		raw, r.PCHash, err = readPCWallpaper()
+		if !w.RemotePC {
+			raw, r.PCHash, err = readPCWallpaper()
+			if err == nil {
+				r.RGB, r.PNG, err = imageToWallpaper(raw)
+			}
+		}
+		if len(r.RGB) == 0 {
+			r.PCHash = ""
+			raw, err = os.ReadFile(pcWallpaperCache(w.RemotePC))
+			if err != nil && !w.RemotePC && runtime.GOOS != "windows" {
+				raw, err = os.ReadFile(pcWallpaperCache(true))
+				r.RemotePC = err == nil
+			}
+			if err != nil {
+				return r, errNoPCWallpaper
+			}
+			r.RGB, r.PNG, err = imageToWallpaper(raw)
+			if err != nil {
+				return r, errNoPCWallpaper
+			}
+		}
 	case "preset":
 		var path string
 		if path, err = findWallpaperPresetPath(w.Preset); err == nil {
@@ -534,30 +586,34 @@ func resolveWallpaper(w WallpaperConfig, uploaded []byte) (resolvedWallpaper, er
 	if err != nil {
 		return r, err
 	}
-	if r.RGB, r.PNG, err = imageToWallpaper(raw); err != nil {
-		return r, err
+	if len(r.RGB) == 0 {
+		if r.RGB, r.PNG, err = imageToWallpaper(raw); err != nil {
+			return r, err
+		}
 	}
 	sum := sha256.Sum256(r.RGB)
 	r.Key = "img:" + hex.EncodeToString(sum[:8])
 	return r, nil
 }
 
-func localWallpaperPayload(c Config, payload map[string]any) error {
+func localWallpaperPayload(c Config, payload map[string]any) {
 	if runtime.GOOS != "windows" || effectiveConnectionMode(c) == "direct" || payload["mode"] != "pc" {
-		return nil
+		return
 	}
 	raw, _, err := readPCWallpaper()
 	if err != nil {
-		return err
+		payload["remote_pc"] = true
+		return
 	}
 	_, preview, err := imageToWallpaper(raw)
 	if err != nil {
-		return err
+		payload["remote_pc"] = true
+		return
 	}
 	payload["mode"] = "custom"
 	payload["name"] = "Windows desktop wallpaper"
 	payload["image_base64"] = base64.StdEncoding.EncodeToString(preview)
-	return nil
+	payload["cache_pc"] = true
 }
 
 // ---- device state ----------------------------------------------------------
@@ -728,6 +784,10 @@ func syncWallpaper(t wallpaperDevice) (bool, error) {
 	}
 	wallpaperMu.Lock()
 	defer wallpaperMu.Unlock()
+	return syncWallpaperLocked(t, false)
+}
+
+func syncWallpaperLocked(t wallpaperDevice, freshPC bool) (bool, error) {
 	c, err := readConfig()
 	if err != nil {
 		return false, err
@@ -736,9 +796,17 @@ func syncWallpaper(t wallpaperDevice) (bool, error) {
 	if w.Mode == "" {
 		w = defaultWallpaper()
 	}
+	if !freshPC && w.awaitingRemotePC(time.Now()) {
+		return false, nil
+	}
 	res, err := resolveWallpaper(w, nil)
 	if err != nil {
 		return false, err
+	}
+	if res.PCHash != "" {
+		if err := savePCWallpaper(false, res.PNG); err != nil {
+			return false, err
+		}
 	}
 	dev, err := wallpaperDeviceHash(t)
 	if err != nil {
@@ -749,20 +817,20 @@ func syncWallpaper(t wallpaperDevice) (bool, error) {
 		return false, nil
 	}
 	applied, perr := pushResolved(t, w, res)
-	if c2, e2 := readConfig(); e2 == nil {
+	_, err = updateConfig(func(c2 *Config) {
 		// Only record the result if the selection was not changed meanwhile.
 		same := c2.Wallpaper.Mode == w.Mode && c2.Wallpaper.Color == w.Color &&
-			c2.Wallpaper.Preset == w.Preset && c2.Wallpaper.CustomID == w.CustomID
+			c2.Wallpaper.Preset == w.Preset && c2.Wallpaper.CustomID == w.CustomID && c2.Wallpaper.RemotePC == w.RemotePC
 		if same {
 			c2.Wallpaper.Applied, c2.Wallpaper.AppliedHash = applied.Applied, applied.AppliedHash
 			c2.Wallpaper.Overrides = applied.Overrides
 			if res.PCHash != "" {
 				c2.Wallpaper.LastPCHash = res.PCHash
 			}
-			if e := saveConfig(c2); e != nil && perr == nil {
-				perr = e
-			}
 		}
+	})
+	if perr == nil {
+		perr = err
 	}
 	return perr == nil, perr
 }
@@ -770,8 +838,11 @@ func syncWallpaper(t wallpaperDevice) (bool, error) {
 // ---- apply / dry-run / restore --------------------------------------------
 
 type wallpaperApplyOptions struct {
-	DryRun bool
-	Name   string
+	DryRun         bool
+	Name           string
+	CacheWindowsPC bool
+	AllowPendingPC bool
+	KeepPCSource   bool
 }
 
 type wallpaperApplyResult struct {
@@ -801,6 +872,7 @@ func savePreviousWallpaper(w WallpaperConfig) error {
 		return err
 	}
 	w.Applied, w.AppliedHash, w.LastPCHash, w.Overrides = "", 0, "", nil
+	w.PCRequestedAt = 0
 	data, err := json.MarshalIndent(w, "", "  ")
 	if err != nil {
 		return err
@@ -809,7 +881,7 @@ func savePreviousWallpaper(w WallpaperConfig) error {
 }
 
 func sameWallpaperSelection(a, b WallpaperConfig) bool {
-	return a.Mode == b.Mode && strings.EqualFold(a.Color, b.Color) && a.Preset == b.Preset && a.CustomID == b.CustomID &&
+	return a.Mode == b.Mode && strings.EqualFold(a.Color, b.Color) && a.Preset == b.Preset && a.CustomID == b.CustomID && a.RemotePC == b.RemotePC &&
 		a.DimPercent == b.DimPercent && a.BlurLevel == b.BlurLevel && a.DayNightAuto == b.DayNightAuto &&
 		a.NightDimPercent == b.NightDimPercent && a.SlideshowMinutes == b.SlideshowMinutes
 }
@@ -822,7 +894,10 @@ func sameWallpaperSelection(a, b WallpaperConfig) bool {
 func applyWallpaper(t wallpaperDevice, next WallpaperConfig, uploaded []byte, opts wallpaperApplyOptions) (wallpaperApplyResult, error) {
 	wallpaperMu.Lock()
 	defer wallpaperMu.Unlock()
+	return applyWallpaperLocked(t, next, uploaded, opts)
+}
 
+func applyWallpaperLocked(t wallpaperDevice, next WallpaperConfig, uploaded []byte, opts wallpaperApplyOptions) (wallpaperApplyResult, error) {
 	out := wallpaperApplyResult{DryRun: opts.DryRun}
 	if next.Color == "" {
 		next.Color = "000000"
@@ -832,11 +907,32 @@ func applyWallpaper(t wallpaperDevice, next WallpaperConfig, uploaded []byte, op
 	}
 	next.Color = strings.ToLower(next.Color)
 	next.Applied, next.AppliedHash = "", 0
-
-	res, err := resolveWallpaper(next, uploaded)
-	if err != nil {
+	if opts.KeepPCSource && next.Mode == "pc" {
+		c, err := readConfig()
+		if err != nil {
+			return out, fmt.Errorf("cannot read settings: %w", err)
+		}
+		if c.Wallpaper.Mode == "pc" && c.Wallpaper.RemotePC {
+			next.RemotePC = true
+			next.PCRequestedAt = c.Wallpaper.PCRequestedAt
+		}
+	}
+	next.RemotePC = next.Mode == "pc" && next.RemotePC
+	if !next.RemotePC {
+		next.PCRequestedAt = 0
+	}
+	var res resolvedWallpaper
+	var err error
+	if opts.AllowPendingPC && next.awaitingRemotePC(time.Now()) {
+		err = errNoPCWallpaper
+	} else {
+		res, err = resolveWallpaper(next, uploaded)
+	}
+	pendingPC := opts.AllowPendingPC && errors.Is(err, errNoPCWallpaper)
+	if err != nil && !pendingPC {
 		return out, err
 	}
+	next.RemotePC = next.RemotePC || res.RemotePC
 	out.PNG = res.PNG
 	if len(uploaded) > 0 && next.Mode == "custom" {
 		next.CustomID = customWallpaperID(res.PNG)
@@ -848,6 +944,11 @@ func applyWallpaper(t wallpaperDevice, next WallpaperConfig, uploaded []byte, op
 	out.Config = next
 	if opts.DryRun {
 		return out, nil
+	}
+	if res.PCHash != "" || (opts.CacheWindowsPC && next.Mode == "custom" && len(uploaded) > 0) {
+		if err := savePCWallpaper(res.PCHash == "", res.PNG); err != nil {
+			return out, err
+		}
 	}
 
 	if len(uploaded) > 0 && next.Mode == "custom" {
@@ -868,11 +969,14 @@ func applyWallpaper(t wallpaperDevice, next WallpaperConfig, uploaded []byte, op
 		next.LastPCHash = res.PCHash
 	}
 	next.Overrides = c.Wallpaper.Overrides // pending record survives until restored
-	c.Wallpaper = next
-	if err := saveConfig(c); err != nil {
+	if _, err := updateConfig(func(c *Config) { c.Wallpaper = next }); err != nil {
 		return out, fmt.Errorf("cannot save settings: %w", err)
 	}
 	out.Config = next
+	if pendingPC {
+		out.Warning = "Waiting for PC wallpaper"
+		return out, nil
+	}
 	if !t.wpConnected() {
 		out.Warning = "Saved. It will be applied to the TomTom when it connects."
 		return out, nil
@@ -883,11 +987,12 @@ func applyWallpaper(t wallpaperDevice, next WallpaperConfig, uploaded []byte, op
 		return out, nil
 	}
 	out.Config, out.DeviceApplied = applied, true
-	if c2, e2 := readConfig(); e2 == nil && sameWallpaperSelection(c2.Wallpaper, next) {
-		c2.Wallpaper = applied
-		if e := saveConfig(c2); e != nil {
-			out.Warning = "Applied, but the confirmation could not be saved: " + e.Error()
+	if _, err := updateConfig(func(c *Config) {
+		if sameWallpaperSelection(c.Wallpaper, next) {
+			c.Wallpaper = applied
 		}
+	}); err != nil {
+		out.Warning = "Applied, but the confirmation could not be saved: " + err.Error()
 	}
 	return out, nil
 }
@@ -945,6 +1050,7 @@ func wallpaperSupervisor(ctx context.Context, b *Broker) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			wallpaperMu.Lock()
 			if c, err := readConfig(); err == nil {
 				w := c.Wallpaper
 				if w.Mode != "" && w.Mode != "color" && b.wpConnected() {
@@ -957,10 +1063,11 @@ func wallpaperSupervisor(ctx context.Context, b *Broker) {
 				if w.SlideshowMinutes > 0 && time.Since(lastSlide) >= time.Duration(w.SlideshowMinutes)*time.Minute {
 					lastSlide = time.Now()
 					if next := nextSlideshowWallpaper(w); !sameWallpaperSelection(next, w) {
-						_, _ = applyWallpaper(b, next, nil, wallpaperApplyOptions{})
+						_, _ = applyWallpaperLocked(b, next, nil, wallpaperApplyOptions{})
 					}
 				}
 			}
+			wallpaperMu.Unlock()
 			syncOnce()
 		}
 	}
@@ -998,20 +1105,31 @@ func nextSlideshowWallpaper(cur WallpaperConfig) WallpaperConfig {
 		next.Preset = pick.val
 		next.CustomID = ""
 	}
+	next.RemotePC = false
+	next.PCRequestedAt = 0
 	return next
 }
 
 // ---- HTTP ------------------------------------------------------------------
 
 func wallpaperStateJSON(b *Broker, c Config) map[string]any {
-	_, _, pcErr := readPCWallpaper()
+	var active resolvedWallpaper
+	if c.Wallpaper.Mode != "" {
+		active, _ = resolveWallpaper(c.Wallpaper, nil)
+	}
+	cachedPC, _ := os.ReadFile(pcWallpaperCache(c.Wallpaper.RemotePC || runtime.GOOS != "windows"))
+	if len(cachedPC) == 0 && runtime.GOOS != "windows" && !c.Wallpaper.RemotePC {
+		cachedPC, _ = os.ReadFile(pcWallpaperCache(false))
+	}
 	_, prevErr := readPreviousWallpaper()
 	return map[string]any{
 		"config":           c.Wallpaper,
 		"history":          readWallpaperHistory(true),
 		"presets":          listWallpaperPresets(),
-		"pc_available":     pcErr == nil,
-		"active_preview":   activeWallpaperPreview(c.Wallpaper),
+		"pc_available":     active.PCHash != "",
+		"pc_cached":        len(cachedPC) != 0,
+		"pc_preview":       pngDataURL(cachedPC),
+		"active_preview":   pngDataURL(active.PNG),
 		"can_restore":      prevErr == nil,
 		"device_connected": b.wpConnected(),
 	}
@@ -1085,6 +1203,8 @@ func registerWallpaper(mux *http.ServeMux, b *Broker, token string) {
 				CustomID         string `json:"custom_id"`
 				Name             string `json:"name"`
 				ImageBase64      string `json:"image_base64"`
+				CachePC          bool   `json:"cache_pc"`
+				RemotePC         bool   `json:"remote_pc"`
 				DryRun           bool   `json:"dry_run"`
 				DimPercent       int    `json:"dim_percent"`
 				BlurLevel        int    `json:"blur_level"`
@@ -1099,6 +1219,27 @@ func registerWallpaper(mux *http.ServeMux, b *Broker, token string) {
 			switch {
 			case req.Operation == "get":
 				sendState()
+				return
+			case req.Operation == "active":
+				c, err := readConfig()
+				if err != nil {
+					http.Error(w, "config error", 500)
+					return
+				}
+				writeJSON(map[string]any{"config": c.Wallpaper, "active_preview": activeWallpaperPreview(c.Wallpaper)})
+				return
+			case req.Operation == "pc-status":
+				c, err := readConfig()
+				if err != nil {
+					http.Error(w, "config error", 500)
+					return
+				}
+				_, cacheErr := os.Stat(pcWallpaperCache(true))
+				writeJSON(map[string]any{
+					"wanted":       c.Wallpaper.Mode == "pc" && c.Wallpaper.RemotePC,
+					"cached":       cacheErr == nil,
+					"requested_at": c.Wallpaper.PCRequestedAt,
+				})
 				return
 			case req.Operation == "delete" || req.DeleteID != "":
 				deleteID(req.DeleteID)
@@ -1120,6 +1261,7 @@ func registerWallpaper(mux *http.ServeMux, b *Broker, token string) {
 				Color:            req.Color,
 				Preset:           req.Preset,
 				CustomID:         req.CustomID,
+				RemotePC:         req.RemotePC,
 				DimPercent:       req.DimPercent,
 				BlurLevel:        req.BlurLevel,
 				DayNightAuto:     req.DayNightAuto,
@@ -1146,7 +1288,15 @@ func registerWallpaper(mux *http.ServeMux, b *Broker, token string) {
 					return
 				}
 			}
-			res, err := applyWallpaper(b, next, imgBytes, wallpaperApplyOptions{DryRun: req.DryRun, Name: req.Name})
+			if req.Operation == "pc-cache" {
+				if err := refreshRemotePCWallpaper(b, imgBytes); err != nil {
+					http.Error(w, err.Error(), 400)
+					return
+				}
+				writeJSON(map[string]bool{"cached": true})
+				return
+			}
+			res, err := applyWallpaper(b, next, imgBytes, wallpaperApplyOptions{DryRun: req.DryRun, Name: req.Name, CacheWindowsPC: req.CachePC, KeepPCSource: req.Operation != "restore", AllowPendingPC: req.RemotePC && !req.DryRun})
 			if err != nil {
 				http.Error(w, err.Error(), 400)
 				return

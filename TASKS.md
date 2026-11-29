@@ -109,7 +109,7 @@ The P-series checkboxes below describe complete target modules. Initial implemen
 - [ ] P303 Implement configured service checks, home automation adapter and action allowlist (M15).
 - [ ] P304 Implement native Windows media sessions for Spotify/other compatible players (M16).
 - [x] P305 Resolve provider choice: owner declined the account/developer API; use the Windows client bridge. No OAuth provider or token-refresh code is included.
-- [ ] P306 Implement on-demand GPS location/time widget with invalid-fix handling (M17).
+- [ ] P306 Validate on-demand GPS location/time on the physical TomTom (M17). The GPS page, face widgets and invalid-fix handling are implemented in development.
 - [ ] P307 Implement hub settings access, authenticated remote relay over private network, revocation and stale-command rejection (M08/M09).
 - [ ] P308 Demonstrate remote administration and offline recovery; document extra USB-host requirement for a physically relocated networked TomTom.
 
@@ -125,6 +125,7 @@ The P-series checkboxes below describe complete target modules. Initial implemen
 
 - [x] P501 Implement opt-in PCM audio forwarding with Linux and Windows capture sources and adjustable device gain. Linux playback is verified; Windows runtime, CPU, underruns and end-to-end latency still need measurement (M21).
 - [ ] P502 Prototype cropped/window/screen mirroring with RGB565 dirty tiles and measured frame rate (M22).
+  - Initial implementation includes Windows primary-screen and rectangular crop capture, a 2 fps cap, and the TomTom Mirror page. Fixed-window selection and real-device frame rate, bandwidth, latency and memory measurements remain open.
 - [ ] P503 Establish Windows WDK/tooling and signed-driver distribution route for true extension; this is a native driver exception to the Go host preference (M23).
 - [ ] P504 Implement and validate virtual monitor connect/disconnect, mode handling, frame forwarding and recovery on Windows; keep driver opt-in.
 - [ ] P505 Document measured support matrix and unsupported modes. No simulated success for unavailable audio/driver functionality.
@@ -209,3 +210,22 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [x] Read the Windows primary monitor wallpaper and let notification text display before artwork transfer.
 - [x] Keep Windows device deployment available after updating from Setup by verifying and fetching the portable device tools when needed.
 - [ ] Measure actual notification delivery and validate wallpaper selection on the owner's Windows session.
+
+## Planned for v0.1.20
+
+- [x] Adjust lyric timing for device connection delay, correct LRC offsets, and reload the lyric window when the page reopens.
+- [x] Add Settings → Display → Wallpaper on TomTom with the PC desktop, three presets, and the five most recent custom images. Keep a saved copy of the PC wallpaper for when the desktop is unavailable.
+- [x] Group TomTom Settings under Clock, Display, Apps & alerts, and System. Return to the parent menu when closing a submenu or cancelling an editor or preview.
+- [x] Add wallpaper previews on TomTom, web and Windows. Stage other appearance choices before applying them and use pill switches in both dashboards.
+- [x] Load gallery assets only while browsing, cancel hidden preview transfers, and match Windows sensor and media workers to visible consumers.
+- [x] Align Windows and web dashboard navigation, group notification settings with collapsible app filter editors, and retain quiet-hours preferences when disabled.
+- [x] Cache five notification icons on the TomTom so repeat notifications can display text and the icon together.
+- [ ] Check the new layouts and quiet-hours controls on native Windows, and measure warm- and cold-icon notification delivery on the TomTom.
+- [ ] Verify lyric timing with Spotify on Windows and exercise the wallpaper picker on the physical TomTom in Direct USB and Remote Hub modes.
+
+## Feature backlog
+
+- [x] Add a visual face editor for digits, the date, and three widgets. Preview changes before saving and keep layouts portable through JSON import/export (P204).
+- [x] Add an on-demand GPS page with fix age and a clear waiting state, plus optional face widgets for the last location and UTC (P306).
+- [x] Add TomTom controls for wallpaper style, lyrics lookup, and notification chimes with a connected-hub indicator and save status (P207).
+- [ ] Verify the studio on Windows and confirm real GPS acquisition and the hub settings round trip on the physical TomTom in Direct USB and Remote Hub modes.
