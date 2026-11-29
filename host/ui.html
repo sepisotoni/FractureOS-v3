@@ -2051,20 +2051,14 @@
         handle.setAttribute("aria-label", option.textContent);
         handle.addEventListener("focus", () => { studioParts.selectedIndex = i; studioSelectFields(); });
         handle.addEventListener("pointerdown", e => {
-          if (e.button !== 0) return;
+          if (e.button !== 0 || studioDrag) return;
+          e.preventDefault();
           const [x, y] = studioRows[i];
           studioParts.selectedIndex = i;
-          handle.focus();
-          handle.setPointerCapture(e.pointerId);
-          studioDrag = {id:e.pointerId, startX:e.clientX, startY:e.clientY, x, y};
+          handle.focus({preventScroll:true});
+          studioStage.setPointerCapture(e.pointerId);
+          studioDrag = {id:e.pointerId, part:i, startX:e.clientX, startY:e.clientY, x, y};
         });
-        handle.addEventListener("pointermove", e => {
-          if (studioDrag?.id !== e.pointerId) return;
-          const {width, height} = studioStage.getBoundingClientRect();
-          moveStudioPart(i, studioDrag.x + (e.clientX - studioDrag.startX) * 320 / width,
-            studioDrag.y + (e.clientY - studioDrag.startY) * 240 / height);
-        });
-        handle.addEventListener("lostpointercapture", () => { studioDrag = null; });
         handle.addEventListener("keydown", e => {
           const move = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[e.key];
           if (!move) return;
@@ -2076,6 +2070,18 @@
         studioStage.append(handle);
       });
     }
+    studioStage.addEventListener("dragstart", e => e.preventDefault());
+    window.addEventListener("pointermove", e => {
+      const drag = studioDrag;
+      if (drag?.id !== e.pointerId) return;
+      const {width, height} = studioStage.getBoundingClientRect();
+      if (!width || !height) return;
+      moveStudioPart(drag.part, drag.x + (e.clientX - drag.startX) * 320 / width,
+        drag.y + (e.clientY - drag.startY) * 240 / height);
+    });
+    for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, e => {
+      if (studioDrag?.id === e.pointerId) studioDrag = null;
+    });
     async function loadFaceStudio() {
       if (studioLoading) return;
       studioLoading = true;
