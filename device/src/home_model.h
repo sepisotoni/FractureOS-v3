@@ -17,6 +17,12 @@ static void home_model(char *out,size_t cap){int i;struct timeval tv;battery_ref
  FACE(time_format);FACE(show_date);FACE(show_ampm);FACE(colon);FACE(date_x);FACE(date_y);FACE(date_scale);FACE(blink);FACE(hour_only);FACE(show_seconds);FACE(weight);FACE(colon_x);FACE(colon_y);FACE(colon_gap);FACE(colon_size);
  /* digit geometry already includes layout; do not reapply its presets. */
  for(i=0;i<4;i++)model_add(out,cap,"face.digit%d=%d,%d,%d,%d\n",i,face.digit[i][0],face.digit[i][1],face.digit[i][2],face.digit[i][3]);
+ /* Older FPR1 renderers ignore extra top-level fields. */
+ if(face.studio_layout)NUM(studio_layout,face.studio_layout);
+ for(i=0;i<FACE_WIDGET_COUNT;i++){
+  FaceWidget w=face.widgets[i];
+  if(w.kind)model_add(out,cap,"widget%d=%d,%d,%d,%d,%d\n",i,w.kind,w.x,w.y,w.w,w.h);
+ }
  #define THEME(k) model_add(out,cap,"theme." #k "=%06lx\n",theme.k)
  THEME(background);THEME(foreground);THEME(muted);THEME(accent);THEME(surface);THEME(hour_color);THEME(minute_color);NUM(theme.face_colors,theme.face_colors);
  model_add(out,cap,"END\n");

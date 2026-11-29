@@ -41,6 +41,8 @@ type IntegrationSettings struct {
 	HubMetrics    bool               `json:"hub_metrics"`
 }
 
+const integrationSettingsMaxBody = 96 * 1024
+
 func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 	var mu sync.Mutex
 	var lastNotice time.Time
@@ -51,6 +53,14 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 	loadNoticeArt := func(image []byte, attach string) error {
 		noticeArtMu.Lock()
 		defer noticeArtMu.Unlock()
+		if strings.HasPrefix(attach, "notice-art store ") {
+			hasNoticeArtHash = false
+			if err := uploadDevicePayloadContext(b.context(), b.device, image, 1); err != nil {
+				return err
+			}
+			_, err := b.call(attach)
+			return err
+		}
 		hash := sha256.Sum256(image)
 		cached := hasNoticeArtHash && hash == lastNoticeArtHash
 		if !cached {
@@ -111,7 +121,7 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 		if !auth(w, r) {
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		r.Body = http.MaxBytesReader(w, r.Body, integrationSettingsMaxBody)
 		var q IntegrationSettings
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
@@ -127,23 +137,25 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 		switch q.Operation {
 		case "get":
 		case "set":
-			if q.Audio != nil {
-				c.Audio = *q.Audio
-			}
-			c.Weather = q.Weather
-			if q.Agenda != nil {
-				c.Agenda = *q.Agenda
-			}
-			c.Notifications = q.Notifications
-			c.HubMetrics = q.HubMetrics
-			if q.LyricsEnabled != nil {
-				c.LyricsEnabled = *q.LyricsEnabled
-			}
-			if e = validateAgenda(c.Agenda); e != nil {
-				http.Error(w, e.Error(), http.StatusBadRequest)
-				return
-			}
-			if e = saveConfig(c); e != nil {
+			c, e = updateConfig(func(c *Config) {
+				if q.Audio != nil {
+					c.Audio = *q.Audio
+				}
+				c.Weather = q.Weather
+				if q.Agenda != nil {
+					c.Agenda = *q.Agenda
+				}
+				if !q.Notifications.QuietHoursEnabled && !validQuietTimes(q.Notifications.QuietStart, q.Notifications.QuietEnd) {
+					q.Notifications.QuietStart = c.Notifications.QuietStart
+					q.Notifications.QuietEnd = c.Notifications.QuietEnd
+				}
+				c.Notifications = q.Notifications
+				c.HubMetrics = q.HubMetrics
+				if q.LyricsEnabled != nil {
+					c.LyricsEnabled = *q.LyricsEnabled
+				}
+			})
+			if e != nil {
 				http.Error(w, e.Error(), 400)
 				return
 			}
@@ -199,15 +211,28 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 			if c.Notifications.SoundEnabled {
 				sound = 1
 			}
-			command := fmt.Sprintf("notice-push %d,%d,%s %s,%s,%s", q.Seconds, sound, id, asciiHex(q.App), asciiHex(q.Title), asciiHex(q.Body))
+			options := fmt.Sprintf("%d,%d,%s", q.Seconds, sound, id)
+			icon := ""
+			if len(q.Artwork) != 0 && b.noticeIconCache.Load() {
+				hash := sha256.Sum256(q.Artwork)
+				icon = fmt.Sprintf("%x", hash[:8])
+				options += "," + icon
+			}
+			command := fmt.Sprintf("notice-push %s %s,%s,%s", options, asciiHex(q.App), asciiHex(q.Title), asciiHex(q.Body))
 			// The device evaluates mute and enablement atomically. No status round-trip
 			// or wait behind background preview/telemetry is needed.
 			reply, err := deviceCommandsContext(b.context(), b.device, []string{command})
 			if err == nil {
-				fmt.Fprint(w, reply)
-				if reply == "OK" {
+				if reply == "OK" || reply == "OK art-miss" {
 					lastNotice = time.Now()
-					queueNoticeArt(q.Artwork, "notice-art load "+id)
+					fmt.Fprint(w, "OK")
+					if icon == "" {
+						queueNoticeArt(q.Artwork, "notice-art load "+id)
+					} else if reply == "OK art-miss" {
+						queueNoticeArt(q.Artwork, "notice-art store "+id+","+icon)
+					}
+				} else {
+					fmt.Fprint(w, reply)
 				}
 				return
 			}
@@ -218,6 +243,7 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 			}
 			// A rolled-back device can still use the existing command sequence.
 			b.noticePush.Store(false)
+			b.noticeIconCache.Store(false)
 		}
 		status, err := b.call("status")
 		if err != nil {

@@ -1,3 +1,31 @@
+# Dashboard and notification development for planned v0.1.20
+
+- Browser tests and headless Chrome verified the Notifications section, app-filter editor focus and collapse, and disabled schedule fields that keep their saved values. The browser test also verified that disabling TomTom quiet hours retains the selected behavior, times and Bedside brightness.
+- Go loopback tests verified that a disabled Windows schedule retains its times, a cache hit sends only the notification command, and a miss accepts the text and fills the cache afterward. Native C tests covered cache hit, eviction, cleanup and quiet preferences across settings reload. Eight existing Home preview comparisons remained pixel-identical.
+- Linux and Windows amd64/arm64 Go builds and the ARMv5 device build passed. The native Windows UI and live USB notification delivery remain unverified.
+
+# PC mirroring prototype development
+
+- A pinned-TLS loopback test confirmed that capture waits for an authenticated receiver on the Mirror page and stops when that receiver closes. Go tests covered full frames, single-tile changes, heartbeats, and invalid tile indices. The native C check rendered fragmented full and delta packets and released frame buffers on disconnect.
+- Linux and Windows amd64/arm64 builds, ARMv5 compilation, Go vet and race tests, and native C and preview checks passed. Windows desktop capture and USB display behavior still need a live session. Device frame rate, bandwidth, latency, and memory usage remain unmeasured.
+
+# Face studio, GPS and hub settings development for planned v0.1.20
+
+- Native tests covered atomic layout saving, reload and active-face checking. Eight Home preview scenarios matched pixel for pixel, including a modified Neon layout with widgets and the GPS placeholder. Browser tests covered lazy loading, keyboard movement and the Windows shortcut. Headless Chrome exercised real pointer dragging, staged JSON import and one Apply command.
+- Native tests covered fragmented and invalid GPS sentences, duplicate fixes, cache expiry and exclusion of fix data from the exported Home model. Hub settings tests covered device requests and acknowledgements, independent preference writes, immediate wallpaper restyling and lyrics cleanup when lookup is disabled.
+- The Linux host and Windows amd64/arm64 Go builds, x64 preview DLL build, ARMv5 firmware build, and Go vet and race tests passed. The build has not been installed on the TomTom. Satellite acquisition, handheld interaction with the new pages and native Windows runtime checks remain open.
+
+# Preview and appearance development for planned v0.1.20
+
+- Native C checks covered gallery pixels, preview cancellation, unsaved appearance choices, and release of the gallery buffer. All 40 bundled face/theme combinations rendered through the shared C renderer. Six existing home preview comparisons matched the device drawing path pixel for pixel.
+- Go vet and race tests, Linux and Windows amd64/arm64 builds, the ARMv5 build, the browser UI suite, and a headless Chrome gallery smoke test passed. Windows window rendering and physical TomTom interaction still require checks.
+
+# Local lyrics and wallpaper test for planned v0.1.20
+
+- The USB TomTom booted `v0.1.19-lyrics-wallpaper` after platform self-test and SHA-256 readback of 27 payloads. The device still reports 0.1.19. Its settings file matched the pre-deployment copy byte for byte and the wallpaper hash matched.
+- The Linux hub is running the matching local build through the runtime user service drop-in `90-lyrics-wallpaper-test.conf`. The previous `v0.1.19-notifyfast` device slot and hub override remain available for rollback. The test hub override clears on Linux reboot.
+- The TomTom opened Lyrics, received a 12-line timed window and advanced from index 1 to 3 during the live check. Audio alignment and the physical wallpaper picker still need owner checks. Private evidence is in `artifacts/lyrics-wallpaper-live-20261129`.
+
 # v0.1.19 prerelease
 
 - Candidate Windows binaries and renderers were built from commit `83aab08` in [Windows CI 46175218986](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46175218986). Both Inno Setup installers built. The x64 runner downloaded and verified the public v0.1.18.1 installer, then upgraded while the earlier app was running. It opened every new page, saved connection settings, maximized and restored the dashboard, closed and reopened it in the same tray process, verified the staged updater, and uninstalled. The [Weather screenshot](images/windows-weather-v019.png) shows the original problem columns on the new layout.

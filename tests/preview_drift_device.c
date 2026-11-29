@@ -1,6 +1,6 @@
 /* Renders the home screen with the real device code, then dumps exactly what the
  * device would export to the PC preview (model + assets) plus its own pixels.
- * usage: preview_drift_device ASSETS_DIR OUT_PREFIX [WALLPAPER_RGB565] [FACE] */
+ * usage: preview_drift_device ASSETS_DIR OUT_PREFIX [WALLPAPER_RGB565] [FACE] [studio] */
 #define main fracture_program_main
 #include "../device/src/fracture.c"
 #undef main
@@ -18,6 +18,15 @@ int main(int argc,char **argv){
   snprintf(path,sizeof path,"%s/wallpaper.rgb",root);
   o=fopen(path,"wb");assert(o&&fwrite(buf,1,sizeof buf,o)==sizeof buf);fclose(o);wallpaper_load();assert(wallpaper);unlink(path);}
  wall_override=1767268800; /* fixed instant: 2026-01-01 12:00:00 UTC */
+ if(argc>5){
+  snprintf(path,sizeof path,"%s/faces",root);
+  assert(!mkdir(path,0700));
+  snprintf(model,sizeof model,"face-layout %s 84,26,2,1|8,65,62,120|78,65,62,120|176,65,62,120|246,65,62,120|1,4,199,88,20|5,100,199,92,20|7,200,199,114,20",cfg.face);
+  command(model,reply,sizeof reply);assert(!strcmp(reply,"OK\n"));
+  face_path(path,sizeof path,1);unlink(path);
+  snprintf(path,sizeof path,"%s/faces",root);assert(!rmdir(path));
+  wall_override+=34*60;
+ }
  render();
  home_model(model,sizeof model);
  dump(argv[2],"model",model,strlen(model));

@@ -219,10 +219,11 @@ func windowsTemperatureSupervisor(ctx context.Context) {
 			}
 			raw, e := hubCallContext(ctx, c, "status")
 			var s struct {
-				Menu      int `json:"menu"`
-				Telemetry int `json:"telemetry"`
+				Menu      int    `json:"menu"`
+				Telemetry int    `json:"telemetry"`
+				Profile   string `json:"profile"`
 			}
-			if e != nil || json.Unmarshal([]byte(raw), &s) != nil || s.Menu != 0 || s.Telemetry == 0 {
+			if e != nil || json.Unmarshal([]byte(raw), &s) != nil || s.Menu != 0 || s.Profile != "desk" || s.Telemetry == 0 {
 				stop()
 				continue
 			}

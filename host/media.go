@@ -16,17 +16,25 @@ import (
 )
 
 type mediaDeviceStatus struct {
-	LyricsView bool   `json:"lyrics_view"`
-	LyricsPage int    `json:"lyrics_page"`
-	Enabled    *int   `json:"media_enabled"`
-	View       bool   `json:"media_view"`
-	Menu       int    `json:"menu"`
-	Art        int    `json:"media_art_loaded"`
-	Pending    bool   `json:"media_pending"`
-	Sequence   uint   `json:"media_seq"`
-	Action     string `json:"media_action"`
-	Argument   int    `json:"media_arg"`
+	Profile          string `json:"profile"`
+	LyricsGeneration uint   `json:"lyrics_generation"`
+	LyricsView       bool   `json:"lyrics_view"`
+	LyricsPage       int    `json:"lyrics_page"`
+	Enabled          *int   `json:"media_enabled"`
+	View             bool   `json:"media_view"`
+	Menu             int    `json:"menu"`
+	Art              int    `json:"media_art_loaded"`
+	Pending          bool   `json:"media_pending"`
+	Sequence         uint   `json:"media_seq"`
+	Action           string `json:"media_action"`
+	Argument         int    `json:"media_arg"`
 }
+
+func mediaRequested(status mediaDeviceStatus, showOnHome bool) bool {
+	return (status.Enabled == nil || *status.Enabled != 0) &&
+		(status.View || (showOnHome && status.Menu == 0 && status.Profile != "bedside"))
+}
+
 type mediaSnapshot struct {
 	PositionMS *int64 `json:"position_ms,omitempty"`
 	SampledAt  int64  `json:"sampled_at,omitempty"`
@@ -45,6 +53,22 @@ type mediaSnapshot struct {
 	Artwork    []byte `json:"artwork,omitempty"`
 	ClearArt   bool   `json:"clear_art"`
 	Clear      bool   `json:"clear"`
+}
+
+type mediaClockSample struct {
+	positionMS int64
+	durationMS int64
+	playing    bool
+	received   time.Time
+}
+
+func (s mediaClockSample) command(now time.Time) string {
+	position, playing := s.positionMS, 0
+	if s.playing {
+		playing = 1
+		position += now.Sub(s.received).Milliseconds()
+	}
+	return fmt.Sprintf("media-clock %d,%d", min(position, s.durationMS), playing)
 }
 
 func asciiHex(s string) string {
@@ -218,13 +242,14 @@ func mediaAPI(b *Broker, w http.ResponseWriter, r *http.Request) {
 		commands = append(commands, "media-text title "+asciiHex(s.Title), "media-text artist "+asciiHex(s.Artist), fmt.Sprintf("media-state %d,%d,%d,%d,%d,%d,%d,%d", bit(s.Playing), s.Position, s.Duration, s.Volume, bit(s.VolumeOK), bit(s.PlayOK), bit(s.PreviousOK), bit(s.NextOK)))
 	}
 	commands = append(commands, "media-text message "+asciiHex(s.Message))
-	if !s.Clear && s.PositionMS != nil {
-		commands = append(commands, fmt.Sprintf("media-clock %d,%d", positionMS+int64(bit(s.Playing))*time.Since(received).Milliseconds(), bit(s.Playing)))
-	}
 	if s.ClearArt {
 		commands = append(commands, "media-art clear")
 	}
-	if e := b.batch(commands); e != nil {
+	var clock *mediaClockSample
+	if !s.Clear && s.PositionMS != nil {
+		clock = &mediaClockSample{positionMS: positionMS, durationMS: int64(s.Duration) * 1000, playing: s.Playing, received: received}
+	}
+	if e := b.batchWithMediaClock(commands, clock); e != nil {
 		http.Error(w, "device update failed", 502)
 		return
 	}

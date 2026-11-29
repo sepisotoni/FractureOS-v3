@@ -20,10 +20,15 @@ PY
 fail=0
 for scenario in "none:" "wallpaper:$work/wp.rgb"; do
   name=${scenario%%:*}; wp=${scenario#*:}
-  for face in aqua neon sunset; do
-    "$work/dev" "$root/assets/faces" "$work/$name-$face" "$wp" "$face"
-    "$work/prev" "$work/$name-$face" "$work/$name-$face.rgba"
-    python3 - "$work/$name-$face" "$name/$face" <<'PY' || fail=1
+  for fixture in aqua neon sunset neon-studio; do
+    face=${fixture%-studio}
+    if [ "$fixture" = "$face" ]; then
+      "$work/dev" "$root/assets/faces" "$work/$name-$fixture" "$wp" "$face"
+    else
+      "$work/dev" "$root/assets/faces" "$work/$name-$fixture" "$wp" "$face" studio
+    fi
+    "$work/prev" "$work/$name-$fixture" "$work/$name-$fixture.rgba"
+    python3 - "$work/$name-$fixture" "$name/$fixture" <<'PY' || fail=1
 import sys,struct
 p,label=sys.argv[1],sys.argv[2]
 d=open(p+'.dev565','rb').read(); r=open(p+'.rgba','rb').read()

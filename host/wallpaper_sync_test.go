@@ -15,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeTomTom models the device-side wallpaper contract: upload + "wallpaper
@@ -405,6 +406,129 @@ func TestPendingRestoreCompletesWhenDeviceReturns(t *testing.T) {
 	c, _ = readConfig()
 	if len(c.Wallpaper.Overrides) != 0 {
 		t.Fatal("record not cleared after restore")
+	}
+}
+
+type pickerTomTom struct {
+	fakeTomTom
+	options string
+	result  string
+	gallery []byte
+}
+
+func (p *pickerTomTom) wpGallery(data []byte) error {
+	p.gallery = data
+	return nil
+}
+
+func (p *pickerTomTom) call(cmd string) (string, error) {
+	if err := validateCommand(cmd); err != nil {
+		return "", err
+	}
+	switch {
+	case strings.HasPrefix(cmd, "wallpaper-options "):
+		p.options = strings.TrimPrefix(cmd, "wallpaper-options ")
+	case strings.HasPrefix(cmd, "wallpaper-gallery 7 "):
+		p.options = strings.TrimPrefix(cmd, "wallpaper-gallery 7 ")
+	case strings.HasPrefix(cmd, "wallpaper-result "):
+		p.result = cmd
+	default:
+		return p.fakeTomTom.call(cmd)
+	}
+	return "OK", nil
+}
+
+func TestDeviceWallpaperPicker(t *testing.T) {
+	wpEnv(t)
+	dev := &pickerTomTom{fakeTomTom: fakeTomTom{online: true}}
+	for i := 0; i < 6; i++ {
+		img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+		img.SetRGBA(0, 0, color.RGBA{R: byte(i), A: 255})
+		var data bytes.Buffer
+		if err := png.Encode(&data, img); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := addCustomWallpaperToHistory(strings.Repeat("…", 19), data.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serviceWallpaperPicker(dev, `{"wallpaper_picker":true}`)
+	fields := strings.Split(dev.options, ",")
+	if len(fields) != 10 || !validWallpaperOptions(dev.options) {
+		t.Fatalf("picker should receive five options with valid labels, got %q", dev.options)
+	}
+	if dev.gallery != nil {
+		t.Fatal("legacy picker must receive only the list")
+	}
+	serviceWallpaperPicker(dev, `{"wallpaper_picker":true,"wallpaper_gallery":7}`)
+	if len(dev.gallery) != 2+(4+maxCustomWallpapers)*wallpaperThumbSize ||
+		dev.gallery[0]&0xfe != 0xfe || dev.gallery[1]&1 == 0 {
+		t.Fatal("gallery must include all three presets, five recent images and their availability mask")
+	}
+	if !validWallpaperOptions(dev.options) {
+		t.Fatal("gallery must keep the matching custom catalog")
+	}
+	for i, preset := range deviceWallpaperPresets {
+		serviceWallpaperPicker(dev, fmt.Sprintf(`{"wallpaper_request":"%d","wallpaper_seq":%d}`, i+1, i+1))
+		config, _ := readConfig()
+		if config.Wallpaper.Preset != preset || !strings.HasPrefix(dev.result, fmt.Sprintf("wallpaper-result %d ", i+1)) {
+			t.Fatalf("preset %d was not saved or acknowledged: %+v, %s", i+1, config.Wallpaper, dev.result)
+		}
+	}
+	serviceWallpaperPicker(dev, fmt.Sprintf(`{"wallpaper_request":"%s","wallpaper_seq":4}`, fields[8]))
+	config, _ := readConfig()
+	if config.Wallpaper.CustomID != fields[8] || dev.uploads != 4 {
+		t.Fatalf("expected older custom image to apply: %+v, uploads=%d", config.Wallpaper, dev.uploads)
+	}
+}
+
+func TestRemotePCWallpaperCacheSurvivesChangingSelection(t *testing.T) {
+	wpEnv(t)
+	dev := &fakeTomTom{online: true}
+	next := WallpaperConfig{Mode: "pc", RemotePC: true, DimPercent: 89, BlurLevel: 22}
+	res, err := applyWallpaper(dev, next, nil, wallpaperApplyOptions{AllowPendingPC: true})
+	if err != nil || res.Warning != "Waiting for PC wallpaper" || dev.uploads != 0 {
+		t.Fatalf("waiting for the first PC image: %+v, %v", res, err)
+	}
+	first, err := resolveWallpaper(presetSel(presetA), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := resolveWallpaper(presetSel(presetB), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshRemotePCWallpaper(dev, first.PNG); err != nil || !bytes.Equal(dev.staged, first.RGB) {
+		t.Fatalf("first PC wallpaper should apply immediately: %v", err)
+	}
+	mustApply(t, dev, presetSel(presetB))
+	if err := refreshRemotePCWallpaper(dev, second.PNG); err != nil {
+		t.Fatal(err)
+	}
+	next.PCRequestedAt = time.Now().UnixMilli()
+	res, err = applyWallpaper(dev, next, nil, wallpaperApplyOptions{AllowPendingPC: true})
+	if err != nil || res.DeviceApplied {
+		t.Fatalf("expected to give the running companion a chance to send a fresh image: %+v, %v", res, err)
+	}
+	if pushed, err := syncWallpaper(dev); err != nil || pushed || !bytes.Equal(dev.staged, second.RGB) {
+		t.Fatalf("cached wallpaper should wait for the fresh image request: pushed=%v, err=%v", pushed, err)
+	}
+	config, err := readConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Wallpaper.PCRequestedAt = time.Now().Add(-time.Minute).UnixMilli()
+	if err := saveConfig(config); err != nil {
+		t.Fatal(err)
+	}
+	if pushed, err := syncWallpaper(dev); err != nil || !pushed || !bytes.Equal(dev.staged, first.RGB) {
+		t.Fatalf("after the request expires, the saved image should apply: pushed=%v, err=%v", pushed, err)
+	}
+	if config.Wallpaper.DimPercent != 89 || config.Wallpaper.BlurLevel != 22 {
+		t.Fatal("PC selection should restore the saved image and preserve style")
+	}
+	if err := refreshRemotePCWallpaper(dev, second.PNG); err != nil || !bytes.Equal(dev.staged, second.RGB) {
+		t.Fatalf("new desktop image should replace the cached one: %v", err)
 	}
 }
 

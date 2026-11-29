@@ -125,7 +125,7 @@ func TestFetchHomePreviewDownloadsCachesAndReuses(t *testing.T) {
 	e := newRouteEnv(t)
 	f := newPreviewFixture(e, "")
 	c, _ := readConfig()
-	first, err := fetchHomePreview(c, homePreviewPacket{})
+	first, err := fetchHomePreviewContext(context.Background(), c, homePreviewPacket{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,10 +138,10 @@ func TestFetchHomePreviewDownloadsCachesAndReuses(t *testing.T) {
 		t.Fatalf("atlas chunks = %d, want 21", assetCalls(e, "atlas"))
 	}
 	e.dev.reset()
-	if _, err = fetchHomePreview(c, first); err != nil || assetCalls(e, "atlas")+assetCalls(e, "wallpaper") != 0 {
+	if _, err = fetchHomePreviewContext(context.Background(), c, first); err != nil || assetCalls(e, "atlas")+assetCalls(e, "wallpaper") != 0 {
 		t.Fatalf("unchanged hashes must reuse the previous packet: err=%v cmds=%d", err, len(e.dev.commands()))
 	}
-	if _, err = fetchHomePreview(c, homePreviewPacket{}); err != nil || assetCalls(e, "atlas") != 0 {
+	if _, err = fetchHomePreviewContext(context.Background(), c, homePreviewPacket{}); err != nil || assetCalls(e, "atlas") != 0 {
 		t.Fatalf("disk cache must serve a fresh client: err=%v atlas calls=%d", err, assetCalls(e, "atlas"))
 	}
 	// A corrupted cache entry is detected by its hash and re-fetched.
@@ -153,7 +153,7 @@ func TestFetchHomePreviewDownloadsCachesAndReuses(t *testing.T) {
 	raw[0] ^= 0xff
 	_ = os.WriteFile(matches[0], raw, 0600)
 	e.dev.reset()
-	p, err := fetchHomePreview(c, homePreviewPacket{})
+	p, err := fetchHomePreviewContext(context.Background(), c, homePreviewPacket{})
 	if err != nil || string(p.Notice) != string(f.assets["notice"]) || assetCalls(e, "notice") == 0 {
 		t.Fatalf("corrupt cache not repaired: err=%v calls=%d", err, assetCalls(e, "notice"))
 	}
@@ -163,21 +163,82 @@ func TestFetchHomePreviewDegradesAndValidates(t *testing.T) {
 	e := newRouteEnv(t)
 	f := newPreviewFixture(e, "wallpaper")
 	c, _ := readConfig()
-	p, err := fetchHomePreview(c, homePreviewPacket{})
+	p, err := fetchHomePreviewContext(context.Background(), c, homePreviewPacket{})
 	if err != nil || p.Wallpaper != nil || p.WallpaperHash != 0 || len(p.Atlas) != 170000 {
 		t.Fatalf("wallpaper failure must degrade to no wallpaper, not fail the preview: err=%v wp=%d hash=%d", err, len(p.Wallpaper), p.WallpaperHash)
 	}
 	f.model = strings.Replace(f.model, fmt.Sprintf("atlas_hash=%d", assetHash(f.assets["atlas"])), "atlas_hash=0", 1)
-	if _, err = fetchHomePreview(c, homePreviewPacket{}); err == nil || !strings.Contains(err.Error(), "home face is unavailable") {
+	if _, err = fetchHomePreviewContext(context.Background(), c, homePreviewPacket{}); err == nil || !strings.Contains(err.Error(), "home face is unavailable") {
 		t.Fatalf("no face must be an error, got %v", err)
 	}
 	f.model = "garbage"
-	if _, err = fetchHomePreview(c, homePreviewPacket{}); err == nil || !strings.Contains(err.Error(), "invalid home preview model") {
+	if _, err = fetchHomePreviewContext(context.Background(), c, homePreviewPacket{}); err == nil || !strings.Contains(err.Error(), "invalid home preview model") {
 		t.Fatalf("malformed model must be refused, got %v", err)
 	}
 }
 
 // ---- lyrics hub operations -------------------------------------------------
+
+func TestBundledClockSampleUsesSelectedAssets(t *testing.T) {
+	dir := filepath.Join("..", "assets")
+	faces, err := filepath.Glob(filepath.Join(dir, "faces", "*.face"))
+	if err != nil || len(faces) == 0 {
+		t.Fatalf("bundled faces unavailable: %v", err)
+	}
+	for _, path := range faces {
+		name := strings.TrimSuffix(filepath.Base(path), ".face")
+		packet, err := readClockSample(dir, clockSample{face: name, theme: "blue", format: 24, appearance: 1, hourAtZero: 1})
+		if err != nil || len(packet.Atlas) != previewAssetSize("atlas") || packet.AtlasHash != assetHash(packet.Atlas) {
+			t.Fatalf("%s sample assets invalid: %v", name, err)
+		}
+		for _, setting := range []string{"face=" + name, "appearance=1", "clock_format=24", "face.hour_only=1", "theme.accent=6aa0fa"} {
+			if !strings.Contains(packet.Model, "\n"+setting+"\n") {
+				t.Fatalf("%s sample missing %s", name, setting)
+			}
+		}
+	}
+}
+
+func TestMediaDemandFollowsDisplayedViews(t *testing.T) {
+	if !mediaRequested(mediaDeviceStatus{Profile: "desk"}, true) {
+		t.Fatal("visible home media dock should start the worker")
+	}
+	if mediaRequested(mediaDeviceStatus{Profile: "bedside"}, true) ||
+		mediaRequested(mediaDeviceStatus{Menu: 7, Profile: "desk"}, true) ||
+		mediaRequested(mediaDeviceStatus{Profile: "desk"}, false) {
+		t.Fatal("hidden or disabled home media dock should not start the worker")
+	}
+	if !mediaRequested(mediaDeviceStatus{Menu: 19, View: true, Profile: "bedside"}, false) {
+		t.Fatal("a manually opened media page still requests media")
+	}
+	disabled := 0
+	if mediaRequested(mediaDeviceStatus{View: true, Enabled: &disabled}, true) {
+		t.Fatal("device media disablement must stop the worker")
+	}
+}
+
+func TestLyricsOffsetAndMediaClock(t *testing.T) {
+	lines, plain := parseLyrics(lyricsRecord{Synced: "[offset: +500]\n[00:00.198]Intro\n[00:01.034]Verse"})
+	if plain || len(lines) != 2 || lines[0].At != 0 || lines[1].At != 0.534 {
+		t.Fatalf("positive offset should move lines earlier, got %+v", lines)
+	}
+	lines, _ = parseLyrics(lyricsRecord{Synced: "[offset:-200]\n[00:02.345]Verse"})
+	if len(lines) != 1 || lines[0].At != 2.545 {
+		t.Fatalf("negative offset should move lines later, got %+v", lines)
+	}
+	now := time.Now()
+	sample := mediaClockSample{positionMS: 800, durationMS: 1000, playing: true, received: now}
+	if got := sample.command(now.Add(135 * time.Millisecond)); got != "media-clock 935,1" {
+		t.Fatalf("expected elapsed time in playing sample, got %q", got)
+	}
+	if got := sample.command(now.Add(time.Second)); got != "media-clock 1000,1" {
+		t.Fatalf("expected clock capped at the end of the track, got %q", got)
+	}
+	sample.playing = false
+	if got := sample.command(now.Add(time.Second)); got != "media-clock 800,0" {
+		t.Fatalf("paused sample must hold position, got %q", got)
+	}
+}
 
 func lyricsEnv(t *testing.T) *routeEnv {
 	e := newRouteEnv(t)

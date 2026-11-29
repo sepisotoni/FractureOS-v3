@@ -1,0 +1,139 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestMirrorTileEncoding(t *testing.T) {
+	dst := make([]byte, mirrorMaxPacket)
+	current := make([]byte, mirrorPixelBytes)
+	previous := make([]byte, mirrorPixelBytes)
+	key := encodeMirrorFrame(dst, current, previous, true)
+	if len(key) != mirrorMaxPacket || binary.BigEndian.Uint16(key[4:6]) != mirrorTiles {
+		t.Fatal("key frame must cover the display")
+	}
+	if _, err := readMirrorFrame(bytes.NewReader(key), make([]byte, mirrorMaxPacket), true); err != nil {
+		t.Fatal(err)
+	}
+	at := (mirrorWidth*16 + 16) * 2
+	binary.LittleEndian.PutUint16(current[at:], 0xf81f)
+	delta := encodeMirrorFrame(dst, current, previous, false)
+	if len(delta) != mirrorHeaderSize+mirrorRecordBytes || binary.BigEndian.Uint16(delta[6:8]) != 21 ||
+		binary.LittleEndian.Uint16(delta[8:10]) != 0xf81f {
+		t.Fatal("delta must include just the changed tile and preserve RGB565")
+	}
+	if _, err := readMirrorFrame(bytes.NewReader(delta), make([]byte, mirrorMaxPacket), true); err == nil {
+		t.Fatal("receiver must reject a delta as the first frame")
+	}
+	if _, err := readMirrorFrame(bytes.NewReader(delta), make([]byte, mirrorMaxPacket), false); err != nil {
+		t.Fatal(err)
+	}
+	binary.BigEndian.PutUint16(delta[6:8], mirrorTiles)
+	if _, err := readMirrorFrame(bytes.NewReader(delta), make([]byte, mirrorMaxPacket), false); err == nil {
+		t.Fatal("receiver must reject an out-of-bounds tile")
+	}
+	heartbeat := encodeMirrorFrame(dst, current, current, false)
+	if len(heartbeat) != mirrorHeaderSize {
+		t.Fatal("stationary frames should send just a heartbeat")
+	}
+}
+
+func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
+	env := newRouteEnv(t)
+	env.dev.mu.Lock()
+	env.dev.replies["status"] = `{"mirror_view":false}`
+	env.dev.mu.Unlock()
+	if code, _ := hubDo(t, env, "POST", "/api/mirror", "", "application/octet-stream", ""); code != http.StatusUnauthorized {
+		t.Fatalf("missing authentication returned %d", code)
+	}
+	c, err := readConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	var captures atomic.Int32
+	capture := func(dest []byte) error {
+		if captures.Add(1) == 1 {
+			binary.LittleEndian.PutUint16(dest[:2], 0xf800)
+		}
+		return nil
+	}
+	if err := streamMirror(ctx, c, capture, nil); err == nil || captures.Load() != 0 {
+		t.Fatalf("closed Mirror page started capture: count=%d err=%v", captures.Load(), err)
+	}
+
+	receiver, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Close()
+	receiver.SetDeadline(time.Now().Add(8 * time.Second))
+	secret := make(chan string, 1)
+	env.dev.mu.Lock()
+	env.dev.replies["status"] = `{"mirror_view":true}`
+	env.dev.hook = func(args []string) (string, bool) {
+		if args[0] != "mirror-start" {
+			return "", false
+		}
+		secret <- args[1]
+		return strconv.Itoa(receiver.Addr().(*net.TCPAddr).Port), true
+	}
+	env.dev.mu.Unlock()
+	env.broker.mu.Lock()
+	env.broker.cachedAt = time.Time{}
+	env.broker.mu.Unlock()
+
+	got := make(chan error, 1)
+	go func() {
+		conn, err := receiver.Accept()
+		if err != nil {
+			got <- err
+			return
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(4 * time.Second))
+		auth := make([]byte, 32)
+		if _, err := io.ReadFull(conn, auth); err != nil {
+			got <- err
+			return
+		}
+		if string(auth) != <-secret {
+			got <- fmt.Errorf("receiver got the wrong session secret")
+			return
+		}
+		if captures.Load() != 0 {
+			got <- fmt.Errorf("capture started before receiver accepted")
+			return
+		}
+		if _, err := io.WriteString(conn, "OKAY"); err != nil {
+			got <- err
+			return
+		}
+		frame, err := readMirrorFrame(conn, make([]byte, mirrorMaxPacket), true)
+		if err == nil && binary.LittleEndian.Uint16(frame[8:10]) != 0xf800 {
+			err = fmt.Errorf("wrong first pixel")
+		}
+		got <- err
+	}()
+	start := time.Now()
+	if err := streamMirror(ctx, c, capture, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 4*time.Second || captures.Load() == 0 || captures.Load() > 2 {
+		t.Fatalf("capture should stop promptly when the receiver closes, got %d frames", captures.Load())
+	}
+}

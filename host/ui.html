@@ -413,6 +413,11 @@
     .card-description { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45 }
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px }
     .appearance-split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 22px; align-items: start }
+    .studio-stage { position: relative; width: min(100%, 320px); aspect-ratio: 4 / 3; }
+    .studio-stage .device-screen { width: 100%; height: 100%; }
+    .studio-handle { position: absolute; padding: 0; background: #479dff22; color: white; border: 1px dashed #93c5fd; touch-action: none; cursor: grab; }
+    .studio-handle[aria-pressed="true"] { z-index: 1; border: 2px solid #67e8f9; }
+    .studio-handle:focus-visible { outline: 2px solid white; }
     .field { min-width: 0 }
     .field.full { grid-column: 1 / -1 }
     .field label, label { display: block; margin: 0 0 6px; color: #cbd5e1; font-size: 12px; font-weight: 570 }
@@ -432,10 +437,42 @@
     input:focus, select:focus, textarea:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(50, 181, 250, .24) }
     select option { background: #0c111e; color: #f4f8ff }
     input[type=color] { height: 40px; padding: 4px }
-    input[type=checkbox] { width: 15px; height: 15px; margin: 0 7px 0 0; vertical-align: -2px }
+    input[type=checkbox] {
+      appearance: none;
+      width: 38px;
+      height: 22px;
+      margin: 0;
+      border: 1px solid var(--edge);
+      border-radius: 999px;
+      background: #353b4b;
+      display: inline-grid;
+      align-items: center;
+      cursor: pointer;
+    }
+    input[type=checkbox]::before {
+      content: "";
+      width: 14px;
+      height: 14px;
+      margin-left: 3px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform .15s ease;
+    }
+    input[type=checkbox]:checked { background: #086ca5; border-color: var(--cyan) }
+    input[type=checkbox]:checked::before { transform: translateX(16px) }
+    input[type=checkbox]:disabled { opacity: .5; cursor: default }
     input[type=range] { width: 100% }
-    .check-row { display: flex; align-items: start; gap: 7px; margin: 10px 0; color: #d5dfee; font-size: 12.5px; line-height: 1.45 }
+    .check-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; color: #d5dfee; font-size: 12.5px; line-height: 1.45; cursor: pointer }
     .check-row input { flex: none }
+    .preview-controls { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 6px; align-items: center }
+    .preview-controls button { min-width: 38px; font-size: 18px; padding: 4px 9px }
+    .gallery-strip { display: flex; gap: 10px; overflow-x: auto; padding: 4px 4px 10px; scroll-snap-type: x proximity }
+    .gallery-item { position: relative; flex: 0 0 136px; scroll-snap-align: start; min-width: 0 }
+    .gallery-item > .button { display: grid; width: 100%; gap: 7px; padding: 6px; text-align: start }
+    .gallery-item img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 6px; background: var(--input-bg) }
+    .gallery-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    .gallery-item .gallery-delete { position: absolute; right: 9px; top: 9px; width: auto; min-width: 26px; min-height: 26px; padding: 0; display: grid; place-items: center; background: #141a25 }
+    .gallery-item [aria-pressed=true] { border-color: var(--cyan); background: var(--accent-soft) }
     .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px }
     .button {
       min-height: 35px;
@@ -508,11 +545,22 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important }
     }
-    .subtabs { display: flex; gap: 6px; margin: 0 0 16px; border-bottom: 1px solid rgba(255,255,255,.1); }
+    .subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; border-bottom: 1px solid rgba(255,255,255,.1); }
     .subtabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; }
     .subtabs button:hover { color: #fff; }
     .subtabs button[aria-selected="true"] { color: #fff; border-bottom-color: var(--accent, #62d1f8); }
-    [data-section-panel][hidden], .device-bezel [hidden] { display: none; }
+    [data-section-panel][hidden], .device-bezel [hidden], #faceStudio [hidden] { display: none; }
+    .settings-group { border-top: 1px solid var(--border); margin: 14px 0 0; padding: 14px 0 0; }
+    .settings-group h3 { margin: 0 0 8px; font-size: 14px; }
+    .filter-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 9px 0; }
+    .filter-row .help { margin: 2px 0 0; overflow-wrap: anywhere; }
+    .filter-editor { margin-bottom: 12px; }
+    .filter-editor[hidden] { display: none; }
+    .filter-editor button { align-self: start; }
+    .schedule-fields { border: 0; padding: 0; margin: 10px 0; min-width: 0; }
+    .schedule-fields:disabled { opacity: .55; }
+    .notice-duration { margin-top: 10px; max-width: 220px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     #wallpaperStatus.error { color: #ff8a8a; }
   </style>
 </head>
@@ -527,6 +575,7 @@
     <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-face" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14a4 4 0 0 0 8 0M9 9h.01M15 9h.01"/></symbol>
+    <symbol id="i-wallpaper" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 4-4 3 3 4-5 5 6"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .4-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9Z"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l3-3A5 5 0 0 0 13 2.9l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.7-1.7"/></symbol>
@@ -647,7 +696,12 @@
         </div>
 
         <div class="view" data-view="device">
-          <section class="card">
+          <div class="subtabs" role="tablist" aria-label="Device sections">
+            <button type="button" role="tab" data-section="general" aria-selected="true">General</button>
+            <button type="button" role="tab" data-section="quiet" aria-selected="false">Quiet hours</button>
+            <button type="button" role="tab" data-section="timers" aria-selected="false">Timers &amp; alarm</button>
+          </div>
+          <section class="card" data-section-panel="general">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-clock"/></svg></div><div><h2 class="card-title">Clock and local time</h2><p class="card-description">Choose how the clock behaves on the device.</p></div></div>
             <div class="grid">
               <div class="field"><label for="profile">Clock mode</label><select id="profile"><option value="minimal">Minimal</option><option value="desk">Desk with host metrics</option><option value="bedside">Bedside — dim and quiet</option></select></div>
@@ -659,19 +713,20 @@
             <div class="buttons"><button class="button primary" id="apply" type="button">Apply clock settings</button></div>
             <p class="help">Power gestures: short press selects; 1.5 seconds goes back; 3 seconds returns home; 4.5–7 seconds cancels; 7 seconds or longer requests suspend.</p>
           </section>
-          <section class="card" id="cardQuiet">
+          <section class="card" data-section-panel="quiet" hidden id="cardQuiet">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-clock"/></svg></div><div><h2 class="card-title">Quiet hours and bedside</h2><p class="card-description">Uses TomTom local time, even offline. Timers and alarms still show their visual alerts.</p></div></div>
-            <div class="grid">
-              <div class="field"><label for="deviceQuietMode">Schedule</label><select id="deviceQuietMode"><option value="0">Off</option><option value="1">Mute notifications</option><option value="2">Switch to bedside</option></select></div>
+            <label class="check-row"><input id="deviceQuietEnabled" type="checkbox">Schedule quiet hours</label>
+            <fieldset class="grid schedule-fields" id="deviceQuietFields" disabled aria-label="TomTom quiet schedule">
+              <div class="field"><label for="deviceQuietMode">During quiet hours</label><select id="deviceQuietMode"><option value="1">Mute notifications</option><option value="2">Switch to bedside</option></select></div>
               <div class="field"><label for="deviceQuietStart">Starts</label><input id="deviceQuietStart" type="time" value="22:00"></div>
               <div class="field"><label for="deviceQuietEnd">Ends</label><input id="deviceQuietEnd" type="time" value="07:00"></div>
               <div class="field"><label for="bedsideBrightness">Bedside brightness (1–100)</label><input id="bedsideBrightness" type="number" min="1" max="100" value="5"></div>
-            </div>
+            </fieldset>
             <label class="check-row"><input id="deviceMute" type="checkbox">Mute TomTom notifications now</label>
             <p class="help" id="deviceMuteStatus"></p>
             <div class="buttons"><button class="button primary" id="saveQuiet" type="button">Save quiet hours</button></div>
           </section>
-          <section class="card">
+          <section class="card" data-section-panel="general">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-sliders"/></svg></div><div><h2 class="card-title">Device features</h2><p class="card-description">Disable optional services you do not use.</p></div></div>
             <div class="grid">
               <div><label class="check-row"><input id="featureTelemetry" type="checkbox">Telemetry</label><label class="check-row"><input id="featureMedia" type="checkbox">Media controls</label><label class="check-row"><input id="featureNotifications" type="checkbox">Notifications on the clock</label></div>
@@ -679,7 +734,7 @@
             </div>
             <div class="buttons"><button class="button primary" id="saveFeatures" type="button">Save device features</button></div>
           </section>
-          <section class="card">
+          <section class="card" data-section-panel="timers" hidden>
             <div class="card-head"><div class="card-icon"><svg><use href="#i-clock"/></svg></div><div><h2 class="card-title">Timers and visual alarm</h2><p class="card-description">Alarms are visual and silent in this release. Keep the device powered and awake.</p></div></div>
             <div class="grid">
               <div class="field"><label for="minutes">Countdown duration (minutes)</label><input id="minutes" type="number" min="1" max="1440" value="25"><div class="buttons"><button class="button primary" id="timer" type="button">Start timer</button><button class="button" id="cancelTimer" type="button">Cancel timer</button></div></div>
@@ -695,23 +750,37 @@
           </div>
           <div data-section-panel="faces">
           <section class="card">
-            <div class="card-head"><div class="card-icon"><svg><use href="#i-face"/></svg></div><div><h2 class="card-title">Quick presets</h2><p class="card-description">Apply a ready-made face, layout and interface theme combination.</p></div></div>
+            <div class="card-head"><div class="card-icon"><svg><use href="#i-face"/></svg></div><div><h2 class="card-title">Quick presets</h2><p class="card-description">Browse preset combinations in the clock preview.</p></div></div>
             <div class="buttons" style="margin-top:0">
               <button class="button" id="presetClassic" data-preset="blue-outline,custom,blue" type="button">Classic blue</button>
               <button class="button" id="presetSunset" data-preset="sunset,custom,amber" type="button">Warm sunset</button>
               <button class="button" id="presetAqua" data-preset="aqua,custom,teal" type="button">Cool aqua</button>
               <button class="button" id="presetNeon" data-preset="neon,horizontal,midnight" type="button">Neon compact</button>
             </div>
-            <p class="help">Presets keep your face's original palette and do not overwrite custom face or theme colors. Looking for a background image? See the <a href="#appearance/wallpaper" data-section-link="wallpaper">Wallpaper tab</a>.</p>
+            <div class="buttons"><button class="button primary" id="applyClockPreset" type="button" disabled>Apply preset</button><a class="button" href="#appearance/wallpaper" data-section-link="wallpaper">Browse wallpapers</a></div>
           </section>
           <section class="card">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-face"/></svg></div><div><h2 class="card-title">Watch faces</h2><p class="card-description">Edits are saved to the device; reset restores the selected supplied design.</p></div></div>
             <div class="appearance-split">
               <div>
                 <div class="grid">
-                  <div class="field"><label for="face">Face</label><select id="face"><option value="blue-outline">Blue Outline</option><option value="aqua">Aqua</option><option value="lavender">Lavender</option><option value="sunset">Sunset</option><option value="weather-blue">Weather Blue</option><option value="numerals-duo">Numerals Duo</option><option value="roboto">Roboto</option><option value="ubuntu">Ubuntu</option><option value="nunito">Nunito</option><option value="neon">Neon dashboard</option></select></div>
+                  <div class="field"><label for="face">Face</label><div class="preview-controls"><button type="button" class="button" data-cycle="face,-1" aria-label="Previous face">‹</button><select id="face"><option value="blue-outline">Blue Outline</option><option value="aqua">Aqua</option><option value="lavender">Lavender</option><option value="sunset">Sunset</option><option value="weather-blue">Weather Blue</option><option value="numerals-duo">Numerals Duo</option><option value="roboto">Roboto</option><option value="ubuntu">Ubuntu</option><option value="nunito">Nunito</option><option value="neon">Neon dashboard</option></select><button type="button" class="button" data-cycle="face,1" aria-label="Next face">›</button></div></div>
                   <div class="field"><label for="layout">Layout</label><select id="layout"><option value="stacked">Large stacked</option><option value="horizontal">Horizontal HH : MM</option><option value="custom">Keep custom layout</option></select></div>
                 </div>
+                <div class="field" style="margin-top:12px"><label for="previewTheme">Theme</label><div class="preview-controls">
+                  <button type="button" class="button" data-cycle="previewTheme,-1" aria-label="Previous theme">‹</button>
+                  <select id="previewTheme"><option value="">Current theme</option><option value="midnight">Midnight</option><option value="teal">Teal</option><option value="amber">Amber</option><option value="blue">Blue</option></select>
+                  <button type="button" class="button" data-cycle="previewTheme,1" aria-label="Next theme">›</button>
+                </div><button class="button sm" id="applyPreviewTheme" type="button">Apply selected theme</button></div>
+                <div class="grid" style="margin-top:12px">
+                  <div class="field"><label for="previewAppearance">Appearance</label><select id="previewAppearance">
+                    <option value="">Current</option><option value="0">Night</option><option value="1">Day</option><option value="2">Auto</option>
+                  </select></div>
+                  <div class="field"><label for="previewClockFormat">Time format</label><select id="previewClockFormat">
+                    <option value="">Current</option><option value="0">Face default</option><option value="12">12 hour</option><option value="24">24 hour</option>
+                  </select></div>
+                </div>
+                <button class="button sm" id="applyPreviewStyle" type="button">Apply display settings</button>
                 <div class="grid" style="margin-top:12px"><div><label class="check-row"><input id="hourOnly" type="checkbox" checked>Show only the hour at :00</label><label class="check-row"><input id="blinkColon" type="checkbox" checked>Blink the colon</label></div></div>
                 <div class="buttons"><button class="button primary" id="selectFace" type="button">Use selected face</button><button class="button" id="applyLayout" type="button">Apply layout and behavior</button><button class="button" id="readFace" type="button">Load face editor</button></div>
               </div>
@@ -720,7 +789,34 @@
                 <div class="device-caption">Live 320 × 240 TomTom face preview</div>
               </div>
             </div>
-            <details><summary>Edit selected face</summary><p class="help">Digit rectangles use x, y, width, height on a 320 × 240 canvas. Colors are six hexadecimal digits.</p><div class="field-grid" id="faceFields"></div><div class="buttons"><button class="button primary" id="saveFace" type="button">Save face changes</button><button class="button" id="resetFace" type="button">Reset selected face</button><button class="button" id="exportFace" type="button">Export face JSON</button></div><div class="field" style="margin-top:14px"><label for="importFace">Import face JSON (review before saving)</label><input id="importFace" type="file" accept="application/json,.json"></div></details>
+            <details id="faceStudio">
+              <summary>Face &amp; widget studio</summary>
+              <p class="help">Drag a part or use the arrow keys. Use the fields to resize it and apply when ready.</p>
+              <div class="appearance-split" id="studioEditor" hidden>
+                <div>
+                  <div class="field"><label for="studioPart">Part</label><select id="studioPart"><option>Hour digit 1</option><option>Hour digit 2</option><option>Minute digit 1</option><option>Minute digit 2</option><option>Date</option><option>Widget 1</option><option>Widget 2</option><option>Widget 3</option></select></div>
+                  <div class="field" id="studioTypeField" hidden><label for="studioType">Widget</label><select id="studioType"><option value="0">None</option><option value="1">Battery</option><option value="2">Hub connection</option><option value="3">Weather</option><option value="4">Countdown</option><option value="5">UTC clock</option><option value="6">Last GPS location</option><option value="7">Last GPS time</option></select></div>
+                  <label class="check-row" id="studioDateField" hidden><input id="studioDate" type="checkbox">Show date</label>
+                  <div class="field-grid">
+                    <div class="field"><label for="studioX">X</label><input id="studioX" type="number" min="0" required></div>
+                    <div class="field"><label for="studioY">Y</label><input id="studioY" type="number" min="0" required></div>
+                    <div class="field"><label id="studioWidthLabel" for="studioW">Width</label><input id="studioW" type="number" required></div>
+                    <div class="field" id="studioHeightField"><label for="studioH">Height</label><input id="studioH" type="number" required></div>
+                  </div>
+                </div>
+                <div class="studio-stage" id="studioStage">
+                  <canvas class="device-screen" id="studioCanvas" width="320" height="240" aria-label="Face layout draft"></canvas>
+                </div>
+              </div>
+              <p class="help" id="studioStatus" role="status"></p>
+              <div class="buttons">
+                <button class="button primary" id="applyFaceStudio" type="button" disabled>Apply layout</button>
+                <button class="button" id="reloadFaceStudio" type="button">Reload from TomTom</button>
+                <button class="button" id="exportFaceStudio" type="button" disabled>Export layout</button>
+              </div>
+              <div class="field" style="margin-top:14px"><label for="importFaceStudio">Import layout for review</label><input id="importFaceStudio" type="file" accept="application/json,.json" disabled></div>
+            </details>
+            <details><summary>Advanced face fields</summary><p class="help">Digit rectangles use x, y, width, height on a 320 × 240 canvas. Colors are six hexadecimal digits.</p><div class="field-grid" id="faceFields"></div><div class="buttons"><button class="button primary" id="saveFace" type="button">Save face changes</button><button class="button" id="resetFace" type="button">Reset selected face</button><button class="button" id="exportFace" type="button">Export face JSON</button></div><div class="field" style="margin-top:14px"><label for="importFace">Import face JSON (review before saving)</label><input id="importFace" type="file" accept="application/json,.json"></div></details>
           </section>
           <section class="card">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-sun"/></svg></div><div><h2 class="card-title">Theme colors</h2><p class="card-description">Keep each face's original palette, or optionally apply theme colors to it.</p></div></div>
@@ -734,14 +830,28 @@
           </div>
           <div data-section-panel="wallpaper" hidden>
           <section class="card" id="cardWallpaper">
-            <div class="card-head"><div class="card-icon"><svg><use href="#i-face"/></svg></div><div><h2 class="card-title">Wallpaper &amp; background</h2><p class="card-description">Sync your PC desktop wallpaper automatically, pick a solid colour (default legacy black), choose a preset, or crop a custom image. Menus use escalating frosted glass blur so text stays readable.</p></div></div>
+            <div class="card-head"><div class="card-icon"><svg><use href="#i-wallpaper"/></svg></div><div><h2 class="card-title">Wallpaper &amp; background</h2><p class="card-description">Browse presets and saved images, or crop a new wallpaper.</p></div></div>
+            <div class="appearance-split">
+              <div>
             <div class="grid">
               <div class="field"><label for="wallpaperMode">Background mode</label><select id="wallpaperMode"><option value="pc">Use this PC's wallpaper (auto-sync)</option><option value="color">Solid colour (Legacy)</option><option value="preset">FractureOS presets</option><option value="custom">Custom wallpaper</option></select></div>
               <div class="field" id="wallpaperColorWrap" style="display:none"><label for="wallpaperColor">Solid background colour</label><div style="display:flex;gap:8px;align-items:center"><input id="wallpaperColor" type="color" value="#000000" style="width:52px;height:36px;padding:2px;border-radius:8px"><button class="button" id="wallpaperBlackBtn" type="button">Legacy black</button></div></div>
             </div>
             <div id="wallpaperPcPanel" class="help" style="margin-top:10px">Windows automatically forwards your current desktop wallpaper when paired or updated.</div>
-            <div id="wallpaperPresetsPanel" style="display:none;margin-top:12px">
-              <div id="wallpaperPresetsGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px"></div>
+                <div class="field"><label for="wallpaperChoice">Browse wallpapers</label><div class="preview-controls">
+                  <button class="button" id="previousWallpaper" type="button" aria-label="Previous wallpaper">‹</button>
+                  <select id="wallpaperChoice"></select>
+                  <button class="button" id="nextWallpaper" type="button" aria-label="Next wallpaper">›</button>
+                </div></div>
+                <div id="wallpaperStatus" class="help" role="status" style="margin-top:10px"></div>
+                <div class="buttons" style="margin-top:8px"><button class="button primary" id="applyWallpaper" type="button" disabled>Apply to TomTom</button><button class="button" id="discardWallpaper" type="button" disabled>Discard changes</button><button class="button" id="restoreWallpaper" type="button" disabled>Restore previous</button><button class="button" id="syncPcWallpaper" type="button">Re-sync TomTom</button></div>
+                <div style="margin-top:14px"><div class="help">Presets</div><div id="wallpaperPresetsGrid" class="gallery-strip"></div></div>
+                <div><div class="help">Recent custom wallpapers</div><div id="wallpaperHistoryGrid" class="gallery-strip"></div></div>
+              </div>
+              <div class="device-bezel">
+                <canvas class="device-screen" id="wallpaperPreviewCanvas" width="320" height="240" aria-label="Wallpaper preview on the TomTom clock"></canvas>
+                <div class="device-caption">Wallpaper preview</div>
+              </div>
             </div>
             <div id="wallpaperCustomPanel" style="display:none;margin-top:14px">
               <div class="appearance-split">
@@ -757,10 +867,6 @@
                   <div class="device-caption">320 × 240 TomTom wallpaper crop</div>
                 </div>
               </div>
-              <div style="margin-top:14px">
-                <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px">Recent custom wallpapers (last 5)</div>
-                <div id="wallpaperHistoryGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px"></div>
-              </div>
             </div>
             <div class="grid" style="margin-top:14px">
               <div class="field"><label for="wallpaperStyleDim">Backdrop brightness (<span id="wallpaperStyleDimVal">68%</span>)</label><input id="wallpaperStyleDim" type="range" min="20" max="120" value="68"></div>
@@ -771,15 +877,19 @@
             <div class="field"><label for="wallpaperNightDim">Night backdrop brightness (20–100%)</label><input id="wallpaperNightDim" type="number" min="20" max="100" value="45"></div>
             <label class="check-row"><input id="wallpaperContrast" type="checkbox">Add a solid backing behind the digits</label>
             <div class="buttons"><button class="button" id="saveWallpaperContrast" type="button">Apply clock contrast</button></div>
-            <div id="wallpaperStatus" class="help" role="status" style="margin-top:14px"></div>
-            <div class="buttons" style="margin-top:8px"><button class="button primary" id="applyWallpaper" type="button" disabled>Apply to TomTom</button><button class="button" id="discardWallpaper" type="button" disabled>Discard changes</button><button class="button" id="restoreWallpaper" type="button" disabled>Restore previous</button><button class="button" id="syncPcWallpaper" type="button">Re-sync TomTom</button></div>
-            <p class="help">Choosing a wallpaper only previews it here. Nothing is sent to your TomTom until you press Apply; Restore goes back to the previous selection.</p>
           </section>
           </div>
         </div>
 
         <div class="view" data-view="integrations">
-          <section class="card" id="cardWeather">
+          <div class="subtabs" role="tablist" aria-label="Integration sections">
+            <button type="button" role="tab" data-section="weather" aria-selected="true">Weather</button>
+            <button type="button" role="tab" data-section="agenda" aria-selected="false">Agenda</button>
+            <button type="button" role="tab" data-section="notifications" aria-selected="false">Notifications</button>
+            <button type="button" role="tab" data-section="media" aria-selected="false">Media &amp; sensors</button>
+            <button type="button" role="tab" data-section="audio" aria-selected="false">Audio</button>
+          </div>
+          <section class="card" data-section-panel="weather" id="cardWeather">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-cloud"/></svg></div><div><h2 class="card-title">Weather</h2><p class="card-description">Current conditions and forecast are supplied by Open-Meteo; the TomTom does not make internet requests.</p></div></div>
             <label class="check-row"><input id="weatherEnabled" type="checkbox">Fetch weather on the active host</label>
             <div class="grid">
@@ -795,7 +905,7 @@
             <div class="buttons"><button class="button primary" id="saveWeather" type="button">Save weather settings</button></div>
             <p class="help">Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> under CC BY 4.0. Location data from GeoNames.</p>
           </section>
-          <section class="card" id="cardAgenda">
+          <section class="card" data-section-panel="agenda" hidden id="cardAgenda">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-clock"/></svg></div><div><h2 class="card-title">Upcoming events</h2><p class="card-description">Read-only ICS events. The hub fetches while Agenda is open or reminders are enabled.</p></div></div>
             <label class="check-row"><input id="agendaEnabled" type="checkbox">Enable the agenda feed</label>
             <div class="field"><label for="agendaURL">ICS feed URL (HTTPS)</label><input id="agendaURL" type="url" autocomplete="off" placeholder="https://calendar.example/calendar.ics"><p class="help">The URL is saved only in the host's local settings and is not included in logs.</p></div>
@@ -807,24 +917,33 @@
             </div>
             <div class="buttons"><button class="button primary" id="saveAgenda" type="button">Save agenda settings</button></div>
           </section>
-          <section class="card" id="cardNotifications">
-            <div class="card-head"><div class="card-icon"><svg><use href="#i-bell"/></svg></div><div><h2 class="card-title">Notifications</h2><p class="card-description">Forwarding is opt-in. The app keeps no notification history; new text and app logos go to your paired host and TomTom.</p></div></div>
-            <label class="check-row"><input id="notificationsEnabled" type="checkbox">Enable the authenticated notification webhook</label>
-            <label class="check-row"><input id="notificationsSound" type="checkbox">Play chime on TomTom when a notification arrives</label>
-            <div class="grid">
-              <div class="field"><label for="notificationsExcluded">Block these apps (names or Windows app IDs)</label><textarea id="notificationsExcluded" rows="4" placeholder="Example: Calendar"></textarea></div>
-              <div class="field"><label for="notificationsAllowed">Allow-list apps</label><textarea id="notificationsAllowed" rows="4" placeholder="Example: WhatsApp"></textarea></div>
-              <div class="field"><label for="noticeDuration">Display duration (seconds)</label><input id="noticeDuration" type="number" min="1" max="120" value="10"></div>
+          <section class="card" data-section-panel="notifications" hidden id="cardNotifications">
+            <div class="card-head"><div class="card-icon"><svg><use href="#i-bell"/></svg></div><div><h2 class="card-title">Notifications</h2><p class="card-description">Choose what the paired hub forwards to the TomTom.</p></div></div>
+            <div class="settings-rows">
+              <label class="check-row"><input id="notificationsEnabled" type="checkbox">Allow notification forwarding through the hub</label>
+              <label class="check-row"><input id="notificationsSound" type="checkbox">Play a chime on the TomTom</label>
             </div>
-            <label class="check-row"><input id="notificationsAllowListOnly" type="checkbox">Only forward apps in the allow list</label>
-            <label class="check-row"><input id="quietHoursEnabled" type="checkbox">Quiet hours (Windows local time)</label>
-            <div class="grid">
-              <div class="field"><label for="quietHoursStart">Quiet hours start</label><input id="quietHoursStart" type="time" value="22:00"></div>
-              <div class="field"><label for="quietHoursEnd">Quiet hours end</label><input id="quietHoursEnd" type="time" value="07:00"></div>
+            <div class="settings-group">
+              <h3>App filters</h3>
+              <label class="check-row"><input id="notificationsAllowListOnly" type="checkbox">Only forward allow-listed apps</label>
+              <div class="filter-row"><div><strong>Allowed apps</strong><p id="allowedSummary" class="help">No apps listed</p></div><button id="editAllowed" class="button sm" type="button" aria-controls="allowedEditor" aria-expanded="false">Edit<span class="sr-only"> allowed apps</span></button></div>
+              <div id="allowedEditor" class="filter-editor field" hidden><label for="notificationsAllowed">Allowed names or Windows app IDs, one per line</label><textarea id="notificationsAllowed" rows="4"></textarea><button id="doneAllowed" class="button sm" type="button">Done</button></div>
+              <div class="filter-row"><div><strong>Blocked apps</strong><p id="blockedSummary" class="help">No apps listed</p></div><button id="editBlocked" class="button sm" type="button" aria-controls="blockedEditor" aria-expanded="false">Edit<span class="sr-only"> blocked apps</span></button></div>
+              <div id="blockedEditor" class="filter-editor field" hidden><label for="notificationsExcluded">Blocked names or Windows app IDs, one per line</label><textarea id="notificationsExcluded" rows="4"></textarea><button id="doneBlocked" class="button sm" type="button">Done</button></div>
             </div>
-            <div class="buttons"><button class="button primary" id="saveNotifications" type="button">Save notification settings</button><button class="button" id="testNotifications" type="button">Send test notification</button></div>
+            <details class="settings-group"><summary>Quiet hours · Windows PC</summary>
+              <label class="check-row"><input id="quietHoursEnabled" type="checkbox">Schedule quiet hours</label>
+              <fieldset class="grid schedule-fields" id="notificationQuietFields" disabled aria-label="Windows quiet schedule">
+                <div class="field"><label for="quietHoursStart">Starts</label><input id="quietHoursStart" type="time" value="22:00"></div>
+                <div class="field"><label for="quietHoursEnd">Ends</label><input id="quietHoursEnd" type="time" value="07:00"></div>
+              </fieldset>
+            </details>
+            <details class="settings-group"><summary>TomTom display</summary>
+              <div class="field notice-duration"><label for="noticeDuration">Display duration (seconds)</label><input id="noticeDuration" type="number" min="1" max="120" value="10"></div>
+            </details>
+            <div class="buttons"><button class="button primary" id="saveNotifications" type="button">Save notifications</button><button class="button" id="testNotifications" type="button">Send test</button></div>
           </section>
-          <section class="card" id="cardMedia">
+          <section class="card" data-section-panel="media" hidden id="cardMedia">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-link"/></svg></div><div><h2 class="card-title">Windows media and lyrics</h2><p class="card-description">Share media-session details from the Windows PC without Spotify account credentials.</p></div></div>
             <label class="check-row"><input id="media_enabled" type="checkbox">Share and control Spotify from this Windows PC</label>
             <label class="check-row"><input id="media_status" type="checkbox">Show the current track in the clock status bar</label>
@@ -832,7 +951,7 @@
             <label class="check-row"><input id="lyricsEnabled" type="checkbox" checked>Look up lyrics when the TomTom Lyrics page is open</label>
             <div class="buttons"><button class="button primary" id="saveMedia" type="button">Save PC sharing settings</button><button class="button" id="saveLyrics" type="button">Save lyrics setting</button></div>
           </section>
-          <section class="card" id="cardAudio">
+          <section class="card" data-section-panel="audio" hidden id="cardAudio">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-system"/></svg></div><div><h2 class="card-title">TomTom audio</h2><p class="card-description">System-output capture is disabled until enabled. A microphone is never used.</p></div></div>
             <label class="check-row"><input id="audioEnabled" type="checkbox">Enable low-latency audio forwarding</label>
             <div class="field" style="max-width:420px"><label for="audioSource">Capture system output from</label><select id="audioSource"><option value="windows">Windows PC output</option><option value="linux">Linux hub output</option></select></div>
@@ -842,7 +961,11 @@
         </div>
 
         <div class="view" data-view="system">
-          <section class="card">
+          <div class="subtabs" role="tablist" aria-label="System sections">
+            <button type="button" role="tab" data-section="connection" aria-selected="true">Connection</button>
+            <button type="button" role="tab" data-section="updates" aria-selected="false">Updates</button>
+          </div>
+          <section class="card" data-section-panel="connection">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-link"/></svg></div><div><h2 class="card-title">Connection mode and pairing</h2><p class="card-description">Plug your TomTom directly into this PC over USB or route through a Linux hub on your LAN.</p></div></div>
             <div class="grid">
               <div class="field"><label for="connection_mode">Connection mode</label><select id="connection_mode"><option value="hub">Remote Linux hub</option><option value="direct">Direct USB to this PC</option></select><p class="help" id="connectionModeHelp">Connects over HTTPS to your Linux hub (`fracture pair-info`).</p></div>
@@ -855,7 +978,7 @@
             <details><summary>Advanced host network settings</summary><div class="grid" style="margin-top:12px"><div class="field"><label for="metrics_disk">Disk mount path (blank uses /)</label><input id="metrics_disk" placeholder="/"></div><div class="field"><label for="metrics_interface">Traffic interface (blank uses automatic IPv4 route)</label><input id="metrics_interface" placeholder="Automatic"></div><div class="field"><label for="listen">Local hub listen address (restart hub/tray after changing)</label><input id="listen" placeholder="127.0.0.1:47831"></div></div><p class="help">In Direct USB mode on Windows, saving automatically provisions local TLS certificates and connects to <code>192.168.101.115</code>.</p></details>
             <div class="buttons"><button class="button primary" id="saveConnection" type="button">Save connection settings</button></div>
           </section>
-          <section class="card">
+          <section class="card" data-section-panel="updates" hidden>
             <div class="card-head"><div class="card-icon"><svg><use href="#i-refresh"/></svg></div><div><h2 class="card-title">Updates</h2><p class="card-description">Checks GitHub, verifies downloaded checksums and preserves your settings.</p></div></div>
             <div class="buttons" style="margin-top:0"><button class="button" id="checkUpdate" type="button">Check for updates</button><button class="button primary" id="installUpdate" type="button">Update this app</button></div>
             <p id="updateStatus" class="status-line" role="status"></p>
@@ -923,8 +1046,9 @@
       box.classList.toggle("error", error);
       box.classList.add("visible");
     }
-    async function api(path, data) {
+    async function api(path, data, signal) {
       const response = await fetch(path, {
+        signal,
         method: data ? "POST" : "GET",
         headers: {"X-Fracture-Session": session, "Content-Type": "application/json"},
         body: data ? JSON.stringify(data) : undefined
@@ -964,8 +1088,9 @@
       const el = document.querySelector(".view.active");
       return el ? el.dataset.view : "dashboard";
     }
-    const SECTIONS = { appearance: ["faces", "wallpaper"] };
-    const CARD_ROUTES = { device: { quiet: "cardQuiet" }, integrations: { agenda: "cardAgenda" } };
+    const SECTIONS = { device:["general","quiet","timers"], appearance:["faces","wallpaper"],
+      integrations:["weather","agenda","notifications","media","audio"], system:["connection","updates"] };
+    const CARD_ROUTES = { appearance: { studio: "faceStudio" } };
     function parseRoute(text) {
       const m = ROUTE_RE.exec(text || "");
       if (!m) return null;
@@ -981,8 +1106,11 @@
       document.querySelectorAll(`[data-view="${page}"] [data-section-panel]`).forEach(el => { el.hidden = el.dataset.sectionPanel !== section; });
       document.querySelectorAll(`[data-view="${page}"] .subtabs [data-section]`).forEach(b => b.setAttribute("aria-selected", String(b.dataset.section === section)));
       history.replaceState(null, "", location.pathname + "#" + page + "/" + section);
-      if (page === "appearance" && section === "wallpaper") { wpRefreshOnShow(); }
-      if (page === "appearance" && section === "faces") drawActivePreviews();
+      syncWallpaperVisibility();
+      if (page === "appearance" && section === "faces") {
+        syncPreviewDetails(lastStatus);
+        drawActivePreviews();
+      }
     }
     function setView(name, section) {
       const route = parseRoute(section ? name + "/" + section : name) || { page: "dashboard", section: "" };
@@ -1004,15 +1132,17 @@
       if (name === "dashboard") {
         refresh().catch(error => { $("status").textContent = error.message; });
       }
+      const card = CARD_ROUTES[name]?.[section];
       if (SECTIONS[name]) setSection(name, section || SECTIONS[name][0]);
-      else {
+      if (!SECTIONS[name] || card) {
         history.replaceState(null, "", location.pathname + "#" + name + (section ? "/" + section : ""));
-        const card = CARD_ROUTES[name]?.[section];
+        if (card === "faceStudio") $(card).open = true;
         if (card) $(card).scrollIntoView?.({block:"start"});
       }
+      if (!SECTIONS[name]) syncWallpaperVisibility();
       if (name === "dashboard" || (name === "appearance" && (section || "faces") === "faces")) drawActivePreviews();
     }
-    document.querySelectorAll(".subtabs [data-section]").forEach(b => b.addEventListener("click", () => setSection("appearance", b.dataset.section)));
+    document.querySelectorAll(".subtabs [data-section]").forEach(b => b.addEventListener("click", () => setSection(b.closest("[data-view]").dataset.view, b.dataset.section)));
     document.querySelectorAll("[data-section-link]").forEach(a => a.addEventListener("click", e => { e.preventDefault(); setView("appearance", a.dataset.sectionLink); }));
     window.addEventListener("hashchange", () => { const r = parseRoute(location.hash.slice(1)); if (r) setView(r.page, r.section); });
     document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => setView(button.dataset.page)));
@@ -1061,18 +1191,22 @@
 
       const faceId = overrides.face || s.face || "nunito";
       const baseFace = FACE_PRESETS[faceId] || FACE_PRESETS.nunito;
-      const f = (faceId === s.face && liveFace) ? { ...baseFace, ...liveFace } : { ...baseFace };
-      if (overrides.layout && overrides.layout !== "custom") f.layout = overrides.layout;
+      const f = { ...baseFace, ...(faceId === s.face ? liveFace : null), ...overrides.faceData };
+      if (overrides.layout && overrides.layout !== "custom") {
+        f.layout = overrides.layout;
+        f.studio_layout = 0;
+      }
       if (overrides.hourOnly !== undefined) f.hour_only = overrides.hourOnly ? 1 : 0;
       if (overrides.blink !== undefined) f.blink = overrides.blink ? 1 : 0;
 
-      const tBase = THEME_PRESETS[s.theme] || THEME_PRESETS.teal;
-      const th = (liveTheme && Object.keys(liveTheme).length) ? { ...tBase, ...liveTheme } : tBase;
+      const themeId = overrides.theme || s.theme;
+      const tBase = THEME_PRESETS[themeId] || THEME_PRESETS.teal;
+      const th = (themeId === s.theme && liveTheme) ? { ...tBase, ...liveTheme } : tBase;
 
-      const nowMs = Date.now();
-      const clock = computeClockDisplay(nowMs, s, { format: Number(s.clock_format || f.time_format) || 12, colon: !!f.colon, blink: !!f.blink, hourOnly: !!f.hour_only });
+      const nowMs = overrides.nowMs ?? Date.now();
+      const clock = computeClockDisplay(nowMs, s, { format: Number((overrides.clockFormat ?? s.clock_format) || f.time_format) || 12, colon: !!f.colon, blink: !!f.blink, hourOnly: !!f.hour_only });
       const bedside = s.profile === "bedside";
-      const appearance = Number(s.appearance || 0);
+      const appearance = Number(overrides.appearance ?? s.appearance ?? 0);
       const day = !bedside && (appearance === 1 || (appearance === 2 && clock.hh24 >= 7 && clock.hh24 < 19));
       const scale = bedside ? 0.45 : 1.0;
 
@@ -1097,15 +1231,16 @@
       const statusH = bedside ? 0 : s.notification_active ? 96 : ((activityCount ? 26 : 0) + dh + ((activityCount || dh) ? 8 : 0));
       const height = 240 - statusH;
 
-      ctx.fillStyle = (!bedside && wpState && wpState.config && wpState.config.mode === "color" && wpState.config.color) ? ("#" + wpState.config.color) : bgCol;
+      const settings = overrides.wallpaper || wpLiveConfig;
+      const wallpaperImage = overrides.wallpaper ? wpPreviewImg : wpLiveImg;
+      ctx.fillStyle = (!bedside && settings?.mode === "color" && settings.color) ? ("#" + settings.color) : bgCol;
       ctx.fillRect(0, 0, 320, 240);
-      if (!bedside && wpPreviewImg && wpState && wpState.config && wpState.config.mode !== "color") {
+      if (!bedside && wallpaperImage && settings && settings.mode !== "color") {
         ctx.save();
-        const settings = wpState.config;
         const dim = settings.dim_percent || 68;
         const night = settings.day_night_auto && (clock.hh24 >= 19 || clock.hh24 < 7);
         ctx.filter = `brightness(${night ? Math.min(dim, settings.night_dim_percent || 45) : dim}%)`;
-        ctx.drawImage(wpPreviewImg, 0, 0, 320, 240);
+        ctx.drawImage(wallpaperImage, 0, 0, 320, 240);
         ctx.restore();
         if (s.wallpaper_contrast) {
           ctx.fillStyle = bgCol;
@@ -1120,7 +1255,7 @@
       const top = (height < 180 && f.show_date) ? 22 : 0;
       const drawH = height - top;
       const left = (320 - Math.floor(320 * drawH / 240)) / 2;
-      const horizontal = height < 170 || faceId === "neon" || f.layout === "horizontal";
+      const horizontal = !f.studio_layout && (height < 170 || faceId === "neon" || f.layout === "horizontal");
 
       const rects = [
         parseRect(f.digit0, [101, 42, 55, 88]),
@@ -1128,7 +1263,7 @@
         parseRect(f.digit2, [101, 130, 55, 88]),
         parseRect(f.digit3, [164, 130, 55, 88])
       ];
-      if (f.layout === "stacked" && !horizontal) {
+      if (f.layout === "stacked" && !horizontal && !f.studio_layout) {
         rects[0] = [55, 0, 100, 120]; rects[1] = [165, 0, 100, 120];
         rects[2] = [55, 120, 100, 120]; rects[3] = [165, 120, 100, 120];
       }
@@ -1200,12 +1335,13 @@
 
       // Date & Seconds
       if (f.show_date) {
-        const ty = top ? 2 : Math.round((Number(f.date_y) || 10) * height / 240);
+        const ty = top ? 2 : Math.round(Number(f.date_y ?? 10) * height / 240);
         ctx.font = `600 ${Math.max(10, (Number(f.date_scale) || 1) * 11)}px "Segoe UI", monospace`;
-        ctx.textAlign = "center";
+        ctx.textAlign = f.studio_layout ? "left" : "center";
         ctx.textBaseline = "top";
         ctx.fillStyle = labelCol;
-        ctx.fillText(clock.weekday, 160, ty);
+        const width = ctx.measureText(clock.weekday).width;
+        ctx.fillText(clock.weekday, f.studio_layout ? Math.max(0, Math.min(f.date_x, 314 - width)) : 160, ty);
       }
       if (f.show_seconds) {
         ctx.font = '600 11px "Segoe UI", monospace';
@@ -1221,6 +1357,34 @@
         ctx.textBaseline = "top";
         ctx.fillStyle = labelCol;
         ctx.fillText(clock.hh24 < 12 ? "AM" : "PM", 308, height - (f.show_seconds ? 38 : 20));
+      }
+
+      if (!bedside) {
+        const widgetLabels = ["", s.battery_state === 2 ? "Charging" : s.battery_state === 1 ? "On battery" : "Battery --",
+          s.link_live ? "Hub connected" : "Hub offline",
+          s.weather_live ? `Weather ${(s.temperature_tenths / 10).toFixed(1)} C` : "Weather --",
+          s.timer_seconds > 0 ? `Timer ${String(Math.floor(s.timer_seconds / 60)).padStart(2, "0")}:${String(s.timer_seconds % 60).padStart(2, "0")}` : "Timer idle",
+          "UTC " + new Date(nowMs).toISOString().slice(11, 16), "Open GPS", "Open GPS"];
+        for (let i = 0; i < 3; i++) {
+          if (!f["widget" + i]) continue;
+          const [kind, x, rawY, w, rawH] = String(f["widget" + i]).split(",").map(Number);
+          const y = Math.floor(rawY * height / 240), h = Math.floor(rawH * height / 240);
+          if (!widgetLabels[kind] || h < 12) continue;
+          ctx.fillStyle = surfaceCol;
+          ctx.beginPath();
+          ctx.roundRect(x, y, w, h, 5);
+          ctx.fill();
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x + 4, y, w - 8, h);
+          ctx.clip();
+          ctx.fillStyle = fgCol;
+          ctx.font = '600 11px "Segoe UI", sans-serif';
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(widgetLabels[kind], x + 4, y + h / 2);
+          ctx.restore();
+        }
       }
 
       // Bottom Dock (status_draw from device/src/media.h) — pure #000 with 1px divider
@@ -1317,7 +1481,7 @@
       }
 
       // Neon dashboard chrome (device/src/dashboard.h)
-      if (faceId === "neon") {
+      if (faceId === "neon" && !f.studio_layout) {
         ctx.strokeStyle = accentCol;
         ctx.lineWidth = 2;
         ctx.strokeRect(12, 9, 13, 6);
@@ -1385,18 +1549,25 @@
     }
 
     function drawActivePreviews() {
+      if (!window.document || document.hidden) return;
       const s = lastStatus || {profile:"minimal", face:"nunito", theme:"teal", offset:0, cpu:-1, ram:-1, weather_live:false, timer_seconds:0};
       const v = activeViewName();
       if (v === "dashboard" && $("tomtomCapture").hidden) {
         renderHomePreviewCanvas($("homePreviewCanvas"), s);
         $("previewCaption").textContent = `Clock preview · ${s.face || "nunito"} (${s.profile || "minimal"})`;
+      } else if (v === "appearance" && wallpaperVisible()) {
+        renderHomePreviewCanvas($("wallpaperPreviewCanvas"), {...s, profile:"minimal", wallpaper_contrast:Number($("wallpaperContrast").checked)}, {wallpaper:wpDisplayConfig});
       } else if (v === "appearance") {
         renderHomePreviewCanvas($("appearancePreviewCanvas"), s, {
           face: $("face").value,
+          theme: $("previewTheme").value,
+          appearance: $("previewAppearance").value === "" ? undefined : Number($("previewAppearance").value),
+          clockFormat: $("previewClockFormat").value === "" ? undefined : Number($("previewClockFormat").value),
           layout: $("layout").value,
           hourOnly: $("hourOnly").checked,
           blink: $("blinkColon").checked
         });
+        if ($("faceStudio").open) drawFaceStudio();
       }
     }
 
@@ -1445,20 +1616,23 @@
 
     async function refresh() {
       const s = JSON.parse(await cmd("status"));
-      try { liveFace = JSON.parse(await cmd("face-get")); } catch {}
-      try { liveTheme = JSON.parse(await cmd("theme-get")); } catch {}
+      syncPreviewDetails(s);
       for (const key of ["profile", "theme", "brightness", "offset", "face"]) $(key).value = s[key];
       $("profile").value = s.configured_profile || s.profile;
       $("clockFormat").value = s.clock_format ?? 0;
       $("clockFormat").disabled = s.clock_format === undefined;
-      $("deviceQuietMode").value = s.quiet_mode ?? 0;
+      $("previewClockFormat").disabled = s.clock_format === undefined;
+      $("deviceQuietEnabled").checked = !!s.quiet_mode;
+      $("deviceQuietMode").value = s.quiet_mode || s.quiet_action || 1;
       $("deviceQuietStart").value = minutesText(s.quiet_start ?? 1320);
       $("deviceQuietEnd").value = minutesText(s.quiet_end ?? 420);
       $("bedsideBrightness").value = s.bedside_brightness ?? 5;
+      syncQuietFields();
       $("deviceMute").checked = !!s.muted;
       $("deviceMuteStatus").textContent = s.notifications_muted ? "Notifications are muted on the TomTom." : "";
       $("wallpaperContrast").checked = !!s.wallpaper_contrast;
       lastStatus = s;
+      syncWallpaperVisibility();
       updateDashboard(s);
       for (const [id, key] of [["featureTelemetry", "telemetry"], ["featureMedia", "media_enabled"], ["featureNotifications", "notifications"]]) $(id).checked = !!s[key];
       $("weatherMode").value = s.weather;
@@ -1520,6 +1694,8 @@
       try {
         const s = JSON.parse(await cmd("status"));
         lastStatus = s;
+        syncPreviewDetails(s);
+        syncWallpaperVisibility();
         updateDashboard(s);
         drawActivePreviews();
       } catch {
@@ -1578,12 +1754,30 @@
       const [hour, minute] = value.split(":").map(Number);
       return hour * 60 + minute;
     };
+    function syncQuietFields() {
+      $("deviceQuietFields").disabled = !$("deviceQuietEnabled").checked;
+      $("bedsideBrightness").disabled = $("deviceQuietMode").value !== "2";
+      $("notificationQuietFields").disabled = !$("quietHoursEnabled").checked;
+    }
+    for (const id of ["deviceQuietEnabled","deviceQuietMode","quietHoursEnabled"]) $(id).addEventListener("change", syncQuietFields);
     action("saveQuiet", async () => {
-      const start = timeMinutes($("deviceQuietStart").value), end = timeMinutes($("deviceQuietEnd").value);
-      const brightness = Number($("bedsideBrightness").value);
-      if (start === end) throw Error("Choose different start and end times.");
-      if (!Number.isInteger(brightness) || brightness < 1 || brightness > 100) throw Error("Bedside brightness must be 1–100.");
-      await cmd(`quiet-hours ${$("deviceQuietMode").value},${start},${end},${brightness}`);
+      const enabled = $("deviceQuietEnabled").checked, behavior = Number($("deviceQuietMode").value);
+      let start, end, brightness = Number($("bedsideBrightness").value);
+      try {
+        start = timeMinutes($("deviceQuietStart").value);
+        end = timeMinutes($("deviceQuietEnd").value);
+        if (start === end) throw Error("Choose different start and end times.");
+      } catch (error) {
+        if (enabled) throw error;
+        start = lastStatus?.quiet_start ?? 1320;
+        end = lastStatus?.quiet_end ?? 420;
+      }
+      if (!Number.isInteger(brightness) || brightness < 1 || brightness > 100) {
+        if (enabled && behavior === 2) throw Error("Bedside brightness must be 1–100.");
+        brightness = lastStatus?.bedside_brightness ?? 5;
+      }
+      const remembered = lastStatus?.quiet_action === undefined ? "" : `,${behavior}`;
+      await cmd(`quiet-hours ${enabled ? behavior : 0},${start},${end},${brightness}${remembered}`);
       await cmd(`mute ${Number($("deviceMute").checked)}`);
       await refresh();
     });
@@ -1618,6 +1812,8 @@
       $("quietHoursEnabled").checked = !!integrations.notifications.quiet_hours_enabled;
       $("quietHoursStart").value = integrations.notifications.quiet_start || "22:00";
       $("quietHoursEnd").value = integrations.notifications.quiet_end || "07:00";
+      syncQuietFields();
+      for (const filter of notificationFilters) summarizeFilter(filter);
       $("audioEnabled").checked = !!audio.enabled;
       $("audioSource").value = audio.source || "windows";
       $("audioVolume").value = audio.volume || 5;
@@ -1673,17 +1869,49 @@
       integrations = next;
       renderOverviewServices();
     });
+    const appList = value => value.split("\n").map(line => line.trim()).filter(Boolean);
+    const notificationFilters = [
+      {name:"Allowed", panel:"allowedEditor", input:"notificationsAllowed", summary:"allowedSummary"},
+      {name:"Blocked", panel:"blockedEditor", input:"notificationsExcluded", summary:"blockedSummary"}
+    ];
+    function summarizeFilter({input, summary}) {
+      const apps = appList($(input).value);
+      $(summary).textContent = apps.length
+        ? apps.slice(0, 3).join(", ") + (apps.length > 3 ? ` +${apps.length - 3} more` : "")
+        : "No apps listed";
+    }
+    for (const filter of notificationFilters) {
+      const edit = $("edit" + filter.name), panel = $(filter.panel);
+      function setOpen(open) {
+        panel.hidden = !open;
+        edit.setAttribute("aria-expanded", String(open));
+        if (open) $(filter.input).focus();
+        else {
+          summarizeFilter(filter);
+          edit.focus();
+        }
+      }
+      edit.onclick = () => setOpen(panel.hidden);
+      $("done" + filter.name).onclick = () => setOpen(false);
+      $(filter.input).addEventListener("input", () => summarizeFilter(filter));
+    }
     action("saveNotifications", async () => {
       const next = JSON.parse(await api("/integrations"));
+      const quietEnabled = $("quietHoursEnabled").checked;
+      let quietStart = $("quietHoursStart").value, quietEnd = $("quietHoursEnd").value;
+      if (!quietEnabled && (!quietStart || !quietEnd || quietStart === quietEnd)) {
+        quietStart = next.notifications.quiet_start || "22:00";
+        quietEnd = next.notifications.quiet_end || "07:00";
+      }
       next.notifications = {
         enabled:$("notificationsEnabled").checked,
         sound_enabled:$("notificationsSound").checked,
-        excluded:$("notificationsExcluded").value.split("\n").map(value => value.trim()).filter(Boolean),
-        allowed:$("notificationsAllowed").value.split("\n").map(value => value.trim()).filter(Boolean),
+        excluded:appList($("notificationsExcluded").value),
+        allowed:appList($("notificationsAllowed").value),
         allow_list_only:$("notificationsAllowListOnly").checked,
-        quiet_hours_enabled:$("quietHoursEnabled").checked,
-        quiet_start:$("quietHoursStart").value,
-        quiet_end:$("quietHoursEnd").value
+        quiet_hours_enabled:quietEnabled,
+        quiet_start:quietStart,
+        quiet_end:quietEnd
       };
       await api("/integrations", next);
       await cmd(`ui-timeout notification ${$("noticeDuration").value}`);
@@ -1734,8 +1962,10 @@
 
     let faceData = {};
     function showFace(data) {
-      $("faceFields").replaceChildren(); faceData = data; liveFace = data;
-      for (const [key, value] of Object.entries(data)) {
+      $("faceFields").replaceChildren(); liveFace = data;
+      const {face_id, ...fields} = data;
+      faceData = fields;
+      for (const [key, value] of Object.entries(fields)) {
         const wrapper = document.createElement("div"), label = document.createElement("label"), input = document.createElement("input");
         label.textContent = key.replaceAll("_", " "); input.id = "face_"+key; input.value = value;
         wrapper.append(label, input); $("faceFields").append(wrapper);
@@ -1748,7 +1978,201 @@
       $("blinkColon").checked = !!faceData.blink;
       drawActivePreviews();
     }
+    let studioFace = null, studioRows = null, studioLoading = false, studioDrag = null;
+    const studioParts = $("studioPart"), studioStage = $("studioStage");
+    const studioFields = ["studioX", "studioY", "studioW", "studioH"].map($);
+    const studioHandles = [];
+    const studioSampleTime = Date.UTC(2026, 3, 15, 10, 24);
+
+    function studioBounds(index, row) {
+      if (index === 4) return [[0, 319], [0, 233], [1, 4], [0, 1]];
+      const [x, y, w, h] = row;
+      const widget = index > 4;
+      return [[0, 320 - w], [0, 240 - h], [widget ? 32 : 1, 320 - x],
+        [widget ? 14 : 1, 240 - y], ...(widget ? [[0, 7]] : [])];
+    }
+    function validStudioRows(rows) {
+      return Array.isArray(rows) && rows.length === 8 && rows.every((row, i) =>
+        Array.isArray(row) && row.length === (i > 4 ? 5 : 4) && row.every(Number.isInteger) &&
+        studioBounds(i, row).every(([min, max], n) => row[n] >= min && row[n] <= max));
+    }
+    function drawFaceStudio() {
+      if (!studioRows || !$("faceStudio").open || activeViewName() !== "appearance" || wallpaperVisible()) return;
+      const [x, y, scale, showDate] = studioRows[4];
+      const draft = {...studioFace, studio_layout: 1, date_x: x, date_y: y, date_scale: scale, show_date: showDate};
+      studioRows.slice(0, 4).forEach((row, i) => { draft["digit" + i] = row.join(","); });
+      studioRows.slice(5).forEach(([wx, wy, w, h, kind], i) => { draft["widget" + i] = [kind, wx, wy, w, h].join(","); });
+      renderHomePreviewCanvas($("studioCanvas"), {...lastStatus, profile:"minimal", offset:0, alarm_hour:-1,
+        timer_seconds:0, media_enabled:0, weather:0, notification_active:false, stopwatch_seconds:0, stopwatch_running:false,
+        battery_state:1, link_live:true, weather_live:true, temperature_tenths:217},
+        {face:studioFace.face_id, nowMs:studioSampleTime, faceData:draft});
+      studioRows.forEach(([left, top, w, h, kind], i) => {
+        const handle = studioHandles[i];
+        if (i === 4) {
+          handle.hidden = !showDate;
+          w = Math.min(320, scale * 67);
+          h = Math.min(240 - top, scale * 14);
+          left = Math.min(left, 320 - w);
+        } else {
+          handle.hidden = i > 4 && !kind;
+        }
+        handle.setAttribute("aria-pressed", String(i === studioParts.selectedIndex));
+        Object.assign(handle.style, {left:`${left / 3.2}%`, top:`${top / 2.4}%`, width:`${w / 3.2}%`, height:`${h / 2.4}%`});
+      });
+    }
+    function studioSelectFields() {
+      const i = studioParts.selectedIndex, row = studioRows[i], bounds = studioBounds(i, row);
+      $("studioTypeField").hidden = i < 5;
+      $("studioDateField").hidden = i !== 4;
+      $("studioHeightField").hidden = i === 4;
+      $("studioWidthLabel").textContent = i === 4 ? "Scale" : "Width";
+      $("studioDate").checked = !!row[3];
+      $("studioType").value = row[4] ?? 0;
+      studioFields.forEach((field, n) => {
+        [field.min, field.max] = bounds[n];
+        field.value = row[n];
+      });
+      drawFaceStudio();
+    }
+    function moveStudioPart(index, x, y) {
+      const row = studioRows[index];
+      const [[, maxX], [, maxY]] = studioBounds(index, row);
+      row[0] = Math.max(0, Math.min(maxX, Math.round(x)));
+      row[1] = Math.max(0, Math.min(maxY, Math.round(y)));
+      $("studioStatus").textContent = "Layout has unapplied changes.";
+      studioSelectFields();
+    }
+    function addStudioHandles() {
+      if (studioHandles.length) return;
+      Array.from(studioParts.options).forEach((option, i) => {
+        const handle = document.createElement("button");
+        handle.type = "button";
+        handle.className = "studio-handle";
+        handle.setAttribute("aria-label", option.textContent);
+        handle.addEventListener("focus", () => { studioParts.selectedIndex = i; studioSelectFields(); });
+        handle.addEventListener("pointerdown", e => {
+          if (e.button !== 0) return;
+          const [x, y] = studioRows[i];
+          studioParts.selectedIndex = i;
+          handle.focus();
+          handle.setPointerCapture(e.pointerId);
+          studioDrag = {id:e.pointerId, startX:e.clientX, startY:e.clientY, x, y};
+        });
+        handle.addEventListener("pointermove", e => {
+          if (studioDrag?.id !== e.pointerId) return;
+          const {width, height} = studioStage.getBoundingClientRect();
+          moveStudioPart(i, studioDrag.x + (e.clientX - studioDrag.startX) * 320 / width,
+            studioDrag.y + (e.clientY - studioDrag.startY) * 240 / height);
+        });
+        handle.addEventListener("lostpointercapture", () => { studioDrag = null; });
+        handle.addEventListener("keydown", e => {
+          const move = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[e.key];
+          if (!move) return;
+          e.preventDefault();
+          const [x, y] = studioRows[i], step = e.shiftKey ? 8 : 1;
+          moveStudioPart(i, x + step * move[0], y + step * move[1]);
+        });
+        studioHandles.push(handle);
+        studioStage.append(handle);
+      });
+    }
+    async function loadFaceStudio() {
+      if (studioLoading) return;
+      studioLoading = true;
+      $("reloadFaceStudio").disabled = true;
+      $("applyFaceStudio").disabled = true;
+      $("studioStatus").textContent = "Loading the current face…";
+      try {
+        const data = JSON.parse(await cmd("face-get"));
+        if (!data.face_id || !data.widget0) throw Error("Update the TomTom to use the face studio.");
+        const rows = Array.from({length:4}, (_, i) => {
+          if (!data.studio_layout && data.face_id === "neon") return [8 + i * 72 + (i > 1 ? 16 : 0), 50, 62, 140];
+          return parseRect(data["digit" + i], []);
+        });
+        const dateX = data.studio_layout ? data.date_x : 160 - 24 * data.date_scale;
+        rows.push([dateX, data.date_y, data.date_scale, data.show_date]);
+        for (let i = 0; i < 3; i++) {
+          const [kind, ...rect] = data["widget" + i].split(",").map(Number);
+          rows.push([...rect, kind]);
+        }
+        if (!validStudioRows(rows)) throw Error("Could not read the layout from the TomTom.");
+        addStudioHandles();
+        studioFace = data;
+        studioRows = rows;
+        $("studioEditor").hidden = false;
+        $("exportFaceStudio").disabled = false;
+        $("importFaceStudio").disabled = false;
+        $("studioStatus").textContent = `Editing the active face · ${data.face_id}`;
+        studioSelectFields();
+      } catch (error) {
+        $("studioStatus").textContent = error.message;
+      } finally {
+        studioLoading = false;
+        $("applyFaceStudio").disabled = !studioRows;
+        $("reloadFaceStudio").disabled = false;
+      }
+    }
+    $("faceStudio").addEventListener("toggle", () => {
+      if ($("faceStudio").open && !studioRows) void loadFaceStudio();
+      else drawFaceStudio();
+    });
+    $("reloadFaceStudio").onclick = loadFaceStudio;
+    studioParts.onchange = studioSelectFields;
+    function editStudioField(field, value) {
+      const i = studioParts.selectedIndex, row = studioRows[i];
+      const [min, max] = studioBounds(i, row)[field];
+      if (Number.isFinite(value)) {
+        row[field] = Math.min(max, Math.max(min, Math.round(value)));
+        $("studioStatus").textContent = "Layout has unapplied changes.";
+      }
+      studioSelectFields();
+    }
+    studioFields.forEach((field, n) => { field.onchange = () => editStudioField(n, field.valueAsNumber); });
+    $("studioDate").onchange = () => editStudioField(3, Number($("studioDate").checked));
+    $("studioType").onchange = () => editStudioField(4, Number($("studioType").value));
+    $("applyFaceStudio").onclick = async () => {
+      $("applyFaceStudio").disabled = true;
+      $("reloadFaceStudio").disabled = true;
+      $("studioEditor").inert = true;
+      $("importFaceStudio").disabled = true;
+      try {
+        const rows = studioRows.map((row, i) => i > 4 ? [row[4], ...row.slice(0, 4)] : row);
+        await cmd(`face-layout ${studioFace.face_id} ${rows.map(row => row.join(",")).join("|")}`);
+        await readFace();
+        $("studioStatus").textContent = `Layout applied to ${studioFace.face_id}.`;
+      } catch (error) {
+        $("studioStatus").textContent = error.message;
+      } finally {
+        $("applyFaceStudio").disabled = false;
+        $("reloadFaceStudio").disabled = false;
+        $("studioEditor").inert = false;
+        $("importFaceStudio").disabled = false;
+      }
+    };
+    $("exportFaceStudio").onclick = () => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify({version:1, layout:studioRows}, null, 2)], {type:"application/json"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = studioFace.face_id + "-layout.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    $("importFaceStudio").onchange = async () => {
+      const input = $("importFaceStudio"), file = input.files[0];
+      if (!file) return;
+      try {
+        if (file.size > 4096) throw Error("Layout JSON must be under 4 KB.");
+        const data = JSON.parse(await file.text());
+        if (data?.version !== 1 || !validStudioRows(data.layout)) throw Error("Invalid face layout.");
+        studioRows = data.layout;
+        studioSelectFields();
+        $("studioStatus").textContent = "Imported layout. Apply it to save it to the TomTom.";
+      } catch (error) {
+        $("studioStatus").textContent = error.message;
+      } finally { input.value = ""; }
+    };
     $("face").addEventListener("change", () => {
+      clearStagedPreset();
       const preset = FACE_PRESETS[$("face").value];
       if (preset) {
         $("layout").value = preset.layout || "custom";
@@ -1758,7 +2182,7 @@
       drawActivePreviews();
     });
     for (const id of ["layout", "hourOnly", "blinkColon"]) {
-      $(id).addEventListener("change", drawActivePreviews);
+      $(id).addEventListener("change", () => { clearStagedPreset(); drawActivePreviews(); });
     }
     action("applyLayout", async () => {
       await cmd(`face-set layout ${$("layout").value}`);
@@ -1767,19 +2191,69 @@
       await readFace();
     });
     action("selectFace", async () => { await cmd(`face ${$("face").value}`); await readFace(); await refresh(); });
-    document.querySelectorAll("[data-preset]").forEach(button => action(button.id, async () => {
-      const [face, layout, theme] = button.dataset.preset.split(",");
-      document.querySelectorAll("[data-preset]").forEach(b => b.classList.toggle("active-choice", b === button));
+    let stagedPreset = null;
+    function clearStagedPreset() {
+      stagedPreset = null;
+      $("applyClockPreset").disabled = true;
+      document.querySelectorAll("[data-preset]").forEach(b => { b.setAttribute("aria-pressed", "false"); b.classList.remove("active-choice"); });
+    }
+    document.querySelectorAll("[data-cycle]").forEach(button => button.addEventListener("click", () => {
+      const [id, step] = button.dataset.cycle.split(",");
+      const field = $(id);
+      field.selectedIndex = (field.selectedIndex + Number(step) + field.options.length) % field.options.length;
+      field.dispatchEvent(new Event("change"));
+    }));
+    $("previewTheme").addEventListener("change", () => { clearStagedPreset(); drawActivePreviews(); });
+    for (const id of ["previewAppearance", "previewClockFormat"]) $(id).addEventListener("change", drawActivePreviews);
+    action("applyPreviewStyle", async () => {
+      const appearance = $("previewAppearance").value, format = $("previewClockFormat").value;
+      if (appearance !== "") await cmd(`feature appearance ${appearance}`);
+      if (format !== "") await cmd(`clock-format ${format}`);
+      $("previewAppearance").value = "";
+      $("previewClockFormat").value = "";
+      await refresh();
+    });
+    action("applyPreviewTheme", async () => {
+      const theme = $("previewTheme").value;
+      if (theme) {
+        await cmd(`theme ${theme}`);
+        await refresh();
+        $("previewTheme").value = "";
+        drawActivePreviews();
+      }
+    });
+    document.querySelectorAll("[data-preset]").forEach(button => button.addEventListener("click", () => {
+      clearStagedPreset();
+      stagedPreset = button.dataset.preset.split(",");
+      const [face, layout, theme] = stagedPreset;
+      button.setAttribute("aria-pressed", "true");
+      button.classList.add("active-choice");
       $("face").value = face;
       $("layout").value = layout;
-      if (lastStatus) lastStatus.theme = theme;
+      $("hourOnly").checked = !!FACE_PRESETS[face]?.hour_only;
+      $("blinkColon").checked = !!FACE_PRESETS[face]?.blink;
+      $("previewTheme").value = theme;
+      $("applyClockPreset").disabled = false;
       drawActivePreviews();
+      $("appearancePreviewCanvas").scrollIntoView?.({block:"nearest"});
+    }));
+    $("applyClockPreset").onclick = async () => {
+      $("applyClockPreset").disabled = true;
+      try {
+      if (!stagedPreset) return;
+      const [face, layout, theme] = stagedPreset;
       await cmd(`face ${face}`);
       await cmd(`face-set layout ${layout}`);
       await cmd(`theme ${theme}`);
+      clearStagedPreset();
       await readFace();
       await refresh();
-    }));
+      show("Preset applied.");
+      } catch (error) {
+        $("applyClockPreset").disabled = !stagedPreset;
+        show(error.message, true);
+      }
+    };
     action("readFace", readFace);
     action("saveFace", async () => {
       for (const [key, oldValue] of Object.entries(faceData)) {
@@ -1868,37 +2342,108 @@
         $("media_status").checked = !!config.media_status;
         syncConnectionModeUI();
         renderOverviewServices();
+        const initial = parseRoute(initialPage);
+        if (initial && initial.page !== "dashboard") setView(initial.page, initial.section);
         drawActivePreviews();
         try { await refresh(); } catch (error) {
           $("status").textContent = error.message;
           $("sidebarDot").className = "status-dot warn";
         }
         try { await loadIntegrations(); } catch (error) { show(error.message, true); }
-        try { await loadWallpaper(); } catch (error) { /* wallpaper optional */ }
-        { const r = parseRoute(initialPage); if (r) setView(r.page, r.section); }
       } catch (error) { show(error.message, true); }
     })();
 
     let wpState = { config: { mode: "pc", color: "000000" }, history: [], presets: [], pc_available: false, active_preview: "" };
-    let wpPreviewImg = null;
+    let wpPreviewImg = null, wpLiveImg = null, wpLiveConfig = null, wpDisplayConfig = {};
+    let wpGalleryRequest = null, wpLiveRequest = null, wpDraftRequest = null;
+    let wpLiveKey = "", wpThumbsReady = false, wpImageGeneration = 0;
+    let previewDetailKey = "", previewDetails = null;
+    document.querySelectorAll("input[type=checkbox]").forEach(input => input.setAttribute("role", "switch"));
+    document.addEventListener("visibilitychange", () => { syncWallpaperVisibility(); if (!document.hidden) drawActivePreviews(); });
+
+    function wallpaperVisible() {
+      return !!window.document && !document.hidden && activeViewName() === "appearance" &&
+        !document.querySelector('[data-section-panel="wallpaper"]').hidden;
+    }
+    function syncPreviewDetails(s) {
+      if (!s || document.hidden || (activeViewName() !== "dashboard" && activeViewName() !== "appearance")) return;
+      const key = (s.face || "") + "/" + (s.theme || "");
+      if (key === previewDetailKey || previewDetails === key) return;
+      previewDetails = key;
+      liveFace = liveTheme = null;
+      Promise.allSettled([cmd("face-get"), cmd("theme-get")]).then(results => {
+        if (previewDetails !== key) return;
+        previewDetails = null;
+        if (!window.document || document.hidden || (activeViewName() !== "dashboard" && activeViewName() !== "appearance")) return;
+        previewDetailKey = key;
+        if (results[0].status === "fulfilled") try { liveFace = JSON.parse(results[0].value); } catch {}
+        if (results[1].status === "fulfilled") try { liveTheme = JSON.parse(results[1].value); } catch {}
+        drawActivePreviews();
+      });
+    }
+    function syncWallpaperVisibility() {
+      if (wallpaperVisible()) {
+        wpLiveRequest?.abort();
+        wpLiveRequest = null;
+        wpLiveImg = null; wpLiveConfig = null; wpLiveKey = "";
+        if (!wpThumbsReady && !wpGalleryRequest) wpRefreshOnShow();
+        return;
+      }
+      if (wpThumbsReady || wpGalleryRequest) {
+        wpGalleryRequest?.abort(); wpGalleryRequest = null;
+        wpDraftRequest?.abort(); wpDraftRequest = null;
+        clearTimeout(wpDryTimer); wpDrySeq++;
+        wpImageGeneration++;
+        wpPreviewImg = null;
+        wpState = {...wpState, history: [], presets: [], active_preview: "", pc_preview: ""};
+        $("wallpaperPresetsGrid").replaceChildren();
+        $("wallpaperHistoryGrid").replaceChildren();
+        $("wallpaperChoice").replaceChildren();
+        wpThumbsReady = false;
+      }
+      const view = activeViewName();
+      if (document.hidden || (view !== "dashboard" && view !== "appearance") || !lastStatus?.wallpaper_active) {
+        wpLiveRequest?.abort(); wpLiveRequest = null;
+        wpLiveImg = null; wpLiveConfig = null; wpLiveKey = "";
+        return;
+      }
+      const key = String(lastStatus.wallpaper_hash || "active");
+      if (wpLiveKey === key || wpLiveRequest) return;
+      const request = new AbortController();
+      wpLiveRequest = request;
+      api("/wallpaper", {operation:"active"}, request.signal).then(raw => {
+        if (request.signal.aborted) return;
+        const result = JSON.parse(raw);
+        wpLiveConfig = result.config;
+        wpLiveKey = key;
+        if (result.active_preview) {
+          const im = new Image();
+          im.onload = () => { if (wpLiveKey === key && !request.signal.aborted) { wpLiveImg = im; drawActivePreviews(); } };
+          im.src = result.active_preview;
+        }
+      }).catch(() => {}).finally(() => { if (wpLiveRequest === request) wpLiveRequest = null; });
+    }
     let wpImg = null, wpName = "Custom wallpaper", wpPanX = 0, wpPanY = 0, wpZoom = 1, wpDim = 1, wpDragging = false, wpDragX = 0, wpDragY = 0;
 
     function updateWallpaperPreviewImage(src) {
-      if (!src) {
-        wpPreviewImg = null;
-        drawActivePreviews();
-        return;
+      const generation = ++wpImageGeneration;
+      wpPreviewImg = null;
+      if (src) {
+        const im = new Image();
+        im.onload = () => {
+          if (generation !== wpImageGeneration || !wallpaperVisible()) return;
+          wpPreviewImg = im;
+          drawActivePreviews();
+        };
+        im.src = src;
       }
-      const im = new Image();
-      im.onload = () => { wpPreviewImg = im; drawActivePreviews(); };
-      im.src = src;
+      drawActivePreviews();
     }
 
     function syncWallpaperPanels() {
       const mode = $("wallpaperMode").value;
       $("wallpaperColorWrap").style.display = mode === "color" ? "" : "none";
       $("wallpaperPcPanel").style.display = mode === "pc" ? "" : "none";
-      $("wallpaperPresetsPanel").style.display = mode === "preset" ? "" : "none";
       $("wallpaperCustomPanel").style.display = mode === "custom" ? "" : "none";
       $("syncPcWallpaper").style.display = mode === "pc" ? "" : "none";
     }
@@ -1931,50 +2476,96 @@
       drawWallpaperCanvas();
     }
 
-    function renderWallpaperLists() {
-      const pGrid = $("wallpaperPresetsGrid");
-      pGrid.innerHTML = "";
-      if (!wpState.presets || !wpState.presets.length) {
-        pGrid.innerHTML = '<div class="help">No built-in presets loaded yet.</div>';
-      } else {
-        wpState.presets.forEach(p => {
-          const card = document.createElement("button");
-          card.type = "button";
-          card.className = "button";
-          card.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:6px;height:auto;text-align:left";
-          card.innerHTML = '<img style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px"><span style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%"></span>';
-          card.querySelector("img").src = p.preview;
-          card.querySelector("span").textContent = p.name;
-          card.onclick = () => { wpSel.preset = p.name; $("wallpaperMode").value = "preset"; syncWallpaperPanels(); wpStage(); };
-          pGrid.appendChild(card);
-        });
-      }
-
-      const hGrid = $("wallpaperHistoryGrid");
-      hGrid.innerHTML = "";
-      if (!wpState.history || !wpState.history.length) {
-        hGrid.innerHTML = '<div class="help">No custom wallpapers saved yet (stores last 5).</div>';
-      } else {
-        wpState.history.forEach(item => {
-          const wrap = document.createElement("div");
-          wrap.style.cssText = "background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:6px";
-          wrap.innerHTML = '<img style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px"><div style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div><div style="display:flex;gap:4px"><button type="button" class="button primary" style="flex:1;padding:4px 6px;font-size:11px">Use</button><button type="button" class="button" style="padding:4px 6px;font-size:11px">×</button></div>';
-          wrap.querySelector("img").src = item.preview;
-          wrap.querySelector("div").textContent = item.name;
-          const btns = wrap.querySelectorAll("button");
-          btns[0].onclick = () => { wpSel.custom_id = item.id; wpImg = null; drawWallpaperCanvas(); $("wallpaperMode").value = "custom"; syncWallpaperPanels(); wpStage(); };
-          btns[1].onclick = async () => {
-            try {
-              await api("/wallpaper", { operation: "delete", delete_id: item.id });
-              const keep = wpDirty; const sel = Object.assign({}, wpSel);
-              await loadWallpaper();
-              if (keep) { Object.assign(wpSel, sel); wpStage(); }
-            } catch (e) { show(e.message, true); }
-          };
-          hGrid.appendChild(wrap);
-        });
-      }
+    function wallpaperChoices() {
+      return [
+        {mode:"pc", id:"", name:"PC wallpaper", preview:wpState.pc_preview},
+        {mode:"color", id:"", name:"Solid colour"},
+        ...(wpState.presets || []).map(item => ({mode:"preset", id:item.name, name:wallpaperPresetName(item.name), preview:item.preview})),
+        ...(wpState.history || []).map(item => ({mode:"custom", id:item.id, name:item.name, preview:item.preview}))
+      ];
     }
+    function wallpaperPresetName(name) {
+      return name.replace(/^\d+-|\.[^.]+$/g, "").replaceAll("-", " ").replace(/\b\w/g, letter => letter.toUpperCase());
+    }
+    function selectWallpaperChoice(choice) {
+      if (!choice) return;
+      $("wallpaperMode").value = choice.mode;
+      if (choice.mode === "preset") wpSel.preset = choice.id;
+      if (choice.mode === "custom") {
+        wpSel.custom_id = choice.id;
+        wpImg = null;
+        drawWallpaperCanvas();
+      }
+      syncWallpaperPanels();
+      wpStage();
+    }
+    function updateWallpaperChoices() {
+      const mode = $("wallpaperMode").value;
+      const id = mode === "preset" ? wpSel.preset || wpState.presets?.[0]?.name :
+        mode === "custom" ? (wpImg ? null : wpSel.custom_id) : "";
+      const choices = wallpaperChoices();
+      $("wallpaperChoice").selectedIndex = choices.findIndex(choice => choice.mode === mode && choice.id === id);
+      document.querySelectorAll("[data-wallpaper-mode]").forEach(button => {
+        button.setAttribute("aria-pressed", String(mode === button.dataset.wallpaperMode && id === button.dataset.wallpaperId));
+      });
+    }
+    function renderWallpaperLists() {
+      const choices = wallpaperChoices();
+      $("wallpaperChoice").replaceChildren(...choices.map(choice => new Option(choice.name)));
+      for (const [mode, gridId, empty] of [
+        ["preset","wallpaperPresetsGrid","No presets available"],
+        ["custom","wallpaperHistoryGrid","No saved custom wallpapers"]
+      ]) {
+        const grid = $(gridId);
+        grid.replaceChildren();
+        for (const choice of choices.filter(item => item.mode === mode)) {
+          const tile = document.createElement("div");
+          tile.className = "gallery-item";
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button";
+          button.dataset.wallpaperMode = mode;
+          button.dataset.wallpaperId = choice.id;
+          const img = new Image();
+          img.alt = "";
+          img.loading = "lazy";
+          img.decoding = "async";
+          const title = document.createElement("span");
+          title.textContent = choice.name;
+          if (choice.preview) img.src = choice.preview;
+          button.append(img, title);
+          button.onclick = () => selectWallpaperChoice(choice);
+          tile.append(button);
+          if (mode === "custom") {
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "button gallery-delete";
+            remove.textContent = "×";
+            remove.setAttribute("aria-label", "Delete " + choice.name);
+            remove.onclick = async () => {
+              try {
+                await api("/wallpaper", { operation: "delete", delete_id: choice.id });
+                await loadWallpaper(wpDirty);
+              } catch (e) { show(e.message, true); }
+            };
+            tile.append(remove);
+          }
+          grid.append(tile);
+        }
+        if (!grid.children.length) {
+          const message = document.createElement("span");
+          message.className = "help";
+          message.textContent = empty;
+          grid.append(message);
+        }
+      }
+      updateWallpaperChoices();
+    }
+    $("wallpaperChoice").onchange = () => selectWallpaperChoice(wallpaperChoices()[$("wallpaperChoice").selectedIndex]);
+    for (const [id, step] of [["previousWallpaper",-1],["nextWallpaper",1]]) $(id).onclick = () => {
+      const choices = wallpaperChoices(), index = $("wallpaperChoice").selectedIndex;
+      selectWallpaperChoice(choices[index < 0 ? (step > 0 ? 0 : choices.length - 1) : (index + step + choices.length) % choices.length]);
+    };
 
     const wpSel = { preset: "", custom_id: "" };
     let wpDirty = false, wpInvalid = false, wpDryTimer = 0, wpDrySeq = 0;
@@ -1996,7 +2587,7 @@
       $("discardWallpaper").disabled = !wpDirty;
       $("restoreWallpaper").disabled = !wpState.can_restore || wpDirty;
     }
-    function wpBuildPayload() {
+    function wpBuildPayload(includeImage = true) {
       const mode = $("wallpaperMode").value;
       const payload = {
         mode,
@@ -2008,7 +2599,10 @@
         slideshow_minutes: Number($("wallpaperSlideshow").value || 0),
       };
       if (mode === "custom") {
-        if (wpImg) { payload.name = wpName; payload.image_base64 = $("wallpaperCanvas").toDataURL("image/png"); }
+        if (wpImg) {
+          payload.name = wpName;
+          if (includeImage) payload.image_base64 = $("wallpaperCanvas").toDataURL("image/png");
+        }
         else if (wpSel.custom_id) payload.custom_id = wpSel.custom_id;
         else throw Error("Choose an image or pick one from your recent custom wallpapers.");
       } else if (mode === "preset") {
@@ -2021,28 +2615,50 @@
     /* Staging never touches the TomTom: it asks the hub for a dry-run render. */
     function wpStage() {
       wpDirty = true; wpInvalid = true; wpUpdateButtons();
+      updateWallpaperChoices();
+      try {
+        wpDisplayConfig = wpBuildPayload(false);
+        const choice = wallpaperChoices()[$("wallpaperChoice").selectedIndex];
+        const saved = choice?.mode === wpState.config?.mode && !wpImg ? wpState.active_preview : "";
+        updateWallpaperPreviewImage(choice?.preview || saved || "");
+      } catch {}
+      wpDraftRequest?.abort();
       clearTimeout(wpDryTimer);
       const seq = ++wpDrySeq;
       wpDryTimer = setTimeout(async () => {
+        if (!wallpaperVisible()) return;
+        const request = new AbortController();
+        wpDraftRequest = request;
         try {
-          const res = JSON.parse(await api("/wallpaper", Object.assign(wpBuildPayload(), { dry_run: true })));
-          if (seq !== wpDrySeq) return;
+          const res = JSON.parse(await api("/wallpaper", Object.assign(wpBuildPayload(), { dry_run: true }), request.signal));
+          if (seq !== wpDrySeq || request.signal.aborted) return;
           wpInvalid = false;
           updateWallpaperPreviewImage(res.active_preview || "");
           wpSetStatus("Preview only. Not on your TomTom yet; press \u201cApply to TomTom\u201d to use it.");
         } catch (e) {
-          if (seq !== wpDrySeq) return;
+          if (seq !== wpDrySeq || request.signal.aborted) return;
           wpInvalid = true; wpSetStatus(e.message, true);
-        }
+        } finally { if (wpDraftRequest === request) wpDraftRequest = null; }
         wpUpdateButtons();
       }, 350);
     }
-    function wpRefreshOnShow() { if (!wpDirty) loadWallpaper().catch(e => { if (window.document) wpSetStatus(e.message, true); }); }
+    function wpRefreshOnShow() {
+      wpSetStatus("Loading wallpapers…");
+      loadWallpaper(wpDirty).catch(e => { if (e.name !== "AbortError" && wallpaperVisible()) wpSetStatus(e.message, true); });
+    }
 
-    async function loadWallpaper() {
-      const state = JSON.parse(await api("/wallpaper"));
-      if (!window.document) return;
-      wpState = state;
+    async function loadWallpaper(keepDraft = false) {
+      if (!wallpaperVisible()) return;
+      wpGalleryRequest?.abort();
+      const request = new AbortController();
+      wpGalleryRequest = request;
+      try {
+        const state = JSON.parse(await api("/wallpaper", undefined, request.signal));
+        if (request.signal.aborted || !wallpaperVisible()) return;
+        wpState = state;
+        wpThumbsReady = true;
+      } finally { if (wpGalleryRequest === request) wpGalleryRequest = null; }
+      if (keepDraft) { renderWallpaperLists(); wpStage(); return; }
       const c = wpState.config || { mode: "color", color: "000000" };
       wpSel.preset = c.preset || ""; wpSel.custom_id = c.custom_id || "";
       $("wallpaperMode").value = c.mode || "pc";
@@ -2056,18 +2672,24 @@
       $("wallpaperDayNight").checked = !!c.day_night_auto;
       $("wallpaperNightDim").value = c.night_dim_percent || 45;
       $("wallpaperSlideshow").value = String(c.slideshow_minutes || 0);
-      $("wallpaperPcPanel").textContent = wpState.pc_available
-        ? "PC desktop wallpaper detected. FractureOS syncs it automatically when paired or updated."
-        : "PC desktop wallpaper could not be read automatically on this host; choose Solid colour, Preset, or Custom.";
+      $("wallpaperPcPanel").textContent = c.remote_pc
+        ? "The Windows companion sends the current wallpaper. The hub keeps the last copy for when the PC is unavailable."
+        : wpState.pc_available
+          ? "PC desktop wallpaper detected. FractureOS syncs it automatically."
+          : wpState.pc_cached
+            ? "Using the last saved PC wallpaper."
+            : "No PC wallpaper available yet.";
       clearTimeout(wpDryTimer); wpDrySeq++; wpDirty = false; wpInvalid = false;
       syncWallpaperPanels();
       renderWallpaperLists();
       drawWallpaperCanvas();
+      wpDisplayConfig = c;
       updateWallpaperPreviewImage(wpState.active_preview || "");
       wpSetStatus(wpSavedStatus());
       wpUpdateButtons();
     }
 
+    $("wallpaperContrast").addEventListener("change", drawActivePreviews);
     $("wallpaperMode").addEventListener("change", () => { syncWallpaperPanels(); wpStage(); });
     $("wallpaperColor").addEventListener("input", wpStage);
     $("wallpaperStyleDim").addEventListener("input", () => { $("wallpaperStyleDimVal").textContent = $("wallpaperStyleDim").value + "%"; wpStage(); });

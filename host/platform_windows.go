@@ -280,6 +280,7 @@ func runTray(openDashboard bool) error {
 	tempDone := make(chan struct{})
 	notificationDone := make(chan struct{})
 	hubDone := make(chan struct{})
+	wallpaperDone := make(chan struct{})
 	defer func() {
 		stopMedia()
 		<-mediaDone
@@ -287,6 +288,7 @@ func runTray(openDashboard bool) error {
 		<-tempDone
 		<-notificationDone
 		<-hubDone
+		<-wallpaperDone
 	}()
 	go func() { defer close(mediaDone); localMediaSupervisor(mediaContext) }()
 	// The tray owns the only Windows audio supervisor. In Direct USB mode the
@@ -296,6 +298,7 @@ func runTray(openDashboard bool) error {
 	go func() { defer close(tempDone); windowsTemperatureSupervisor(mediaContext) }()
 	go func() { defer close(notificationDone); windowsNotificationSupervisor(mediaContext) }()
 	go func() { defer close(hubDone); directHubSupervisor(mediaContext) }()
+	go func() { defer close(wallpaperDone); remotePCWallpaperSupervisor(mediaContext) }()
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 	icon := appIcon(instance)
 	var data notify

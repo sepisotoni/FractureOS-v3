@@ -25,6 +25,8 @@ const (
 	noticeLifetime     = 30 * time.Second
 )
 
+const notificationListEditLimit = 64*(512+2) + 1
+
 func validNoticeID(id string) bool {
 	if len(id) != 16 || strings.ToLower(id) != id {
 		return false
@@ -33,9 +35,38 @@ func validNoticeID(id string) bool {
 	return err == nil
 }
 
+func notificationAppList(value string) []string {
+	var apps []string
+	for _, line := range strings.Split(value, "\n") {
+		if name := strings.TrimSpace(line); name != "" {
+			apps = append(apps, name)
+		}
+	}
+	return apps
+}
+
+func notificationListSummary(value string) string {
+	apps := notificationAppList(value)
+	if len(apps) == 0 {
+		return "No apps listed"
+	}
+	text := strings.Join(apps[:min(3, len(apps))], ", ")
+	if len(apps) > 3 {
+		text += fmt.Sprintf(" +%d more", len(apps)-3)
+	}
+	return text
+}
+
+func validQuietTimes(start, end string) bool {
+	from, startOK := clockMinutes(start)
+	to, endOK := clockMinutes(end)
+	return startOK && endOK && from != to
+}
+
 func validNoticePush(options, payload string) bool {
 	fields := strings.Split(options, ",")
-	if len(fields) != 3 || !validNoticeID(fields[2]) || (fields[1] != "0" && fields[1] != "1") {
+	if (len(fields) != 3 && len(fields) != 4) || !validNoticeID(fields[2]) ||
+		(len(fields) == 4 && !validNoticeID(fields[3])) || (fields[1] != "0" && fields[1] != "1") {
 		return false
 	}
 	seconds, err := strconv.Atoi(fields[0])

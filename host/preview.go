@@ -4,6 +4,7 @@ package main
 // It never asks the device to capture its framebuffer.
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -48,24 +49,27 @@ func previewAssetSize(kind string) int {
 	}
 	return 0
 }
-func downloadPreviewAsset(address, kind string) ([]byte, error) {
+func downloadPreviewAsset(ctx context.Context, address, kind string) ([]byte, error) {
 	size := previewAssetSize(kind)
 	if size == 0 {
 		return nil, errors.New("unknown preview asset")
 	}
-	return previewTelnet(address, func(t *telnet) ([]byte, error) {
+	return previewTelnet(ctx, address, func(t *telnet) ([]byte, error) {
 		return readPreviewChunks(t, size, func(at, _ int) string {
 			return fmt.Sprintf("/bin/sh /mnt/sdcard/fracture-v3/control.sh preview-asset %s %d", kind, at)
 		})
 	})
 }
 
-func previewTelnet(address string, transfer func(*telnet) ([]byte, error)) ([]byte, error) {
-	c, e := net.DialTimeout("tcp", net.JoinHostPort(address, devicePort), 3*time.Second)
+func previewTelnet(ctx context.Context, address string, transfer func(*telnet) ([]byte, error)) ([]byte, error) {
+	dialer := net.Dialer{Timeout: 3 * time.Second}
+	c, e := dialer.DialContext(ctx, "tcp", net.JoinHostPort(address, devicePort))
 	if e != nil {
 		return nil, e
 	}
 	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+	defer stop()
 	_ = c.SetDeadline(time.Now().Add(25 * time.Second))
 	t := telnet{c: c}
 	if _, e = t.readUntil(regexp.MustCompile(`login: *$`)); e != nil {
@@ -101,10 +105,10 @@ func readPreviewChunks(t *telnet, size int, command func(int, int) string) ([]by
 	return data, nil
 }
 
-func captureTomTomScreen(address string) ([]byte, error) {
+func captureTomTomScreen(ctx context.Context, address string) ([]byte, error) {
 	const header = "P6\n320 240\n255\n"
 	const width, height = 320, 240
-	data, err := previewTelnet(address, func(t *telnet) ([]byte, error) {
+	data, err := previewTelnet(ctx, address, func(t *telnet) ([]byte, error) {
 		if out, err := t.command("/bin/sh /mnt/sdcard/fracture-v3/control.sh capture"); err != nil || strings.TrimSpace(out) != "OK" {
 			return nil, errors.New("device capture failed")
 		}
@@ -164,7 +168,7 @@ func registerPreview(mux *http.ServeMux, b *Broker, token string) {
 				http.Error(w, "a TomTom capture is already running", 429)
 				return
 			}
-			data, err := captureTomTomScreen(b.device)
+			data, err := captureTomTomScreen(r.Context(), b.device)
 			capture.Unlock()
 			if err != nil {
 				http.Error(w, "could not read the TomTom screen: "+err.Error(), 502)
@@ -172,7 +176,7 @@ func registerPreview(mux *http.ServeMux, b *Broker, token string) {
 			}
 			reply.Data = data
 		} else if q.Operation == "asset" && previewAssetSize(q.Kind) > 0 && q.Hash != 0 {
-			data, e := downloadPreviewAsset(b.device, q.Kind)
+			data, e := downloadPreviewAsset(r.Context(), b.device, q.Kind)
 			if e != nil {
 				http.Error(w, "preview asset unavailable", 502)
 				return
@@ -199,7 +203,7 @@ type homePreviewPacket struct {
 	AtlasHash, FontHash, NoticeHash, WallpaperHash uint32
 }
 
-func previewCachedAsset(c Config, kind string, hash uint32) ([]byte, error) {
+func previewCachedAsset(ctx context.Context, c Config, kind string, hash uint32) ([]byte, error) {
 	if hash == 0 {
 		return nil, nil
 	}
@@ -211,7 +215,7 @@ func previewCachedAsset(c Config, kind string, hash uint32) ([]byte, error) {
 			return data, nil
 		}
 	}
-	raw, e := hubRequest(c, "/api/preview", previewRequest{Operation: "asset", Kind: kind, Hash: hash})
+	raw, e := hubRequestContext(ctx, c, "/api/preview", previewRequest{Operation: "asset", Kind: kind, Hash: hash})
 	if e != nil {
 		return nil, e
 	}
@@ -234,18 +238,18 @@ func previewCachedAsset(c Config, kind string, hash uint32) ([]byte, error) {
 	}
 	return reply.Data, nil
 }
-func fetchHomePreview(c Config, previous homePreviewPacket) (homePreviewPacket, error) {
-	packet, err := fetchHomePreviewOnce(c, previous)
+func fetchHomePreviewContext(ctx context.Context, c Config, previous homePreviewPacket) (homePreviewPacket, error) {
+	packet, err := fetchHomePreviewOnce(ctx, c, previous)
 	if err == nil && time.Since(packet.Received) > time.Second {
-		if fresh, freshErr := fetchHomePreviewOnce(c, packet); freshErr == nil {
+		if fresh, freshErr := fetchHomePreviewOnce(ctx, c, packet); freshErr == nil {
 			return fresh, nil
 		}
 	}
 	return packet, err
 }
 
-func fetchHomePreviewOnce(c Config, previous homePreviewPacket) (homePreviewPacket, error) {
-	raw, e := hubRequest(c, "/api/preview", previewRequest{Operation: "model"})
+func fetchHomePreviewOnce(ctx context.Context, c Config, previous homePreviewPacket) (homePreviewPacket, error) {
+	raw, e := hubRequestContext(ctx, c, "/api/preview", previewRequest{Operation: "model"})
 	if e != nil {
 		return homePreviewPacket{}, e
 	}
@@ -276,24 +280,79 @@ func fetchHomePreviewOnce(c Config, previous homePreviewPacket) (homePreviewPack
 	}
 	if packet.AtlasHash == previous.AtlasHash {
 		packet.Atlas = previous.Atlas
-	} else if packet.Atlas, e = previewCachedAsset(c, "atlas", packet.AtlasHash); e != nil {
+	} else if packet.Atlas, e = previewCachedAsset(ctx, c, "atlas", packet.AtlasHash); e != nil {
 		return homePreviewPacket{}, e
 	}
 	if packet.FontHash == previous.FontHash {
 		packet.Font = previous.Font
-	} else if packet.Font, e = previewCachedAsset(c, "font", packet.FontHash); e != nil {
+	} else if packet.Font, e = previewCachedAsset(ctx, c, "font", packet.FontHash); e != nil {
 		return homePreviewPacket{}, e
 	}
 	if packet.NoticeHash == previous.NoticeHash {
 		packet.Notice = previous.Notice
-	} else if packet.Notice, e = previewCachedAsset(c, "notice", packet.NoticeHash); e != nil {
+	} else if packet.Notice, e = previewCachedAsset(ctx, c, "notice", packet.NoticeHash); e != nil {
 		return homePreviewPacket{}, e
 	}
 	if packet.WallpaperHash == previous.WallpaperHash {
 		packet.Wallpaper = previous.Wallpaper
-	} else if packet.Wallpaper, e = previewCachedAsset(c, "wallpaper", packet.WallpaperHash); e != nil {
+	} else if packet.Wallpaper, e = previewCachedAsset(ctx, c, "wallpaper", packet.WallpaperHash); e != nil {
 		packet.Wallpaper = nil
 		packet.WallpaperHash = 0
 	}
 	return packet, nil
+}
+
+// Compile the selected bundled face and theme into the shared renderer model.
+type clockSample struct {
+	face, theme        string
+	appearance, offset int
+	format, hourAtZero int
+}
+
+func readClockSample(dir string, choice clockSample) (homePreviewPacket, error) {
+	face, err := os.ReadFile(filepath.Join(dir, "faces", choice.face+".face"))
+	if err != nil {
+		return homePreviewPacket{}, err
+	}
+	theme, err := os.ReadFile(filepath.Join(dir, "themes", choice.theme+".theme"))
+	if err != nil {
+		return homePreviewPacket{}, err
+	}
+	now := time.Now()
+	var model strings.Builder
+	fmt.Fprintf(&model, "FPR1\nnow=%d\noffset=%d\nface=%s\nappearance=%d\nclock_format=%d\nalarm_hour=-1\nface.weight=1\n", now.Unix(), choice.offset, choice.face, choice.appearance, choice.format)
+	atlas := ""
+	for _, line := range strings.Split(string(face), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.HasPrefix(key, "#") || key == "layout" {
+			continue
+		}
+		if key == "atlas" {
+			atlas = value
+		}
+		fmt.Fprintf(&model, "face.%s=%s\n", key, value)
+	}
+	if choice.hourAtZero >= 0 {
+		fmt.Fprintf(&model, "face.hour_only=%d\n", choice.hourAtZero)
+	}
+	for _, line := range strings.Split(string(theme), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "#") && strings.Contains(line, "=") {
+			fmt.Fprintf(&model, "theme.%s\n", line)
+		}
+	}
+	model.WriteString("END\n")
+
+	if filepath.Base(atlas) != atlas || filepath.Ext(atlas) != ".pgm" {
+		return homePreviewPacket{}, errors.New("Invalid face atlas")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "faces", atlas))
+	if err != nil {
+		return homePreviewPacket{}, err
+	}
+	pixels, ok := bytes.CutPrefix(data, []byte("P5\n1000 170\n255\n"))
+	if !ok || len(pixels) != previewAssetSize("atlas") {
+		return homePreviewPacket{}, errors.New("Invalid face atlas")
+	}
+	return homePreviewPacket{Model: model.String(), Atlas: pixels, AtlasHash: assetHash(pixels), Received: now}, nil
 }

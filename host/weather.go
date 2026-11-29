@@ -54,12 +54,8 @@ func validateIntegrations(w WeatherConfig, n NotificationConfig) error {
 			return errors.New("application name must contain 1 to 512 bytes")
 		}
 	}
-	if n.QuietHoursEnabled {
-		start, startOK := clockMinutes(n.QuietStart)
-		end, endOK := clockMinutes(n.QuietEnd)
-		if !startOK || !endOK || start == end {
-			return errors.New("quiet hours must use different 24-hour times such as 22:00 and 07:00")
-		}
+	if n.QuietHoursEnabled && !validQuietTimes(n.QuietStart, n.QuietEnd) {
+		return errors.New("quiet hours must use different 24-hour times such as 22:00 and 07:00")
 	}
 	return nil
 }

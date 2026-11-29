@@ -112,7 +112,11 @@ func (t *telnet) command(command string) (string, error) {
 	return body, nil
 }
 func deviceCommandsContext(ctx context.Context, address string, commands []string) (string, error) {
-	if len(commands) == 0 || len(commands) > 16 {
+	return sendDeviceCommands(ctx, address, commands, nil)
+}
+
+func sendDeviceCommands(ctx context.Context, address string, commands []string, clock *mediaClockSample) (string, error) {
+	if len(commands) == 0 || len(commands) > 16 || (clock != nil && len(commands) == 16) {
 		return "", fmt.Errorf("invalid command batch")
 	}
 	for _, command := range commands {
@@ -141,6 +145,9 @@ func deviceCommandsContext(ctx context.Context, address string, commands []strin
 	}
 	if _, err = t.command("stty -echo; PS1=''; PS2=''"); err != nil {
 		return "", err
+	}
+	if clock != nil {
+		commands = append(commands, clock.command(time.Now()))
 	}
 	var cmd bytes.Buffer
 	for index, command := range commands {
@@ -174,7 +181,8 @@ func uploadDevicePayload(address string, data []byte, kind int) error {
 	return uploadDevicePayloadContext(context.Background(), address, data, kind)
 }
 func uploadDevicePayloadContext(ctx context.Context, address string, data []byte, kind int) error {
-	if (kind == 0 && len(data) != 18432) || (kind == 1 && len(data) != 4608) || (kind == 2 && (len(data) < 32 || len(data) > 8192)) || (kind == 3 && len(data) != 153600) || kind < 0 || kind > 3 {
+	if (kind == 0 && len(data) != 18432) || (kind == 1 && len(data) != 4608) || (kind == 2 && (len(data) < 32 || len(data) > 8192)) || (kind == 3 && len(data) != 153600) ||
+		(kind == wallpaperGalleryTransfer && ((len(data)-2)%wallpaperThumbSize != 0 || len(data) < 2+4*wallpaperThumbSize || len(data) > 2+(4+maxCustomWallpapers)*wallpaperThumbSize)) || kind < 0 || kind > wallpaperGalleryTransfer {
 		return fmt.Errorf("invalid artwork size")
 	}
 	dialer := net.Dialer{Timeout: 3 * time.Second}
@@ -230,6 +238,9 @@ func uploadDevicePayloadContext(ctx context.Context, address string, data []byte
 	}
 	if kind == 3 {
 		destination = "/mnt/sdcard/fracture-v3/wallpaper.rgb"
+	}
+	if kind == wallpaperGalleryTransfer {
+		destination = "/tmp/fracture-wallpaper-gallery.rgb"
 	}
 	_, err = t.command("wget -q -O " + destination + ".new 'http://" + ln.Addr().String() + "/" + key + "' && mv " + destination + ".new " + destination)
 	_, _ = c.Write([]byte("exit\r\n"))

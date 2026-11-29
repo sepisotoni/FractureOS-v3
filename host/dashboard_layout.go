@@ -23,8 +23,45 @@ func dashboardControlBounds(x, y, width, height, clientWidth int) dashboardBound
 
 const dashboardSidebarWidth = 160
 
+const (
+	dashboardDevicePage = 6 + iota
+	dashboardMediaPage
+	dashboardNewsPage
+	dashboardQuietPage
+	dashboardAgendaPage
+	dashboardAudioPage
+	dashboardTimersPage
+)
+
+var dashboardNav = [...]string{"Overview", "Device", "Appearance", "Integrations", "System", "What's new"}
+var dashboardNavPages = [...]int{0, dashboardDevicePage, 1, 3, 2, dashboardNewsPage}
+
+func dashboardNavIndex(page int) int {
+	switch page {
+	case dashboardDevicePage, dashboardQuietPage, dashboardTimersPage:
+		return 1
+	case 1:
+		return 2
+	case 3, 4, dashboardMediaPage, dashboardAgendaPage, dashboardAudioPage:
+		return 3
+	case 2, 5:
+		return 4
+	case dashboardNewsPage:
+		return 5
+	default:
+		return 0
+	}
+}
+
 func dashboardTabBounds(index, _ int) dashboardBounds {
-	return dashboardBounds{x: 12, y: 126 + index*46, width: dashboardSidebarWidth - 24, height: 38}
+	y := 126 + index*43
+	if index >= 3 {
+		y += 23
+	}
+	if index >= 4 {
+		y += 23
+	}
+	return dashboardBounds{x: 12, y: y, width: dashboardSidebarWidth - 24, height: 38}
 }
 
 func dashboardWorkspaceWidth(clientWidth int) int {

@@ -84,7 +84,13 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 - The native Windows app is built in Go using Win32 and GDI. Its clock renderer is a small C DLL shared with the TomTom. The setup program is built with Inno Setup.
 - **Clock & faces** offers hour-only display at `:00` and menu timeout. Set a positive timeout to return to Home after inactivity. A value of `0` disables this, and the active player and lyrics pages stay open.
 - **Appearance → Wallpaper** stages a preview before applying. In Direct USB, PC wallpaper follows the Windows desktop automatically. With a remote Linux hub, **Use this PC’s wallpaper** sends and saves a copy of the Windows desktop image.
+- **TomTom Settings → Display → Wallpaper** (planned for v0.1.20) lets you choose the PC wallpaper, three built-in presets, or up to five recent custom images while the hub is connected. The hub uses the last saved PC wallpaper when the desktop is unavailable. In Remote Hub mode, the running Windows companion supplies the current desktop image.
+- Browse wallpaper and clock previews before applying. On TomTom, tap to see the next preview, press Power to keep it, or hold to go back. Use the arrows beside the chooser in the web dashboard or Windows app.
+- **Face & widget studio** (planned for v0.1.20) opens from **Appearance → Clock & faces** on the web or **Clock & faces** in the Windows app. Drag the four clock digits, date and up to three widgets, resize them in the fields, or import a layout for review. **Apply layout** saves it to the active face. Export a layout to use it with another face.
+- **Apps → GPS** (planned for v0.1.20) shows location, UTC and fix age on supported Global Locate TomToms with the OpenTom GPS helper installed. The receiver runs while the page is open. Optional face widgets show the last location or UTC for five minutes after a fix.
+- The TomTom can change wallpaper brightness, night dimming and menu blur under **Settings → Display → Wallpaper style**. Find lyrics lookup and notification chimes under **Settings → Apps & alerts → Hub settings**. These controls require the hub connection and save the same preferences as the companion apps.
 - Web **Overview → View TomTom screen** captures the current display on request. The Windows Home preview renders locally. **Weather** can search for a city or town, or take coordinates directly.
+- **PC mirroring experiment** in development builds shares the Windows primary display with a paired TomTom. Open **Apps → Mirror** on the TomTom, then press **Share PC screen** in Windows **Overview**. Press Power on the TomTom or **Stop sharing** on Windows to end the session. From a Windows terminal, `fracture mirror X Y WIDTH HEIGHT` shares a rectangular region in primary-display pixels.
 - For intentional device updates, run `fracture device install` from the Linux host installation. From v0.1.19 on Windows, run `fracture.exe device install` with Python 3 and the TomTom connected over USB. The installed app fetches the matching portable ZIP and checks its published SHA-256. The portable ZIP already contains the tools. Updating the companion and updating the TomTom are separate actions.
 
 ---
@@ -119,13 +125,16 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 
 ### New in v0.1.19
 
-- **Time format** is available under TomTom **Settings**, web **Device**, and Windows **Clock & faces**. Choose 12-hour with AM/PM, 24-hour, or each face's own format. This preserves the hour-only display at `:00`.
+- **Time format** is available under TomTom **Settings → Clock**, web **Device**, and Windows **Clock & faces**. Choose 12-hour with AM/PM, 24-hour, or each face's own format. This preserves the hour-only display at `:00`.
 - **Windows dashboard** opens from the tray or Start menu. Closing the window releases its controls and preview and leaves the tray running. Use **Exit** in the tray menu to stop the app.
 - **TomTom Quick settings** opens with a tap from Home. Adjust brightness, mute notifications, or toggle Bedside. **More** opens Theme, Weather, Agenda, and Settings. Tap to move between tiles and press Power to select.
+- **TomTom Settings** (planned for v0.1.20) groups controls under **Clock**, **Display**, **Apps & alerts**, and **System**. Hold the screen to go back one level.
 - **Device → Quiet hours and bedside** sets a schedule in TomTom local time. Choose notification mute or automatic Bedside. Bedside uses its own brightness and a clean face. Timers and alarms still show visual alerts. On Windows, open **Clock & faces → Quiet hours and bedside**.
 - **Weather** shows a warning for a current condition or one expected within six hours. **Unusual conditions only** limits the home weather display to warnings. The warnings are based on Open-Meteo conditions and configured thresholds. Consult local authorities for official alerts.
 - **Integrations → Upcoming events** shows up to eight events across one to seven days from a private HTTPS ICS feed. Optional silent reminders appear before timed events while the hub and TomTom are connected. Quiet hours and manual mute also suppress those reminders.
 - **Notifications** keeps per-app filtering, display duration, manual mute, and optional chimes. Quiet hours for the TomTom also apply to forwarded webhooks.
+- In the planned 0.1.20 dashboard, open **Integrations → Notifications** to manage forwarding. **App filters** shows a summary of the allowed and blocked apps. Select **Edit**, then **Done** to review the summary and **Save notifications** to apply. **Device → Quiet hours** uses TomTom local time. The separate Windows forwarding schedule lives under **Notifications → Quiet hours · Windows PC**. Turning either schedule off keeps its saved settings for later.
+- The TomTom keeps up to five recently used notification icons in memory. A repeat icon can appear with the card, while a new icon can arrive after the text.
 - **Appearance → Wallpaper** includes day and night brightness, menu glass strength, and a solid backing for the clock digits. **Clock & faces → Custom / Crop studio** opens these controls from the Windows app.
 
 ### Essential CLI Commands
