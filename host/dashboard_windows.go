@@ -20,7 +20,6 @@ import (
 var gdi32 = syscall.NewLazyDLL("gdi32.dll")
 
 const wmWallpaperPreview = 0x8005
-const wmMirrorEnded = 0x8006
 
 type winRect struct{ Left, Top, Right, Bottom int32 }
 type winPoint struct{ X, Y int32 }
@@ -105,7 +104,7 @@ var dashboardWindowProc = syscall.NewCallback(func(window uintptr, message uint3
 	return result
 })
 
-func runDashboard(trayContext context.Context) error {
+func runDashboard(trayContext context.Context, forwarding *windowsForwarding) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	windowCtx, cancel := context.WithCancel(trayContext)
@@ -139,6 +138,8 @@ func runDashboard(trayContext context.Context) error {
 	defer gdi32.NewProc("DeleteObject").Call(borderPen)
 	accentPen, _, _ := gdi32.NewProc("CreatePen").Call(0, 1, accent)
 	defer gdi32.NewProc("DeleteObject").Call(accentPen)
+	iconPen, _, _ := gdi32.NewProc("CreatePen").Call(0, 2, accent)
+	defer gdi32.NewProc("DeleteObject").Call(iconPen)
 	font := func(height, weight int32) uintptr {
 		v, _, _ := gdi32.NewProc("CreateFontW").Call(uintptr(height), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Segoe UI"))))
 		return v
@@ -161,8 +162,8 @@ func runDashboard(trayContext context.Context) error {
 	fields := map[int]uintptr{}
 	pageIndex := 0
 	noticeSection, noticeEditor := 0, 0
-	var mirrorCancel context.CancelFunc
-	var mirrorMessage string
+	var screenSources []windowsMirrorSource
+	var audioOutputs []windowsAudioOutput
 	var renderer homeRenderer
 	defer renderer.close()
 	var preview, clockPreview homePreviewPacket
@@ -492,7 +493,7 @@ func runDashboard(trayContext context.Context) error {
 		case 2:
 			tabs = []tab{{"Clock & faces", 1}, {"Wallpaper", 25}}
 		case 3:
-			tabs = []tab{{"Weather", 3}, {"Agenda", dashboardAgendaPage}, {"Notifications", 4}, {"Media & sensors", dashboardMediaPage}, {"Audio", dashboardAudioPage}}
+			tabs = []tab{{"Weather", 3}, {"Agenda", dashboardAgendaPage}, {"Notifications", 4}, {"Media & sensors", dashboardMediaPage}, {"Forwarding", dashboardAudioPage}}
 		case 4:
 			tabs = []tab{{"Connection", 2}, {"Updates", 5}}
 		}
@@ -500,12 +501,67 @@ func runDashboard(trayContext context.Context) error {
 			button(3000+tab.page, tab.label, 25+i*166, 86, 152)
 		}
 	}
+	sourceIndex := func(id int) int {
+		index, _, _ := user32.NewProc("SendMessageW").Call(fields[id], 0x147, 0, 0)
+		return int(index)
+	}
+	loadScreenSources := func() {
+		mode := sourceIndex(4030)
+		screenSources = windowsMirrorSources(mode == 1)
+		list := fields[4031]
+		user32.NewProc("SendMessageW").Call(list, 0x14b, 0, 0)
+		for _, source := range screenSources {
+			user32.NewProc("SendMessageW").Call(list, 0x143, 0, uintptr(unsafe.Pointer(wide(source.title))))
+		}
+		if len(screenSources) == 0 {
+			user32.NewProc("SendMessageW").Call(list, 0x143, 0, uintptr(unsafe.Pointer(wide("No sources available"))))
+		}
+		user32.NewProc("SendMessageW").Call(list, 0x14e, 0, 0)
+		for _, id := range []int{4040, 4041, 4042, 4043} {
+			user32.NewProc("EnableWindow").Call(fields[id], uintptr(boolNumber(mode == 2)))
+		}
+	}
+	updateForwardingButtons := func() {
+		state := forwarding.snapshot()
+		user32.NewProc("EnableWindow").Call(fields[4034], uintptr(boolNumber(!state.running && len(screenSources) > 0)))
+		user32.NewProc("EnableWindow").Call(fields[4035], uintptr(boolNumber(state.running)))
+		user32.NewProc("EnableWindow").Call(fields[4036], uintptr(boolNumber(state.folder != "")))
+	}
+	loadAudioOutputs := func() {
+		var err error
+		audioOutputs, err = windowsAudioOutputs()
+		if err != nil {
+			audioOutputs = []windowsAudioOutput{{name: "Windows default output"}}
+		}
+		if len(audioOutputs) == 0 {
+			audioOutputs = []windowsAudioOutput{{name: "Windows default output"}}
+		}
+		if c.WindowsAudioEndpoint != "" {
+			found := false
+			for _, output := range audioOutputs {
+				found = found || output.id == c.WindowsAudioEndpoint
+			}
+			if !found {
+				audioOutputs = append(audioOutputs, windowsAudioOutput{id: c.WindowsAudioEndpoint, name: "Saved output (unavailable)"})
+			}
+		}
+		list := fields[4052]
+		user32.NewProc("SendMessageW").Call(list, 0x14b, 0, 0)
+		selected := 0
+		for i, output := range audioOutputs {
+			user32.NewProc("SendMessageW").Call(list, 0x143, 0, uintptr(unsafe.Pointer(wide(output.name))))
+			if output.id == c.WindowsAudioEndpoint {
+				selected = i
+			}
+		}
+		user32.NewProc("SendMessageW").Call(list, 0x14e, uintptr(selected), 0)
+	}
 	var buildPage func()
 	buildPage = func() {
 		if latest, err := readConfig(); err == nil {
 			c = latest
 		}
-		setHomePreviewVisible(pageIndex == 0 && mirrorCancel == nil)
+		setHomePreviewVisible(pageIndex == 0 && !forwarding.snapshot().running)
 		if pageIndex != 0 {
 			renderer.close()
 		}
@@ -540,14 +596,8 @@ func runDashboard(trayContext context.Context) error {
 			edit(210, "25", 482, 486, 86, false)
 			button(211, "Start timer", 580, 484, 134)
 			button(212, "Cancel", 726, 484, 134)
-			button(215, "Share PC screen", 42, 571, 170)
-			button(216, "Stop sharing", 224, 571, 143)
-			if mirrorCancel == nil {
-				user32.NewProc("EnableWindow").Call(fields[216], 0)
-			}
-			if mirrorCancel != nil {
-				user32.NewProc("EnableWindow").Call(fields[215], 0)
-			}
+			button(215, "Forwarding settings", 42, 571, 205)
+
 		case 1:
 			if wallpaperView {
 				label("Wallpaper", 42, 150)
@@ -732,8 +782,46 @@ func runDashboard(trayContext context.Context) error {
 			label("Upcoming events", 42, 146)
 			button(2490, "Agenda settings…", 42, 196, 242)
 		case dashboardAudioPage:
-			label("TomTom audio", 42, 146)
-			button(3319, "Audio settings…", 42, 196, 242)
+			label("Screen forwarding", 42, 141)
+			combo(4030, []string{"Entire display", "App window", "Display region"}, "", 42, 179, 170)
+			combo(4031, []string{"Loading sources…"}, "", 222, 179, 200)
+			button(4032, "Refresh sources", 42, 222, 165)
+			check(4033, "Save captured frames", false, 220, 224, 202)
+			cropFields := []struct {
+				id, x        int
+				title, value string
+			}{{4040, 42, "X", "0"}, {4041, 115, "Y", "0"}, {4042, 188, "Width", "320"}, {4043, 272, "Height", "240"}}
+			for _, field := range cropFields {
+				label(field.title, field.x, 265)
+				edit(field.id, field.value, field.x, 291, 64, false)
+			}
+			button(4034, "Start sharing", 42, 338, 148)
+			button(4035, "Stop", 203, 338, 90)
+			button(4036, "Recording", 307, 338, 114)
+			label("When closing dashboard", 42, 387)
+			closeLabel := map[string]string{"keep": "Keep sharing", "stop": "Stop sharing"}[c.MirrorCloseAction]
+			combo(4044, []string{"Ask each time", "Keep sharing", "Stop sharing"}, closeLabel, 42, 417, 227)
+			loadScreenSources()
+			updateForwardingButtons()
+
+			audio := defaultAudioConfig()
+			if q.Audio != nil {
+				audio = *q.Audio
+			}
+			label("Audio forwarding", 483, 141)
+			check(4050, "Forward audio to the TomTom", audio.Enabled, 483, 180, 365)
+			label("Capture on", 483, 216)
+			source := map[string]string{"windows": "Windows PC", "linux": "Linux hub"}[audio.Source]
+			combo(4051, []string{"Windows PC", "Linux hub"}, source, 483, 243, 245)
+			label("Windows playback device", 483, 281)
+			combo(4052, []string{"Windows default output"}, "", 483, 307, 365)
+			loadAudioOutputs()
+			user32.NewProc("EnableWindow").Call(fields[4052], uintptr(boolNumber(audio.Source == "windows")))
+			label("TomTom volume (1–100)", 483, 347)
+			edit(4053, strconv.Itoa(audio.Volume), 483, 375, 110, false)
+			button(4054, "Save audio", 483, 425, 140)
+			button(4055, "Windows audio mixer", 635, 425, 215)
+			button(4056, "Get virtual audio cable…", 483, 469, 225)
 
 		case 5:
 			labelWide("Installed app: "+version+"  ·  TomTom: "+st.Version, 42, 149, 520)
@@ -780,6 +868,23 @@ func runDashboard(trayContext context.Context) error {
 			notifyCode := wp >> 16
 			if notifyCode == 1 {
 				switch id {
+				case 4030:
+					loadScreenSources()
+					updateForwardingButtons()
+					return 0
+				case 4044:
+					preference := map[int]string{1: "keep", 2: "stop"}[sourceIndex(4044)]
+					c.MirrorCloseAction = preference
+					if _, err := updateConfig(func(conf *Config) { conf.MirrorCloseAction = preference }); err != nil {
+						mu.Lock()
+						message = err.Error()
+						mu.Unlock()
+						invalidate()
+					}
+					return 0
+				case 4051:
+					user32.NewProc("EnableWindow").Call(fields[4052], uintptr(boolNumber(sourceIndex(4051) == 0)))
+					return 0
 				case 3331:
 					deviceQuietControls()
 					return 0
@@ -857,43 +962,77 @@ func runDashboard(trayContext context.Context) error {
 			case 213:
 				refresh()
 			case 215:
-				if mirrorCancel == nil {
-					ctx, stop := context.WithCancel(windowCtx)
-					mirrorCancel = stop
-					setHomePreviewVisible(false)
-					renderer.close()
-					mu.Lock()
-					mirrorMessage = "Sharing requested. Open Apps → Mirror on the TomTom."
-					mu.Unlock()
-					user32.NewProc("EnableWindow").Call(fields[215], 0)
-					user32.NewProc("EnableWindow").Call(fields[216], 1)
-					invalidate()
-					go func() {
-						err := platformMirror(ctx, mirrorCrop{}, func() {
+				pageIndex = dashboardAudioPage
+				buildPage()
+			case 4032:
+				loadScreenSources()
+				updateForwardingButtons()
+			case 4034:
+				index := sourceIndex(4031)
+				if index >= 0 && index < len(screenSources) {
+					source := screenSources[index]
+					if sourceIndex(4030) == 2 {
+						crop, e := parseMirrorCrop([]string{get(4040), get(4041), get(4042), get(4043)})
+						if e != nil {
 							mu.Lock()
-							mirrorMessage = "Sharing your primary display with the TomTom."
-							ok := alive
+							message = e.Error()
 							mu.Unlock()
-							if ok {
-								user32.NewProc("PostMessageW").Call(hwnd, 0x8002, 0, 0)
-							}
-						})
-						mu.Lock()
-						mirrorMessage = "Screen sharing ended."
-						if err != nil && ctx.Err() == nil {
-							mirrorMessage = err.Error()
+							invalidate()
+							return 0
 						}
-						ok := alive
-						mu.Unlock()
-						if ok {
-							user32.NewProc("PostMessageW").Call(hwnd, wmMirrorEnded, 0, 0)
-						}
-					}()
+						source.crop = crop
+						source.title += " region"
+					}
+					forwarding.start(c, source, checked(4033))
+					updateForwardingButtons()
 				}
-			case 216:
-				if mirrorCancel != nil {
-					mirrorCancel()
+			case 4035:
+				forwarding.stop()
+			case 4036:
+				if folder := forwarding.snapshot().folder; folder != "" {
+					_ = openURL(folder)
 				}
+			case 4054:
+				enabled := checked(4050)
+				volume, _ := strconv.Atoi(get(4053))
+				source := "windows"
+				if sourceIndex(4051) == 1 {
+					source = "linux"
+				}
+				endpoint := ""
+				if i := sourceIndex(4052); i >= 0 && i < len(audioOutputs) {
+					endpoint = audioOutputs[i].id
+				}
+				next := AudioConfig{Enabled: enabled, Source: source, Volume: volume}
+				async(func() (string, error) {
+					if err := validateAudio(next); err != nil {
+						return "", err
+					}
+					conf, err := readConfig()
+					if err != nil {
+						return "", err
+					}
+					q, err := integrationGetContext(windowCtx, conf)
+					if err != nil {
+						return "", err
+					}
+					q.Audio = &next
+					if _, err = updateConfig(func(current *Config) { current.WindowsAudioEndpoint = endpoint }); err != nil {
+						return "", err
+					}
+					if err = integrationSave(conf, q); err != nil {
+						return "", err
+					}
+					mu.Lock()
+					integrations = q
+					mu.Unlock()
+					return "Audio forwarding settings saved", nil
+				})
+			case 4055:
+				_ = openURL("ms-settings:apps-volume")
+			case 4056:
+				_ = openURL("https://vb-audio.com/Cable/")
+
 			case 214:
 				exe, _ := os.Executable()
 				cmd := exec.Command(exe, "web")
@@ -1063,8 +1202,8 @@ func runDashboard(trayContext context.Context) error {
 					mu.Unlock()
 					return "Media settings saved", nil
 				})
-			case 2203, 2205, 2490, 3318, 3319:
-				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers", 3319: "integrations/audio"}[id]
+			case 2203, 2205, 2490, 3318:
+				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers"}[id]
 				async(func() (string, error) {
 					exe, err := os.Executable()
 					if err != nil {
@@ -1317,7 +1456,7 @@ func runDashboard(trayContext context.Context) error {
 			if client.Right > 0 {
 				layoutChildren(int(client.Right))
 			}
-			setHomePreviewVisible(pageIndex == 0 && wp != 1 && mirrorCancel == nil)
+			setHomePreviewVisible(pageIndex == 0 && wp != 1 && !forwarding.snapshot().running)
 			if wp == 1 {
 				renderer.close()
 				clockPreview = homePreviewPacket{}
@@ -1331,13 +1470,18 @@ func runDashboard(trayContext context.Context) error {
 			}
 			return 0
 		case 0x113:
-			if minimized, _, _ := user32.NewProc("IsIconic").Call(wnd); minimized == 0 && pageIndex == 0 {
+			minimized, _, _ := user32.NewProc("IsIconic").Call(wnd)
+			if minimized == 0 && pageIndex == 0 {
+				setHomePreviewVisible(!forwarding.snapshot().running)
 				timerTicks++
 				if timerTicks%3 == 0 {
 					refresh()
 				} else {
 					invalidate()
 				}
+			} else if minimized == 0 && pageIndex == dashboardAudioPage {
+				updateForwardingButtons()
+				invalidate()
 			} else if minimized == 0 && pageIndex == 4 {
 				timerTicks++
 				if timerTicks%3 == 0 {
@@ -1359,20 +1503,6 @@ func runDashboard(trayContext context.Context) error {
 					user32.NewProc("SendMessageW").Call(list, 0x143, 0, uintptr(unsafe.Pointer(wide(place.label()))))
 				}
 				user32.NewProc("SendMessageW").Call(list, 0x14e, 0, 0)
-			}
-			invalidate()
-			return 0
-		case wmMirrorEnded:
-			if mirrorCancel != nil {
-				mirrorCancel()
-				mirrorCancel = nil
-			}
-			if pageIndex == 0 {
-				user32.NewProc("EnableWindow").Call(fields[215], 1)
-				user32.NewProc("EnableWindow").Call(fields[216], 0)
-				if minimized, _, _ := user32.NewProc("IsIconic").Call(wnd); minimized == 0 {
-					setHomePreviewVisible(true)
-				}
 			}
 			invalidate()
 			return 0
@@ -1487,7 +1617,7 @@ func runDashboard(trayContext context.Context) error {
 			activeNav := item.ID == uint32(100+dashboardNavIndex(pageIndex))
 			activeTab := item.ID == uint32(3000+pageIndex) && !wallpaperView || item.ID == 3025 && wallpaperView
 			activeSection := pageIndex == 4 && item.ID == uint32(3320+noticeSection)
-			isPrimary := item.ID == 211 || item.ID == 227 || item.ID == 235 || item.ID == 247 || item.ID == 253 || item.ID == 271 || item.ID == 3315 || item.ID == 3337 || item.ID == 3338
+			isPrimary := item.ID == 211 || item.ID == 227 || item.ID == 235 || item.ID == 247 || item.ID == 253 || item.ID == 271 || item.ID == 3315 || item.ID == 3337 || item.ID == 3338 || item.ID == 4034 || item.ID == 4054
 			isProfileActive := (item.ID == 201 && activeProfile == "minimal") || (item.ID == 202 && activeProfile == "desk") || (item.ID == 203 && activeProfile == "bedside")
 			fill := raisedBrush
 			if activeNav || activeTab || activeSection || isProfileActive || item.State&1 != 0 {
@@ -1533,11 +1663,7 @@ func runDashboard(trayContext context.Context) error {
 			textRect := r
 			textStyle := uintptr(0x825)
 			if item.ID >= 100 && item.ID <= 105 {
-				icons := [6]string{"⌂", "◷", "◈", "◇", "⚙", "↻"}
-				iconRect := r
-				iconRect.Left += 9
-				iconRect.Right = iconRect.Left + 16
-				user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(icons[item.ID-100]))), ^uintptr(0), uintptr(unsafe.Pointer(&iconRect)), 0x825)
+				drawDashboardIcon(dc, iconPen, int(item.ID-100), int(r.Left)+10, int(r.Top+r.Bottom)/2-9, 1)
 				textRect.Left += 30
 				textRect.Right -= 5
 				textStyle = 0x824
@@ -1603,9 +1729,10 @@ func runDashboard(trayContext context.Context) error {
 			draw("CONNECT", 16-dashboardSidebarWidth, 251, 130, 23, navFont, muted)
 			draw("SYSTEM", 16-dashboardSidebarWidth, 317, 130, 23, navFont, muted)
 			navIndex := dashboardNavIndex(pageIndex)
-			draw(dashboardNav[navIndex], 25, 20, clientWidth-50, 40, titleFont, foreground)
+			drawDashboardIcon(dc, iconPen, navIndex, dashboardSidebarWidth+27, 33, 1)
+			draw(dashboardNav[navIndex], 57, 20, clientWidth-80, 40, titleFont, foreground)
 			subtitles := [...]string{"Live TomTom preview and host telemetry", "Clock, local time and device behavior", "Clock faces, themes and wallpaper", "Weather, notifications and connected services", "Hub connection and app updates", "FractureOS release notes"}
-			draw(subtitles[navIndex], 26, 58, clientWidth-50, 22, navFont, muted)
+			draw(subtitles[navIndex], 57, 58, clientWidth-80, 22, navFont, muted)
 			mu.Lock()
 			st := state
 			note := message
@@ -1620,25 +1747,20 @@ func runDashboard(trayContext context.Context) error {
 				card(bottomRightCard.x, bottomRightCard.y, bottomRightCard.width, bottomRightCard.height)
 				mirrorCard := dashboardFullCardBounds(clientWidth, 557, 61)
 				card(mirrorCard.x, mirrorCard.y, mirrorCard.width, mirrorCard.height)
-				mu.Lock()
-				sharing := mirrorMessage
-				mu.Unlock()
-				if sharing == "" {
-					sharing = "Open Apps → Mirror on the TomTom to share your primary display."
-				}
-				mirrorLabel := dashboardControlBounds(384, 572, 478, 36, clientWidth)
+				sharing := forwarding.snapshot().message
+				mirrorLabel := dashboardControlBounds(266, 572, 585, 36, clientWidth)
 				draw(sharing, mirrorLabel.x, mirrorLabel.y, mirrorLabel.width, mirrorLabel.height, navFont, muted)
 				mu.Lock()
 				packet := preview
 				mu.Unlock()
 				previewX := leftCard.x + (leftCard.width-320)/2
-				if mirrorCancel != nil {
+				if forwarding.snapshot().running {
 					draw("Home preview paused while sharing the PC screen.", leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
 				} else if e := renderer.draw(dc, previewX+dashboardSidebarWidth, 142, packet); e != nil {
 					draw(e.Error(), leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
 				}
 				summary := "Live home preview · rendered on this PC"
-				if mirrorCancel != nil {
+				if forwarding.snapshot().running {
 					summary = "PC screen sharing"
 				} else if last.IsZero() || time.Since(last) > 10*time.Second {
 					summary = "TomTom offline · last cached home preview"
@@ -1776,13 +1898,24 @@ func runDashboard(trayContext context.Context) error {
 				case noticeSection == 2:
 					noteText("Display duration (seconds)", 217, 360, normal, foreground)
 				}
-			case 5, dashboardDevicePage, dashboardQuietPage, dashboardAgendaPage, dashboardAudioPage, dashboardTimersPage:
+			case 5, dashboardDevicePage, dashboardQuietPage, dashboardAgendaPage, dashboardTimersPage:
 				height := 226
 				if pageIndex == dashboardQuietPage || pageIndex == dashboardDevicePage {
 					height = 340
 				}
 				bounds := dashboardFullCardBounds(clientWidth, 126, height)
 				card(bounds.x, bounds.y, bounds.width, bounds.height)
+			case dashboardAudioPage:
+				left, right := dashboardCardBounds(clientWidth)
+				card(left.x, left.y, left.width, 445)
+				card(right.x, right.y, right.width, 445)
+				fwd := forwarding.snapshot()
+				draw(fwd.message, left.x+16, 470, left.width-32, 22, navFont, foreground)
+				draw(fwd.rate(), left.x+16, 500, left.width-32, 22, navFont, accent)
+				if fwd.folder != "" {
+					draw("Frames and timestamps are saved locally.", left.x+16, 530, left.width-32, 22, navFont, muted)
+				}
+				draw("Pick the installed cable above to route individual apps.", right.x+16, 529, right.width-32, 24, navFont, muted)
 			case dashboardNewsPage:
 				bounds := dashboardFullCardBounds(clientWidth, 100, 355)
 				card(bounds.x, bounds.y, bounds.width, bounds.height)
@@ -1833,6 +1966,35 @@ func runDashboard(trayContext context.Context) error {
 			}
 			draw(note, 25, clientHeight-48, clientWidth-50, 38, normal, muted)
 			user32.NewProc("EndPaint").Call(wnd, uintptr(unsafe.Pointer(&ps)))
+			return 0
+		case 0x10:
+			if trayContext.Err() == nil && forwarding.snapshot().running {
+				policy := c.MirrorCloseAction
+				if latest, err := readConfig(); err == nil {
+					policy = latest.MirrorCloseAction
+				}
+				if policy == "" {
+					choice, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Keep sharing after closing the dashboard?\nYes keeps sharing in the tray. No stops sharing."))), uintptr(unsafe.Pointer(wide("Screen forwarding"))), 3|0x20)
+					switch choice {
+					case 6:
+						policy = "keep"
+					case 7:
+						policy = "stop"
+					default:
+						return 0
+					}
+					remember, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Remember this choice for next time?"))), uintptr(unsafe.Pointer(wide("Screen forwarding"))), 4|0x20)
+					if remember == 6 {
+						if _, err := updateConfig(func(conf *Config) { conf.MirrorCloseAction = policy }); err != nil {
+							user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide(err.Error()))), uintptr(unsafe.Pointer(wide("Could not save preference"))), 0x10)
+						}
+					}
+				}
+				if policy == "stop" {
+					forwarding.stop()
+				}
+			}
+			user32.NewProc("DestroyWindow").Call(wnd)
 			return 0
 		case 2:
 			mu.Lock()

@@ -53,7 +53,23 @@ func launchAudioWorker(ctx context.Context) (<-chan error, error) {
 	return done, nil
 }
 
+var errWindowsAudioOutputChanged = errors.New("Windows switched the default playback output")
+
 func localAudioWorker(ctx context.Context) error {
+	for {
+		err := localAudioCapture(ctx)
+		if !errors.Is(err, errWindowsAudioOutputChanged) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func localAudioCapture(ctx context.Context) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	c, err := readConfig()
@@ -79,10 +95,24 @@ func localAudioWorker(ctx context.Context) error {
 	}
 	defer comRelease(enumerator)
 	var device uintptr
-	if err = comCall(enumerator, 4, 0, 1, uintptr(unsafe.Pointer(&device))); err != nil {
-		return fmt.Errorf("default Windows output unavailable: %w", err)
+	if c.WindowsAudioEndpoint == "" {
+		err = comCall(enumerator, 4, 0, 1, uintptr(unsafe.Pointer(&device)))
+	} else {
+		id, idErr := syscall.UTF16PtrFromString(c.WindowsAudioEndpoint)
+		if idErr != nil {
+			return idErr
+		}
+		err = comCall(enumerator, 5, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(&device)))
+		runtime.KeepAlive(id)
+	}
+	if err != nil {
+		return fmt.Errorf("selected Windows playback device unavailable: %w", err)
 	}
 	defer comRelease(device)
+	defaultID := ""
+	if c.WindowsAudioEndpoint == "" {
+		defaultID = windowsAudioOutputID(device)
+	}
 	audioClientID := guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2")
 	var client uintptr
 	if err = comCall(device, 3, uintptr(unsafe.Pointer(&audioClientID)), 23, 0, uintptr(unsafe.Pointer(&client))); err != nil {
@@ -136,11 +166,16 @@ func localAudioWorker(ctx context.Context) error {
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	streamDone := make(chan error, 1)
-	go func() { streamDone <- hubAudioStream(streamCtx, c, "windows", pipeReader) }()
+	go func() {
+		streamErr := hubAudioStream(streamCtx, c, "windows", pipeReader)
+		_ = pipeReader.CloseWithError(streamErr)
+		streamDone <- streamErr
+	}()
 	defer pipeReader.Close()
 	resampler := audioResampler{}
 	silence := make([]byte, audioFrameBytes)
 	lastOutput := time.Now()
+	nextDefaultCheck := lastOutput.Add(time.Second)
 	streamFinished := false
 capture:
 	for ctx.Err() == nil {
@@ -154,6 +189,18 @@ capture:
 			}
 			break capture
 		default:
+		}
+		if defaultID != "" && !time.Now().Before(nextDefaultCheck) {
+			nextDefaultCheck = time.Now().Add(time.Second)
+			var current uintptr
+			if comCall(enumerator, 4, 0, 1, uintptr(unsafe.Pointer(&current))) == nil {
+				id := windowsAudioOutputID(current)
+				comRelease(current)
+				if id != "" && defaultID != id {
+					err = errWindowsAudioOutputChanged
+					break
+				}
+			}
 		}
 		var packetFrames uint32
 		if err = comCall(capture, 5, uintptr(unsafe.Pointer(&packetFrames))); err != nil {

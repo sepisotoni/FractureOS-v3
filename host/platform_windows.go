@@ -328,6 +328,8 @@ func runTray(openDashboard bool) error {
 	var data notify
 	notifyProc := shell32.NewProc("Shell_NotifyIconW")
 	taskbar, _, _ := user32.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
+	forwarding := &windowsForwarding{ctx: mediaContext}
+	defer forwarding.stopAndWait()
 	var dashboardOpen bool
 	var trayWindow uintptr
 	settingsLaunch := func() {
@@ -341,7 +343,7 @@ func runTray(openDashboard bool) error {
 		dashboardOpen = true
 		tray := trayWindow
 		go func() {
-			if err := runDashboard(mediaContext); err != nil && mediaContext.Err() == nil {
+			if err := runDashboard(mediaContext, forwarding); err != nil && mediaContext.Err() == nil {
 				log.Printf("dashboard: %v", err)
 			}
 			user32.NewProc("PostMessageW").Call(tray, wmDashboardClosed, 0, 0)
@@ -372,6 +374,9 @@ func runTray(openDashboard bool) error {
 				for i, label := range []string{"Dashboard & settings", "Minimal clock", "Desk clock", "Bedside clock", "Exit"} {
 					user32.NewProc("AppendMenuW").Call(menu, 0, uintptr(i+1), uintptr(unsafe.Pointer(wide(label))))
 				}
+				if forwarding.snapshot().running {
+					user32.NewProc("AppendMenuW").Call(menu, 0, 6, uintptr(unsafe.Pointer(wide("Stop screen forwarding"))))
+				}
 				var pt point
 				user32.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&pt)))
 				user32.NewProc("SetForegroundWindow").Call(hwnd)
@@ -391,6 +396,8 @@ func runTray(openDashboard bool) error {
 							user32.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(wide(e.Error()))), uintptr(unsafe.Pointer(wide("FractureOS"))), 0x10)
 						}
 					}()
+				case 6:
+					forwarding.stop()
 				case 5:
 					user32.NewProc("DestroyWindow").Call(hwnd)
 				}

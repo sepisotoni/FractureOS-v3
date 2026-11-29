@@ -56,6 +56,8 @@ type Config struct {
 	MediaEnabled         bool               `json:"media_enabled"`
 	MediaStatus          bool               `json:"media_status"`
 	WindowsNotifications bool               `json:"windows_notifications"`
+	WindowsAudioEndpoint string             `json:"windows_audio_endpoint,omitempty"`
+	MirrorCloseAction    string             `json:"mirror_close_action,omitempty"`
 	Audio                AudioConfig        `json:"audio"`
 	Weather              WeatherConfig      `json:"weather"`
 	Agenda               AgendaConfig       `json:"agenda"`
@@ -139,6 +141,12 @@ func updateConfig(change func(*Config)) (Config, error) {
 }
 
 func writeConfig(c Config) error {
+	if len(c.WindowsAudioEndpoint) > 512 || strings.ContainsRune(c.WindowsAudioEndpoint, 0) {
+		return errors.New("invalid Windows audio output")
+	}
+	if c.MirrorCloseAction != "" && c.MirrorCloseAction != "keep" && c.MirrorCloseAction != "stop" {
+		return errors.New("invalid screen forwarding close preference")
+	}
 	if c.ConnectionMode != "" && c.ConnectionMode != "hub" && c.ConnectionMode != "direct" {
 		return errors.New("connection mode must be direct or hub")
 	}
@@ -380,7 +388,7 @@ func validateCommand(cmd string) error {
 			return nil
 		}
 	case "mirror-start":
-		if len(a) == 2 && validMirrorSecret(a[1]) {
+		if (len(a) == 2 || len(a) == 3 && a[2] == "ack") && validMirrorSecret(a[1]) {
 			return nil
 		}
 	case "wallpaper-result":
@@ -622,6 +630,7 @@ type Broker struct {
 	noticePush         atomic.Bool
 	noticeIconCache    atomic.Bool
 	mirrorMu           sync.Mutex
+	mirrorStats        mirrorMeter
 	cached             string
 	cachedAt           time.Time
 	temperaturePCUntil time.Time
@@ -1087,6 +1096,8 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 				newc.Audio = current.Audio
 				newc.Wallpaper = current.Wallpaper
 				newc.LyricsEnabled = current.LyricsEnabled
+				newc.WindowsAudioEndpoint = current.WindowsAudioEndpoint
+				newc.MirrorCloseAction = current.MirrorCloseAction
 				if newc.Token == "" {
 					newc.Token = current.Token
 				}

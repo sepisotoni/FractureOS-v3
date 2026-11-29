@@ -887,7 +887,7 @@
             <button type="button" role="tab" data-section="agenda" aria-selected="false">Agenda</button>
             <button type="button" role="tab" data-section="notifications" aria-selected="false">Notifications</button>
             <button type="button" role="tab" data-section="media" aria-selected="false">Media &amp; sensors</button>
-            <button type="button" role="tab" data-section="audio" aria-selected="false">Audio</button>
+            <button type="button" role="tab" data-section="audio" aria-selected="false">Forwarding</button>
           </div>
           <section class="card" data-section-panel="weather" id="cardWeather">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-cloud"/></svg></div><div><h2 class="card-title">Weather</h2><p class="card-description">Current conditions and forecast are supplied by Open-Meteo; the TomTom does not make internet requests.</p></div></div>
@@ -952,8 +952,8 @@
             <div class="buttons"><button class="button primary" id="saveMedia" type="button">Save PC sharing settings</button><button class="button" id="saveLyrics" type="button">Save lyrics setting</button></div>
           </section>
           <section class="card" data-section-panel="audio" hidden id="cardAudio">
-            <div class="card-head"><div class="card-icon"><svg><use href="#i-system"/></svg></div><div><h2 class="card-title">TomTom audio</h2><p class="card-description">System-output capture is disabled until enabled. A microphone is never used.</p></div></div>
-            <label class="check-row"><input id="audioEnabled" type="checkbox">Enable low-latency audio forwarding</label>
+            <div class="card-head"><div class="card-icon"><svg><use href="#i-system"/></svg></div><div><h2 class="card-title">Screen and audio forwarding</h2><p class="card-description">Use the Windows companion to choose a display, app window, or region and start sharing.</p></div></div>
+            <h3>Audio forwarding</h3><label class="check-row"><input id="audioEnabled" type="checkbox">Forward audio to the TomTom</label>
             <div class="field" style="max-width:420px"><label for="audioSource">Capture system output from</label><select id="audioSource"><option value="windows">Windows PC output</option><option value="linux">Linux hub output</option></select></div>
             <div class="field" style="max-width:420px;margin-top:12px"><label for="audioVolume">TomTom output level: <span id="audioVolumeValue">5%</span></label><input id="audioVolume" type="range" min="1" max="100" value="5"></div>
             <div class="buttons"><button class="button primary" id="saveAudio" type="button">Save audio settings</button></div>

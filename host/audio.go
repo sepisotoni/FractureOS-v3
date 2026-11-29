@@ -59,6 +59,7 @@ func audioSupervisor(ctx context.Context, b *Broker, localSource string) {
 	var cancel context.CancelFunc
 	var done <-chan error
 	var active AudioConfig
+	var activeEndpoint string
 	retryAt := time.Time{}
 	stop := func() {
 		if cancel != nil {
@@ -127,7 +128,7 @@ func audioSupervisor(ctx context.Context, b *Broker, localSource string) {
 				stop()
 				continue
 			}
-			if cancel != nil && active != audio {
+			if cancel != nil && (active != audio || activeEndpoint != c.WindowsAudioEndpoint) {
 				stop()
 			}
 			if cancel != nil || time.Now().Before(retryAt) {
@@ -142,6 +143,7 @@ func audioSupervisor(ctx context.Context, b *Broker, localSource string) {
 				continue
 			}
 			cancel, done, active = stopWorker, ch, audio
+			activeEndpoint = c.WindowsAudioEndpoint
 		}
 	}
 }

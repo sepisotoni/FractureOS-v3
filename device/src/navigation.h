@@ -2,7 +2,7 @@
 enum {PAGE_CLOCK, PAGE_APPS, PAGE_TIMER, PAGE_TIMER_CUSTOM, PAGE_WATCH, PAGE_ALARM,
  PAGE_ALARM_CUSTOM, PAGE_SETTINGS, PAGE_MODES, PAGE_POWER, PAGE_CONFIRM, PAGE_MEDIA,
  PAGE_PLAYER, PAGE_MEDIA_MORE, PAGE_EDIT, PAGE_INFO, PAGE_FACES, PAGE_THEMES, PAGE_FEATURES,PAGE_LYRICS,PAGE_WEATHER,PAGE_WEATHER_HOURS,PAGE_WEATHER_DAYS,PAGE_CLOCK_TOOLS,PAGE_QUICK,PAGE_AGENDA,PAGE_PRESETS,PAGE_QUICK_MORE,PAGE_QUIET,PAGE_WALLPAPER,
- PAGE_SETTINGS_CLOCK, PAGE_SETTINGS_DISPLAY, PAGE_SETTINGS_ALERTS, PAGE_SETTINGS_SYSTEM, PAGE_STYLE_PREVIEW, PAGE_MIRROR, PAGE_GPS, PAGE_HUB_WALLPAPER, PAGE_HUB_AUDIO, PAGE_COUNT};
+ PAGE_SETTINGS_CLOCK, PAGE_SETTINGS_DISPLAY, PAGE_SETTINGS_ALERTS, PAGE_SETTINGS_SYSTEM, PAGE_STYLE_PREVIEW, PAGE_GPS=36, PAGE_HUB_WALLPAPER, PAGE_HUB_AUDIO, PAGE_COUNT};
 
 enum {SETTING_OPEN, SETTING_PREVIEW, SETTING_BRIGHTNESS, SETTING_OFFSET, SETTING_APPEARANCE,
  SETTING_HOLD, SETTING_MENU_TIMEOUT, SETTING_NOTICE_TIME, SETTING_HOUR_ONLY, SETTING_CONTRAST, SETTING_CLOCK_FORMAT};
@@ -120,8 +120,8 @@ static void apply_style_option(void){
 }
 
 static const char *page_title(void){switch(menu){case PAGE_APPS:return "Apps";case PAGE_CLOCK_TOOLS:return "Clock";case PAGE_QUICK:case PAGE_QUICK_MORE:return "Quick settings";case PAGE_QUIET:return "Quiet hours";case PAGE_TIMER:return "Timer";case PAGE_TIMER_CUSTOM:return "Custom timer";case PAGE_WATCH:return "Stopwatch";case PAGE_ALARM:return "Alarm";case PAGE_ALARM_CUSTOM:return "Custom alarm";case PAGE_SETTINGS:return "Settings";case PAGE_SETTINGS_CLOCK:return "Clock";case PAGE_SETTINGS_DISPLAY:return "Display";case PAGE_SETTINGS_ALERTS:return "Apps & alerts";case PAGE_SETTINGS_SYSTEM:return "System";case PAGE_WALLPAPER:return "Wallpaper";case PAGE_HUB_WALLPAPER:return "Wallpaper style";case PAGE_HUB_AUDIO:return "Hub settings";case PAGE_FACES:return "Faces";case PAGE_THEMES:return "Themes";case PAGE_FEATURES:return "Features";case PAGE_MODES:return "Clock mode";case PAGE_POWER:return "Power";case PAGE_CONFIRM:return pending_power==1?"Suspend?":pending_power==2?"Restart?":"Shut down?";case PAGE_MEDIA:return "Media";case PAGE_MEDIA_MORE:return "Spotify options";case PAGE_AGENDA:return "Agenda";case PAGE_PRESETS:return "Quick presets";case PAGE_EDIT:return edit_label;default:return "Information";}}
-static int page_count(void){int count;if(settings_rows(menu,&count))return count;switch(menu){case PAGE_APPS:return 8;case PAGE_CLOCK_TOOLS:return 4;case PAGE_QUICK:case PAGE_QUICK_MORE:return 4;case PAGE_QUIET:return cfg.quiet_mode?6:2;case PAGE_AGENDA:return agenda_count?agenda_count:1;case PAGE_PRESETS:return sizeof clock_presets/sizeof clock_presets[0];case PAGE_STYLE_PREVIEW:return preview_style==SETTING_CONTRAST?2:3;case PAGE_WEATHER:return 3;case PAGE_WEATHER_HOURS:return forecast?forecast->nhours:1;case PAGE_WEATHER_DAYS:return forecast?forecast->ndays:1;case PAGE_TIMER:return 6;case PAGE_TIMER_CUSTOM:return 4;case PAGE_WATCH:return 4;case PAGE_ALARM:return 5;case PAGE_ALARM_CUSTOM:return 3;case PAGE_HUB_WALLPAPER:return 4;case PAGE_HUB_AUDIO:return 2;case PAGE_WALLPAPER:return 4+wallpaper_option_count;case PAGE_FACES:return 10;case PAGE_THEMES:return 4;case PAGE_FEATURES:return 4;case PAGE_MODES:return 3;case PAGE_POWER:return 3;case PAGE_CONFIRM:return 2;case PAGE_MEDIA:return 1;case PAGE_PLAYER:return 5;case PAGE_MEDIA_MORE:return 3;default:return 1;}}
-static void page_open(int page){menu_activity=mono();if(menu==PAGE_MIRROR&&page!=PAGE_MIRROR)mirror_release();if(menu==PAGE_GPS&&page!=PAGE_GPS)gps_close_page();if(page==PAGE_GPS&&menu!=PAGE_GPS)gps_open_page();if(page!=PAGE_LYRICS)lyrics_release();else if(menu!=PAGE_LYRICS){lyrics_reset("Looking up lyrics...");lyrics_page=0;lyrics_generation++;}
+static int page_count(void){int count;if(settings_rows(menu,&count))return count;switch(menu){case PAGE_APPS:return 7;case PAGE_CLOCK_TOOLS:return 4;case PAGE_QUICK:case PAGE_QUICK_MORE:return 4;case PAGE_QUIET:return cfg.quiet_mode?6:2;case PAGE_AGENDA:return agenda_count?agenda_count:1;case PAGE_PRESETS:return sizeof clock_presets/sizeof clock_presets[0];case PAGE_STYLE_PREVIEW:return preview_style==SETTING_CONTRAST?2:3;case PAGE_WEATHER:return 3;case PAGE_WEATHER_HOURS:return forecast?forecast->nhours:1;case PAGE_WEATHER_DAYS:return forecast?forecast->ndays:1;case PAGE_TIMER:return 6;case PAGE_TIMER_CUSTOM:return 4;case PAGE_WATCH:return 4;case PAGE_ALARM:return 5;case PAGE_ALARM_CUSTOM:return 3;case PAGE_HUB_WALLPAPER:return 4;case PAGE_HUB_AUDIO:return 2;case PAGE_WALLPAPER:return 4+wallpaper_option_count;case PAGE_FACES:return 10;case PAGE_THEMES:return 4;case PAGE_FEATURES:return 4;case PAGE_MODES:return 3;case PAGE_POWER:return 3;case PAGE_CONFIRM:return 2;case PAGE_MEDIA:return 1;case PAGE_PLAYER:return 5;case PAGE_MEDIA_MORE:return 3;default:return 1;}}
+static void page_open(int page){menu_activity=mono();if(menu==PAGE_GPS&&page!=PAGE_GPS)gps_close_page();if(page==PAGE_GPS&&menu!=PAGE_GPS)gps_open_page();if(page!=PAGE_LYRICS)lyrics_release();else if(menu!=PAGE_LYRICS){lyrics_reset("Looking up lyrics...");lyrics_page=0;lyrics_generation++;}
  if(page==PAGE_SETTINGS&&(menu==PAGE_APPS||menu==PAGE_QUICK_MORE))settings_parent=menu;
  if(page==PAGE_QUIET&&(menu==PAGE_QUICK||menu==PAGE_SETTINGS_ALERTS))quiet_parent=menu;
  if(page!=PAGE_WALLPAPER)wallpaper_gallery_release();
@@ -155,7 +155,7 @@ static void page_back(void){
  case PAGE_QUIET:page_open(quiet_parent);break;
  case PAGE_POWER:page_open(PAGE_SETTINGS_SYSTEM);break;
  case PAGE_WEATHER_HOURS:case PAGE_WEATHER_DAYS:page_open(PAGE_WEATHER);break;
- case PAGE_GPS:case PAGE_MIRROR:case PAGE_WEATHER:case PAGE_AGENDA:case PAGE_CLOCK_TOOLS:page_open(PAGE_APPS);break;
+ case PAGE_GPS:case PAGE_WEATHER:case PAGE_AGENDA:case PAGE_CLOCK_TOOLS:page_open(PAGE_APPS);break;
  case PAGE_CLOCK:break;
  case PAGE_APPS:case PAGE_QUICK:page_open(PAGE_CLOCK);break;
  case PAGE_QUICK_MORE:page_open(PAGE_QUICK);break;
@@ -225,7 +225,7 @@ static void choose(void){
  const SettingsRow *rows=settings_rows(menu,&count);
  if(rows)choose_setting(&rows[selected]);
  else switch(menu){
- case PAGE_APPS:{static const int pages[]={PAGE_CLOCK,PAGE_CLOCK_TOOLS,PAGE_MEDIA,PAGE_WEATHER,PAGE_AGENDA,PAGE_SETTINGS,PAGE_MIRROR,PAGE_GPS};page_open(pages[selected]);break;}
+ case PAGE_APPS:{static const int pages[]={PAGE_CLOCK,PAGE_CLOCK_TOOLS,PAGE_MEDIA,PAGE_WEATHER,PAGE_AGENDA,PAGE_SETTINGS,PAGE_GPS};page_open(pages[selected]);break;}
  case PAGE_CLOCK_TOOLS:{static const int pages[]={PAGE_TIMER,PAGE_WATCH,PAGE_ALARM,PAGE_APPS};page_open(pages[selected]);break;}
  case PAGE_QUICK:
   if(selected==0){int bedside=effective_profile()==2;editor(bedside,"Brightness",bedside?cfg.bedside_brightness:cfg.brightness,1,100,1);}
@@ -281,7 +281,6 @@ static void choose(void){
  case PAGE_POWER:pending_power=selected+1;page_open(PAGE_CONFIRM);break;
  case PAGE_CONFIRM:if(selected==1)power_action(pending_power);else page_back();break;
  case PAGE_GPS:if(!gps_wanted)gps_open_page();break;
- case PAGE_MIRROR:page_back();break;
  case PAGE_MEDIA:page_open(PAGE_PLAYER);break;
  case PAGE_PLAYER:if(selected==0&&media_can_prev)media_send("previous",0);else if(selected==1&&media_can_play)media_send(media_playing?"pause":"play",0);else if(selected==2&&media_can_next)media_send("next",0);else if(selected==3){if(media_live()&&media_volume_ok)editor(0,"Windows volume",media_volume<0?50:media_volume,0,100,5);else{info_text="Volume unavailable on this player";page_open(PAGE_INFO);}}else if(selected==4)page_open(PAGE_MEDIA_MORE);break;
  case PAGE_MEDIA_MORE:if(selected==0){page_open(PAGE_LYRICS);lyrics_page=0;}else if(selected==1){info_text="Audio forwarding is set in host Settings";page_open(PAGE_INFO);}else page_back();break;
@@ -305,7 +304,12 @@ static void choose(void){
  case PAGE_INFO:page_back();break;
  default:page_open(PAGE_APPS);break;}
  settings_commit(old);}
-static void event(const char *kind){int before=selected;dirty=1;menu_activity=mono();if(notice_live()&&notice_overlay_allowed()){notice_until=0;notice_release_art();return;}if(alert){alert=0;return;}if(!strcmp(kind,"home")){preview_cancel();page_open(PAGE_CLOCK);return;}if(!strcmp(kind,"hold")||!strcmp(kind,"long")||!strcmp(kind,"back")){page_back();return;}
+static void event(const char *kind){int before=selected;dirty=1;menu_activity=mono();
+ if(mirror_busy()){
+  if(!strcmp(kind,"power")||!strcmp(kind,"hold")||!strcmp(kind,"long")||!strcmp(kind,"back")||!strcmp(kind,"home"))mirror_release();
+  return;
+ }
+ if(notice_live()&&notice_overlay_allowed()){notice_until=0;notice_release_art();return;}if(alert){alert=0;return;}if(!strcmp(kind,"home")){preview_cancel();page_open(PAGE_CLOCK);return;}if(!strcmp(kind,"hold")||!strcmp(kind,"long")||!strcmp(kind,"back")){page_back();return;}
  if(menu==PAGE_LYRICS&&lyrics_plain&&(!strcmp(kind,"tap")||!strcmp(kind,"double"))){lyrics_page+=!strcmp(kind,"tap")?1:-1;if(lyrics_page<0)lyrics_page=0;if(lyrics_page>600)lyrics_page=600;return;}
  if(menu==PAGE_EDIT&&(!strcmp(kind,"tap")||!strcmp(kind,"double"))){edit_value+=!strcmp(kind,"tap")?edit_step:-edit_step;if(edit_parent==PAGE_QUIET&&(edit_field==1||edit_field==2)){edit_value=(edit_value+1440)%1440;return;}if(edit_value>edit_max)edit_value=edit_min;if(edit_value<edit_min)edit_value=edit_max;return;}
  if(!strcmp(kind,"power")||!strcmp(kind,"double")){if(menu)choose();else page_open(PAGE_APPS);return;}
@@ -334,7 +338,7 @@ static void page_label(int i,char *s,size_t cap,int *symbol){
   return;
  }
  *symbol=9;switch(menu){
- case PAGE_APPS:{static const char *labels[]={"Home","Clock","Media","Weather","Agenda","Settings","Mirror","GPS"};static const int icons[]={9,0,11,6,8,12,12,7};v=labels[i];*symbol=icons[i];break;}
+ case PAGE_APPS:{static const char *labels[]={"Home","Clock","Media","Weather","Agenda","Settings","GPS"};static const int icons[]={9,0,11,6,8,12,7};v=labels[i];*symbol=icons[i];break;}
  case PAGE_CLOCK_TOOLS:{static const char *labels[]={"Timer","Stopwatch","Alarm","Back"};static const int icons[]={3,5,8,9};v=labels[i];*symbol=icons[i];break;}
  case PAGE_QUICK:
   if(i==0){v="Brightness";*symbol=6;}
