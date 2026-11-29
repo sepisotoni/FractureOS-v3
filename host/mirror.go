@@ -30,7 +30,7 @@ const (
 	mirrorRecordBytes = 2 + mirrorTile*mirrorTile*2
 	mirrorHeaderSize  = 6
 	mirrorMaxPacket   = mirrorHeaderSize + mirrorTiles*mirrorRecordBytes
-	mirrorInterval    = 125 * time.Millisecond
+	mirrorInterval    = time.Second / 30
 )
 
 type mirrorReport struct {

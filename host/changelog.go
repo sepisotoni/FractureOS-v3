@@ -10,6 +10,14 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.20.2",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Screen forwarding now targets up to 30 frames per second and reports the frames confirmed by your TomTom.",
+			"Optional screen recordings stop at 100 MB per session.",
+		},
+	},
+	{
 		Version: "v0.1.20.1",
 		Status:  "Prerelease",
 		Changes: []string{

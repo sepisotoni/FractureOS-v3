@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/csv"
 	"fmt"
@@ -9,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
+
+const mirrorRecordingLimit = 100 * 1024 * 1024
 
 type recordedMirrorFrame struct {
 	index  int
@@ -19,11 +23,12 @@ type recordedMirrorFrame struct {
 }
 
 type mirrorRecording struct {
-	path   string
-	start  time.Time
-	next   int
-	frames chan recordedMirrorFrame
-	done   chan error
+	path    string
+	start   time.Time
+	next    int
+	frames  chan recordedMirrorFrame
+	done    chan error
+	limited atomic.Bool
 }
 
 // The recording is opt-in and local. A slow disk can drop recording frames
@@ -44,12 +49,23 @@ func newMirrorRecording(base string) (*mirrorRecording, error) {
 	go func() {
 		out := csv.NewWriter(index)
 		err := out.Write([]string{"frame", "elapsed_ms", "file"})
+		var total int64
 		for frame := range record.frames {
 			if err != nil {
 				continue
 			}
 			name := fmt.Sprintf("frame-%07d.jpg", frame.index)
-			if err = writeMirrorJPEG(filepath.Join(dir, name), frame.pixels); err == nil {
+			var encoded []byte
+			encoded, err = encodeMirrorJPEG(frame.pixels)
+			if err == nil && total+int64(len(encoded)) > mirrorRecordingLimit {
+				record.limited.Store(true)
+				err = fmt.Errorf("recording reached the 100 MB limit")
+			}
+			if err == nil {
+				err = os.WriteFile(filepath.Join(dir, name), encoded, 0600)
+				total += int64(len(encoded))
+			}
+			if err == nil {
 				err = out.Write([]string{strconv.Itoa(frame.index), strconv.FormatInt(frame.at.Milliseconds(), 10), name})
 				out.Flush()
 				if err == nil {
@@ -71,7 +87,7 @@ func newMirrorRecording(base string) (*mirrorRecording, error) {
 
 func (r *mirrorRecording) frame(pixels []byte) {
 	r.next++
-	if len(r.frames) == cap(r.frames) {
+	if r.limited.Load() || len(r.frames) == cap(r.frames) {
 		return
 	}
 	r.frames <- recordedMirrorFrame{index: r.next, at: time.Since(r.start), pixels: append([]byte(nil), pixels...)}
@@ -83,18 +99,20 @@ func (r *mirrorRecording) close() error {
 }
 
 func writeMirrorJPEG(path string, pixels []byte) error {
+	data, err := encodeMirrorJPEG(pixels)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
+}
+
+func encodeMirrorJPEG(pixels []byte) ([]byte, error) {
 	img := image.NewRGBA(image.Rect(0, 0, mirrorWidth, mirrorHeight))
 	for i := 0; i < mirrorWidth*mirrorHeight; i++ {
 		v := binary.LittleEndian.Uint16(pixels[i*2:])
 		img.Pix[i*4], img.Pix[i*4+1], img.Pix[i*4+2], img.Pix[i*4+3] = byte((v>>11)*255/31), byte((v>>5&63)*255/63), byte((v&31)*255/31), 255
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	err = jpeg.Encode(file, img, &jpeg.Options{Quality: 85})
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	return err
+	var data bytes.Buffer
+	err := jpeg.Encode(&data, img, &jpeg.Options{Quality: 85})
+	return data.Bytes(), err
 }
