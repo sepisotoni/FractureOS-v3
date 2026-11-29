@@ -787,7 +787,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			combo(4031, []string{"Loading sources…"}, "", 222, 179, 200)
 			user32.NewProc("SendMessageW").Call(fields[4031], 0x160, 460, 0)
 			button(4032, "Refresh sources", 42, 222, 165)
-			check(4033, "Record frames", false, 220, 224, 202)
+			check(4033, "Record (max 100 MB)", false, 220, 224, 202)
 			cropFields := []struct {
 				id, x        int
 				title, value string
@@ -1915,7 +1915,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				draw(fwd.message, left.x+16, 470, left.width-32, 22, navFont, foreground)
 				draw(fwd.rate(), left.x+16, 500, left.width-32, 22, navFont, accent)
 				if fwd.folder != "" {
-					draw("Frames and timestamps are saved locally.", left.x+16, 530, left.width-32, 22, navFont, muted)
+					draw("Recording limit: 100 MB", left.x+16, 530, left.width-32, 22, navFont, muted)
 				}
 				draw("Route apps to the cable in Windows Sound.", right.x+16, 529, right.width-32, 24, navFont, muted)
 			case dashboardNewsPage:

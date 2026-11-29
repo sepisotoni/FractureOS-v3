@@ -1,3 +1,7 @@
+# Screen forwarding FPS development
+
+- A temporary hub targeting 30 FPS delivered 120 synthetic frames per scene to the physical TomTom over USB. The device acknowledged every displayed frame. Median steady rates were 6.5 FPS for full-screen changes and 29.5 FPS for four changing tiles. The test restored the earlier device slot and settings. The optional recording now stops at 100 MB per session.
+
 # v0.1.20.1 screen forwarding release validation
 
 - The v0.1.20.1 Windows installers and shared renderer built successfully. Go vet, race and updater tests, four host cross-builds, ARMv5 and native C checks passed. Public Windows installer checksums matched. The v0.1.20 Update button installed the prerelease and preserved settings. The Linux hub was updated and the dashboard reached the TomTom. [Windows installer run](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46306275118) · [Public update run](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46306594228)

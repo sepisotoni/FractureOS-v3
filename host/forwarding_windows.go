@@ -71,65 +71,70 @@ func (f *windowsForwarding) start(conf Config, source windowsMirrorSource, recor
 
 func (f *windowsForwarding) run(ctx context.Context, cancel context.CancelFunc, conf Config, source windowsMirrorSource, record bool) {
 	var recorder *mirrorRecording
-	var err error
 	if record {
-		var home string
-		home, err = os.UserHomeDir()
+		home, err := os.UserHomeDir()
 		if err == nil {
 			recorder, err = newMirrorRecording(filepath.Join(home, "Videos", "FractureOS"))
 		}
-		if err == nil {
+		if err != nil {
+			cancel()
 			f.mu.Lock()
-			f.state.folder = recorder.path
+			f.state.running = false
+			f.cancel = nil
+			f.state.message = "Could not start recording: " + err.Error()
 			f.mu.Unlock()
+			return
 		}
+		f.mu.Lock()
+		f.state.folder = recorder.path
+		f.mu.Unlock()
 	}
-	if err == nil {
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			tick := time.NewTicker(time.Second)
-			defer tick.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-tick.C:
-					if raw, e := hubRequestContext(ctx, conf, "/api/mirror/stats", struct{}{}); e == nil {
-						var report mirrorReport
-						if json.Unmarshal([]byte(raw), &report) == nil {
-							f.mu.Lock()
-							f.state.report = report
-							f.mu.Unlock()
-						}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if recorder != nil && recorder.limited.Load() {
+					f.mu.Lock()
+					f.state.message = "Recording stopped at 100 MB. Screen sharing continues."
+					f.mu.Unlock()
+				}
+				if raw, e := hubRequestContext(ctx, conf, "/api/mirror/stats", struct{}{}); e == nil {
+					var report mirrorReport
+					if json.Unmarshal([]byte(raw), &report) == nil {
+						f.mu.Lock()
+						f.state.report = report
+						f.mu.Unlock()
 					}
 				}
 			}
-		}()
-		err = mirrorSourceStream(ctx, conf, source, recorder, func() {
-			f.mu.Lock()
-			f.state.message = "Sharing " + source.title
-			f.mu.Unlock()
-		})
-		cancel()
-		<-done
-		reportCtx, end := context.WithTimeout(f.ctx, time.Second)
-		if raw, e := hubRequestContext(reportCtx, conf, "/api/mirror/stats", struct{}{}); e == nil {
-			var report mirrorReport
-			if json.Unmarshal([]byte(raw), &report) == nil {
-				f.mu.Lock()
-				f.state.report = report
-				f.mu.Unlock()
-				if recorder != nil {
-					_ = os.WriteFile(filepath.Join(recorder.path, "delivery.json"), []byte(raw+"\n"), 0600)
-				}
-			}
 		}
-		end()
+	}()
+	err := mirrorSourceStream(ctx, conf, source, recorder, func() {
+		f.mu.Lock()
+		f.state.message = "Sharing " + source.title
+		f.mu.Unlock()
+	})
+	cancel()
+	<-done
+	reportCtx, end := context.WithTimeout(f.ctx, time.Second)
+	if raw, e := hubRequestContext(reportCtx, conf, "/api/mirror/stats", struct{}{}); e == nil {
+		var report mirrorReport
+		if json.Unmarshal([]byte(raw), &report) == nil {
+			f.mu.Lock()
+			f.state.report = report
+			f.mu.Unlock()
+		}
 	}
+	end()
 	if recorder != nil {
 		if recordErr := recorder.close(); err == nil && recordErr != nil {
-			err = fmt.Errorf("recording: %w", recordErr)
+			err = recordErr
 		}
 	}
 	cancel()
