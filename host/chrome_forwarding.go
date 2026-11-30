@@ -1,0 +1,387 @@
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Chrome tab forwarding (v0.1.21 prototype).
+//
+// `fracture chrome` starts a small local web server. Its page, opened in
+// Chrome or Edge, captures one browser tab with getDisplayMedia, scales each
+// frame to the TomTom's 320x240 display inside a Web Worker (so the capture is
+// not throttled when the page is in the background) and posts raw RGBA frames
+// here. The host converts them to RGB565 and feeds the existing mirror
+// pipeline, so the hub, receiver and device protocol are unchanged. The tab's
+// audio keeps playing on the PC (or is re-routed through an adjustable delay).
+// No frame is ever written to disk.
+
+//go:embed chrome.html
+var chromePage string
+
+//go:embed chrome_clock.html
+var chromeClockPage string
+
+const chromeRGBABytes = mirrorWidth * mirrorHeight * 4
+
+// chromeFrameStore keeps only the newest frame. Older frames are dropped on
+// purpose: for live forwarding a stale frame is worse than a skipped one.
+type chromeFrameStore struct {
+	mu       sync.Mutex
+	pixels   []byte
+	seq      uint64
+	taken    uint64
+	received time.Time
+	recent   []time.Time
+	ageSum   time.Duration
+	ageN     uint64
+	ageMax   time.Duration
+}
+
+func (s *chromeFrameStore) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pixels, s.seq, s.taken, s.received = nil, 0, 0, time.Time{}
+	s.recent, s.ageSum, s.ageN, s.ageMax = nil, 0, 0, 0
+}
+
+// put converts one RGBA frame (320x240) to the little-endian RGB565 layout the
+// mirror encoder expects and makes it the newest frame.
+func (s *chromeFrameStore) put(rgba []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pixels == nil {
+		s.pixels = make([]byte, mirrorPixelBytes)
+	}
+	for i := 0; i < mirrorWidth*mirrorHeight; i++ {
+		r, g, b := rgba[i*4], rgba[i*4+1], rgba[i*4+2]
+		binary.LittleEndian.PutUint16(s.pixels[i*2:], uint16(r>>3)<<11|uint16(g>>2)<<5|uint16(b>>3))
+	}
+	now := time.Now()
+	s.seq++
+	s.received = now
+	s.recent = append(s.recent, now)
+	if len(s.recent) > 90 {
+		s.recent = s.recent[len(s.recent)-90:]
+	}
+}
+
+// take blocks until the first frame exists, then copies the newest frame. When
+// no new frame arrived since the last call the same pixels are returned, which
+// the tile encoder turns into a near-empty packet.
+func (s *chromeFrameStore) take(ctx context.Context, dest []byte) error {
+	for {
+		s.mu.Lock()
+		if s.pixels != nil {
+			copy(dest, s.pixels)
+			if s.seq != s.taken {
+				s.taken = s.seq
+				age := time.Since(s.received)
+				s.ageSum += age
+				s.ageN++
+				if age > s.ageMax {
+					s.ageMax = age
+				}
+			}
+			s.mu.Unlock()
+			return nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+type chromeStats struct {
+	Running  bool         `json:"running"`
+	Live     bool         `json:"live"`
+	Message  string       `json:"message"`
+	FramesIn uint64       `json:"frames_in"`
+	InFPS    float64      `json:"in_fps"`
+	AgeAvgMS float64      `json:"age_avg_ms"`
+	AgeMaxMS float64      `json:"age_max_ms"`
+	Mirror   mirrorReport `json:"mirror"`
+}
+
+func (s *chromeFrameStore) snapshot() (frames uint64, fps, avgMS, maxMS float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	frames = s.seq
+	cutoff := time.Now().Add(-2 * time.Second)
+	first := -1
+	for i, at := range s.recent {
+		if at.After(cutoff) {
+			first = i
+			break
+		}
+	}
+	if first >= 0 && len(s.recent)-first > 1 {
+		span := s.recent[len(s.recent)-1].Sub(s.recent[first]).Seconds()
+		if span > 0 {
+			fps = float64(len(s.recent)-first-1) / span
+		}
+	}
+	if s.ageN > 0 {
+		avgMS = float64(s.ageSum.Microseconds()) / float64(s.ageN) / 1000
+	}
+	maxMS = float64(s.ageMax.Microseconds()) / 1000
+	return
+}
+
+type chromeSession struct {
+	ctx      context.Context
+	store    chromeFrameStore
+	stream   func(ctx context.Context, capture func([]byte) error, started func()) error
+	hubStats func(ctx context.Context) (mirrorReport, error)
+
+	mu      sync.Mutex
+	running bool
+	live    bool
+	cancel  context.CancelFunc
+	done    chan struct{}
+	message string
+}
+
+func newChromeSession(ctx context.Context) *chromeSession {
+	return &chromeSession{
+		ctx: ctx,
+		stream: func(ctx context.Context, capture func([]byte) error, started func()) error {
+			conf, err := readConfig()
+			if err != nil {
+				return err
+			}
+			return streamMirror(ctx, conf, capture, started)
+		},
+		hubStats: func(ctx context.Context) (mirrorReport, error) {
+			var report mirrorReport
+			conf, err := readConfig()
+			if err != nil {
+				return report, err
+			}
+			raw, err := hubRequestContext(ctx, conf, "/api/mirror/stats", struct{}{})
+			if err == nil {
+				err = json.Unmarshal([]byte(raw), &report)
+			}
+			return report, err
+		},
+	}
+}
+
+func (s *chromeSession) isRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
+func (s *chromeSession) start() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running {
+		return errors.New("Chrome tab forwarding is already running")
+	}
+	s.store.reset()
+	ctx, cancel := context.WithCancel(s.ctx)
+	done := make(chan struct{})
+	s.cancel, s.done = cancel, done
+	s.running, s.live = true, false
+	s.message = "Connecting to the TomTom…"
+	go func() {
+		defer close(done)
+		err := s.stream(ctx, func(dest []byte) error { return s.store.take(ctx, dest) }, func() {
+			s.mu.Lock()
+			s.live = true
+			s.message = "Forwarding the Chrome tab"
+			s.mu.Unlock()
+		})
+		cancel()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.running, s.live = false, false
+		s.message = "Chrome tab forwarding ended"
+		if err != nil && !errors.Is(err, context.Canceled) {
+			s.message = err.Error()
+		}
+	}()
+	return nil
+}
+
+func (s *chromeSession) stop() {
+	s.mu.Lock()
+	cancel, done := s.cancel, s.done
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+func (s *chromeSession) snapshot(ctx context.Context) chromeStats {
+	s.mu.Lock()
+	out := chromeStats{Running: s.running, Live: s.live, Message: s.message}
+	s.mu.Unlock()
+	out.FramesIn, out.InFPS, out.AgeAvgMS, out.AgeMaxMS = s.store.snapshot()
+	if out.Running && s.hubStats != nil {
+		hubCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		if report, err := s.hubStats(hubCtx); err == nil {
+			out.Mirror = report
+		}
+		cancel()
+	}
+	return out
+}
+
+// newChromeMux serves the capture page and its session-authenticated API.
+func newChromeMux(token string, s *chromeSession, touch func()) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, chromePage)
+		case "/clock":
+			fmt.Fprint(w, chromeClockPage)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	authorized := func(w http.ResponseWriter, r *http.Request, method string) bool {
+		w.Header().Set("Cache-Control", "no-store")
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Fracture-Session")), []byte(token)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return false
+		}
+		if r.Method != method {
+			http.Error(w, method+" required", http.StatusMethodNotAllowed)
+			return false
+		}
+		touch()
+		return true
+	}
+	mux.HandleFunc("/start", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(w, r, http.MethodPost) {
+			return
+		}
+		if err := s.start(); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/stop", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(w, r, http.MethodPost) {
+			return
+		}
+		s.stop()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/stats", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(w, r, http.MethodGet) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(s.snapshot(r.Context()))
+	})
+	mux.HandleFunc("/frame", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(w, r, http.MethodPost) {
+			return
+		}
+		if !s.isRunning() {
+			http.Error(w, "not forwarding", http.StatusConflict)
+			return
+		}
+		frame := make([]byte, chromeRGBABytes+1)
+		n, err := io.ReadFull(http.MaxBytesReader(w, r.Body, chromeRGBABytes+1), frame)
+		if n != chromeRGBABytes || (err != nil && !errors.Is(err, io.ErrUnexpectedEOF)) {
+			http.Error(w, fmt.Sprintf("a frame must be exactly %d RGBA bytes (320x240)", chromeRGBABytes), http.StatusBadRequest)
+			return
+		}
+		s.store.put(frame[:chromeRGBABytes])
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+func chromeForwardingCommand(args []string) error {
+	open := true
+	for _, arg := range args {
+		if arg != "--no-open" {
+			return errors.New("usage: fracture chrome [--no-open]")
+		}
+		open = false
+	}
+	token, err := randomToken()
+	if err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	session := newChromeSession(ctx)
+	defer session.stop()
+	var lastMu sync.Mutex
+	last := time.Now()
+	mux := newChromeMux(token, session, func() { lastMu.Lock(); last = time.Now(); lastMu.Unlock() })
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
+	go func() {
+		tick := time.NewTicker(15 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				_ = srv.Close()
+				return
+			case <-tick.C:
+				lastMu.Lock()
+				idle := time.Since(last)
+				lastMu.Unlock()
+				if idle > 5*time.Minute {
+					session.stop()
+					_ = srv.Close()
+					return
+				}
+			}
+		}
+	}()
+	url := "http://" + listener.Addr().String() + "/#" + token
+	fmt.Println("FractureOS Chrome tab forwarding (prototype)")
+	fmt.Println("Open this in Chrome or Edge:", url)
+	fmt.Println("Press Ctrl+C to stop.")
+	if open {
+		if err = openURL(url); err != nil {
+			fmt.Fprintln(os.Stderr, "Could not open the browser automatically:", err)
+		}
+	}
+	err = srv.Serve(listener)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}

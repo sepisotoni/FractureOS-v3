@@ -1,0 +1,51 @@
+# Chrome tab forwarding (v0.1.21 prototype)
+
+Status: **prototype, not released, not validated on hardware.** Nothing here is
+evidence of working behaviour until the checklist below has been run on a real
+Windows PC and TomTom.
+
+## What it does
+`fracture chrome` starts a local web server on `127.0.0.1` (random port, session
+key in the URL fragment) and opens its page in the default browser. The page
+captures one browser tab with `getDisplayMedia`, scales frames to 320x240 in a Web
+Worker (`MediaStreamTrackProcessor` + `OffscreenCanvas`, so a background page is
+not timer-throttled), and posts raw RGBA frames to the host. The host converts
+them to RGB565 and feeds the existing `streamMirror` pipeline, so the hub,
+receiver and device protocol are unchanged. Only the newest frame is kept; no
+frame is written to disk.
+
+Audio is not sent to the TomTom. It stays on the PC:
+- default: the tab plays normally, no delay;
+- "play through this page with a delay": the tab is muted locally
+  (`suppressLocalAudioPlayback`) and replayed through an `AudioContext` with an
+  adjustable `DelayNode` (0 to 1500 ms) so it can be matched to video lag.
+
+## Run it
+    fracture.exe chrome            (use Chrome or Edge; prints the URL too)
+    fracture.exe chrome --no-open
+
+Uses the normal FractureOS config (hub address and token). Stop the native
+screen forwarding first; the hub allows one mirror stream at a time.
+
+## Files
+- `host/chrome_forwarding.go`: frame store, session, local API, `chrome` command
+- `host/chrome.html`: capture page; `host/chrome_clock.html`: latency/beep test tab
+- `host/chrome_forwarding_test.go`: conversion, auth, frame validation, session flow
+
+## Validation checklist (all open)
+- [ ] Tab video appears on the TomTom; letterboxing correct for 16:9 and 4:3 tabs
+- [ ] Shared tab in the **background** (another tab or window in front) keeps updating
+- [ ] Capturing page in the background keeps forwarding (worker path)
+- [ ] Tab audio keeps playing on the PC in both audio modes
+- [ ] Latency: share the latency test tab, photograph PC and TomTom together
+- [ ] Delay slider brings the beep in line with the video
+- [ ] Stop from the page, from Chrome's "Stop sharing" bar, and by closing the page
+- [ ] Static tabs: Chrome may emit few frames; confirm the display does not blank
+- [ ] CPU use of Chrome and the host while forwarding
+
+## Known limits
+- Chrome and Edge only (tab audio capture).
+- Browser frame delivery, the worker, the loopback POST and the hub all add
+  latency; the page reports the parts it can see, not the device-side display time.
+- Adding a tray or dashboard entry, persisted options and a release version bump
+  are not done.
