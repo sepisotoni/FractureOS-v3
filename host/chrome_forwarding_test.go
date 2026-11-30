@@ -215,7 +215,7 @@ func TestChromeSessionReportsStreamErrorAndAllowsRestart(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	snapshot := session.snapshot(context.Background())
-	if snapshot.Running || !strings.Contains(snapshot.Message, "another mirror stream is active") {
+	if snapshot.Running || !strings.Contains(snapshot.Message, "Only one thing can share the screen") {
 		t.Fatalf("the hub error must reach the page: %+v", snapshot)
 	}
 	if err := session.start(); err != nil {
@@ -227,5 +227,57 @@ func TestChromeSessionReportsStreamErrorAndAllowsRestart(t *testing.T) {
 func TestChromeCommandRejectsUnknownArguments(t *testing.T) {
 	if err := chromeForwardingCommand([]string{"--bogus"}); err == nil || !strings.Contains(err.Error(), "usage") {
 		t.Fatalf("unknown arguments must print usage, got %v", err)
+	}
+}
+
+func TestChromePreflightReportsBusyHubAndErrors(t *testing.T) {
+	session := newTestChromeSession(func(ctx context.Context, capture func([]byte) error, started func()) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	mux := newChromeMux("k", session, func() {})
+	get := func() (busy bool, errText string) {
+		rec := chromeRequest(mux, "GET", "/preflight", "k", nil)
+		var out struct {
+			Busy  bool   `json:"busy"`
+			Error string `json:"error"`
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+			t.Fatalf("preflight failed: %d %s", rec.Code, rec.Body.String())
+		}
+		return out.Busy, out.Error
+	}
+	session.hubStats = func(context.Context) (mirrorReport, error) { return mirrorReport{}, nil }
+	if busy, e := get(); busy || e != "" {
+		t.Fatalf("an idle hub must be free: busy=%v err=%q", busy, e)
+	}
+	session.hubStats = func(context.Context) (mirrorReport, error) { return mirrorReport{Active: true}, nil }
+	if busy, _ := get(); !busy {
+		t.Fatal("a hub with an active stream must be reported busy")
+	}
+	session.hubStats = func(context.Context) (mirrorReport, error) { return mirrorReport{}, errors.New("connection refused") }
+	if _, e := get(); !strings.Contains(e, "connection refused") {
+		t.Fatalf("an unreachable hub must be reported: %q", e)
+	}
+	if rec := chromeRequest(mux, "GET", "/preflight", "bad", nil); rec.Code != 401 {
+		t.Fatalf("preflight must require the session key, got %d", rec.Code)
+	}
+	session.hubStats = func(context.Context) (mirrorReport, error) { return mirrorReport{}, nil }
+	if err := session.start(); err != nil {
+		t.Fatal(err)
+	}
+	defer session.stop()
+	if busy, _ := get(); !busy {
+		t.Fatal("a second page must see this process's own share as busy")
+	}
+}
+
+func TestChromeFriendlyErrorExplainsOneStreamRule(t *testing.T) {
+	msg := chromeFriendlyError(errors.New("mirror hub: another mirror stream is active"))
+	if !strings.Contains(msg, "Only one thing can share the screen") {
+		t.Fatalf("unfriendly message: %q", msg)
+	}
+	if got := chromeFriendlyError(errors.New("boom")); got != "boom" {
+		t.Fatalf("other errors must pass through, got %q", got)
 	}
 }

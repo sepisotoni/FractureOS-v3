@@ -20,6 +20,18 @@ Audio is not sent to the TomTom. It stays on the PC:
   (`suppressLocalAudioPlayback`) and replayed through an `AudioContext` with an
   adjustable `DelayNode` (0 to 1500 ms) so it can be matched to video lag.
 
+## Picture region and one share at a time
+- While forwarding, the page shows a preview of what Chrome is capturing. Drag a
+  box on it to show only that part (for example just a video player) on the
+  TomTom; "Show everything" resets it. "Picture" chooses Fit (black bars) or Fill
+  (crops the edges to fill 4:3). Changes apply live.
+- Only one thing can share the screen. The hub already refuses a second stream
+  (409); the page also asks the hub before opening Chrome's picker and says so
+  plainly if the Windows app or another page is already forwarding.
+- Not implemented: Chrome's own right-click "Cast..." on a video. That needs a
+  real Cast receiver (Chrome checks the receiver's identity and the receiver
+  fetches the media itself), so it is out of scope for this prototype.
+
 ## Run it
     fracture.exe chrome            (use Chrome or Edge; prints the URL too)
     fracture.exe chrome --no-open
@@ -33,6 +45,8 @@ screen forwarding first; the hub allows one mirror stream at a time.
 - `host/chrome_forwarding_test.go`: conversion, auth, frame validation, session flow
 
 ## Validation checklist (all open)
+- [ ] Drag-to-crop and Fit/Fill change the TomTom picture live; a fullscreen (F) video fills it
+- [ ] Starting while the Windows app is forwarding is refused with a clear message
 - [ ] Tab video appears on the TomTom; letterboxing correct for 16:9 and 4:3 tabs
 - [ ] Shared tab in the **background** (another tab or window in front) keeps updating
 - [ ] Capturing page in the background keeps forwarding (worker path)

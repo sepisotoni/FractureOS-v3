@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -183,6 +184,15 @@ func newChromeSession(ctx context.Context) *chromeSession {
 	}
 }
 
+// chromeFriendlyError rewrites the hub's one-stream-at-a-time refusal into
+// something a person can act on.
+func chromeFriendlyError(err error) string {
+	if strings.Contains(err.Error(), "another mirror stream is active") {
+		return "Screen forwarding is already running somewhere else (the Windows app or another page). Only one thing can share the screen at a time. Stop it, then start again."
+	}
+	return err.Error()
+}
+
 func (s *chromeSession) isRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -215,7 +225,7 @@ func (s *chromeSession) start() error {
 		s.running, s.live = false, false
 		s.message = "Chrome tab forwarding ended"
 		if err != nil && !errors.Is(err, context.Canceled) {
-			s.message = err.Error()
+			s.message = chromeFriendlyError(err)
 		}
 	}()
 	return nil
@@ -291,6 +301,31 @@ func newChromeMux(token string, s *chromeSession, touch func()) *http.ServeMux {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	// preflight tells the page, before it opens Chrome's picker, whether
+	// anything is already sharing the screen or the hub cannot be reached.
+	mux.HandleFunc("/preflight", func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(w, r, http.MethodGet) {
+			return
+		}
+		out := struct {
+			Busy  bool   `json:"busy"`
+			Error string `json:"error,omitempty"`
+		}{}
+		if s.isRunning() {
+			out.Busy = true
+		} else if s.hubStats != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			report, err := s.hubStats(ctx)
+			cancel()
+			if err != nil {
+				out.Error = "Could not check the hub: " + err.Error()
+			} else if report.Active {
+				out.Busy = true
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	mux.HandleFunc("/stop", func(w http.ResponseWriter, r *http.Request) {
 		if !authorized(w, r, http.MethodPost) {

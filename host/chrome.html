@@ -33,6 +33,9 @@ dl { display:grid; grid-template-columns:230px 1fr; gap:4px 12px; margin:0; font
 dt { color:var(--muted); }
 dd { margin:0; }
 .small { color:var(--muted); font-size:13px; }
+#stage { position:relative; line-height:0; max-width:520px; touch-action:none; cursor:crosshair; border-radius:8px; overflow:hidden; background:#000; user-select:none; }
+#preview { width:100%; display:block; }
+#cropBox { position:absolute; border:2px solid var(--accent); background:rgba(45,212,191,.18); pointer-events:none; }
 </style>
 </head>
 <body>
@@ -49,12 +52,21 @@ dd { margin:0; }
     <label class="row"><span class="grow">Audio delay</span><input type="range" id="delay" min="0" max="1500" step="10" value="0"><span id="delayLabel" style="width:64px;text-align:right">0 ms</span></label>
     <label class="row"><span class="grow">Frame rate</span>
       <select id="fps"><option value="15">15 FPS</option><option value="24">24 FPS</option><option value="30" selected>30 FPS</option></select></label>
+    <label class="row"><span class="grow">Picture</span>
+      <select id="fit"><option value="fit" selected>Fit (black bars if needed)</option><option value="fill">Fill the screen (crops the edges)</option></select></label>
     <div class="buttons">
       <button class="primary" id="start">Choose a tab and start</button>
       <button id="stop" disabled>Stop</button>
       <a class="button" id="clock" href="/clock" target="_blank" rel="noopener">Open latency test tab</a>
     </div>
     <div id="notice"></div>
+  </section>
+
+  <section id="previewBox" hidden>
+    <h2>What the TomTom shows</h2>
+    <div id="stage"><video id="preview" muted playsinline></video><div id="cropBox" hidden></div></div>
+    <div class="buttons"><button id="resetCrop">Show everything</button><span class="small" id="cropInfo" style="align-self:center">Whole picture</span></div>
+    <p class="small">Drag a box on the picture to show only that part, for example just a video player. Tip: press F on the site first so its video goes fullscreen.</p>
   </section>
 
   <section>
@@ -72,13 +84,31 @@ dd { margin:0; }
   </section>
 </main>
 <script>
+function computeRects(sw, sh, crop, fill) {
+  const W = 320, H = 240;
+  let sx = crop.x * sw, sy = crop.y * sh;
+  let cw = Math.max(1, crop.w * sw), ch = Math.max(1, crop.h * sh);
+  let dx = 0, dy = 0, dw = W, dh = H;
+  if (fill) {
+    const scale = Math.max(W / cw, H / ch);
+    const vw = W / scale, vh = H / scale;
+    sx += (cw - vw) / 2; sy += (ch - vh) / 2; cw = vw; ch = vh;
+  } else {
+    const scale = Math.min(W / cw, H / ch);
+    dw = Math.max(1, Math.round(cw * scale)); dh = Math.max(1, Math.round(ch * scale));
+    dx = (W - dw) >> 1; dy = (H - dh) >> 1;
+  }
+  return { sx, sy, sw: cw, sh: ch, dx, dy, dw, dh };
+}
+
 function workerMain() {
   const W = 320, H = 240;
-  let stopped = false, reader = null;
+  let stopped = false, reader = null, crop = { x: 0, y: 0, w: 1, h: 1 }, fill = false;
   self.onmessage = (e) => {
     const m = e.data;
+    if (m.type === 'view') { crop = m.crop; fill = m.fill; return; }
     if (m.type === 'stop') { stopped = true; if (reader) reader.cancel().catch(() => {}); return; }
-    if (m.type === 'start') run(m).catch((err) => self.postMessage({ type: 'error', message: String((err && err.message) || err) }));
+    if (m.type === 'start') { crop = m.crop; fill = m.fill; run(m).catch((err) => self.postMessage({ type: 'error', message: String((err && err.message) || err) })); }
   };
   async function run(m) {
     reader = m.readable.getReader();
@@ -95,13 +125,10 @@ function workerMain() {
       const now = performance.now();
       if (now - lastSend < minGap) { frame.close(); continue; }
       if (busy) { frame.close(); dropped++; continue; }
-      const w = frame.displayWidth, h = frame.displayHeight;
-      let dw = W, dh = Math.round(h * W / w);
-      if (dh > H) { dh = H; dw = Math.round(w * H / h); }
-      dw = Math.max(1, dw); dh = Math.max(1, dh);
+      const r = computeRects(frame.displayWidth, frame.displayHeight, crop, fill);
       g.fillStyle = '#000';
       g.fillRect(0, 0, W, H);
-      g.drawImage(frame, (W - dw) >> 1, (H - dh) >> 1, dw, dh);
+      g.drawImage(frame, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
       frame.close();
       const pixels = g.getImageData(0, 0, W, H).data;
       lastSend = now;
@@ -130,6 +157,44 @@ function workerMain() {
   const token = decodeURIComponent(location.hash.slice(1));
   let stream = null, worker = null, fallbackTimer = null, audioCtx = null, delayNode = null;
   let running = false, starting = false, workerStats = null;
+  const FULL = { x: 0, y: 0, w: 1, h: 1 };
+  let crop = FULL;
+  const isFill = () => $('fit').value === 'fill';
+  function pushView() { if (worker) worker.postMessage({ type: 'view', crop, fill: isFill() }); }
+  function drawBox(r) {
+    const b = $('cropBox');
+    if (!r || (r.w >= 0.999 && r.h >= 0.999)) { b.hidden = true; return; }
+    b.hidden = false;
+    b.style.left = (r.x * 100) + '%'; b.style.top = (r.y * 100) + '%';
+    b.style.width = (r.w * 100) + '%'; b.style.height = (r.h * 100) + '%';
+  }
+  function applyView() {
+    drawBox(crop);
+    const whole = crop.w >= 0.999 && crop.h >= 0.999;
+    $('cropInfo').textContent = whole ? 'Whole picture' : Math.round(crop.w * 100) + '% × ' + Math.round(crop.h * 100) + '% of the picture';
+    pushView();
+  }
+  $('fit').addEventListener('change', pushView);
+  $('resetCrop').addEventListener('click', () => { crop = FULL; applyView(); });
+  (() => {
+    const stage = $('stage');
+    let from = null;
+    const at = (e) => {
+      const r = stage.getBoundingClientRect();
+      return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+    };
+    const span = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+    stage.addEventListener('pointerdown', (e) => { if (!running) return; stage.setPointerCapture(e.pointerId); from = at(e); });
+    stage.addEventListener('pointermove', (e) => { if (from) drawBox(span(from, at(e))); });
+    stage.addEventListener('pointerup', (e) => {
+      if (!from) return;
+      const r = span(from, at(e));
+      from = null;
+      if (r.w >= 0.08 && r.h >= 0.08) crop = r;
+      applyView();
+    });
+    stage.addEventListener('pointercancel', () => { from = null; applyView(); });
+  })();
 
   function notice(kind, text) {
     const n = $('notice');
@@ -193,11 +258,9 @@ function workerMain() {
     fallbackTimer = setInterval(async () => {
       if (!video.videoWidth) return;
       if (busy) { dropped++; return; }
-      const w = video.videoWidth, h = video.videoHeight;
-      let dw = 320, dh = Math.round(h * 320 / w);
-      if (dh > 240) { dh = 240; dw = Math.round(w * 240 / h); }
+      const r = computeRects(video.videoWidth, video.videoHeight, crop, isFill());
       g.fillStyle = '#000'; g.fillRect(0, 0, 320, 240);
-      g.drawImage(video, (320 - dw) >> 1, (240 - dh) >> 1, dw, dh);
+      g.drawImage(video, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
       busy = true;
       try {
         const res = await fetch('/frame', { method: 'POST', headers, body: g.getImageData(0, 0, 320, 240).data, cache: 'no-store' });
@@ -213,10 +276,10 @@ function workerMain() {
     if (typeof MediaStreamTrackProcessor === 'function') {
       try {
         const processor = new MediaStreamTrackProcessor({ track });
-        const src = '(' + workerMain.toString() + ')()';
+        const src = computeRects.toString() + ';(' + workerMain.toString() + ')()';
         worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
         worker.onmessage = onWorker;
-        worker.postMessage({ type: 'start', readable: processor.readable, token, url: location.origin + '/frame', fps }, [processor.readable]);
+        worker.postMessage({ type: 'start', readable: processor.readable, token, url: location.origin + '/frame', fps, crop, fill: isFill() }, [processor.readable]);
         $('mode').textContent = 'Worker (keeps running when this tab is in the background)';
         return;
       } catch (err) {
@@ -232,6 +295,14 @@ function workerMain() {
     if (running || starting) return;
     starting = true; syncButtons(); notice('', '');
     const wantAudio = $('audio').checked, routed = wantAudio && $('route').checked, fps = Number($('fps').value);
+    try {
+      const pre = await (await api('/preflight')).json();
+      if (pre.error || pre.busy) {
+        starting = false; syncButtons();
+        notice(pre.error ? 'bad' : 'warn', pre.error || 'Screen forwarding is already running (the Windows app or another page). Only one thing can share the screen at a time. Stop it first, then try again.');
+        return;
+      }
+    } catch (err) { starting = false; syncButtons(); notice('bad', 'Could not reach FractureOS: ' + (err.message || err)); return; }
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: fps, max: 30 }, width: { max: 1280 }, height: { max: 720 }, displaySurface: 'browser' },
@@ -251,6 +322,10 @@ function workerMain() {
     const surface = (track.getSettings() || {}).displaySurface;
     if (surface && surface !== 'browser') notice('warn', 'That was a window or screen, not a browser tab. It works for video, but only a tab can share its audio.');
     workerStats = null; running = true; starting = false; syncButtons();
+    crop = FULL; applyView();
+    $('preview').srcObject = new MediaStream([track]);
+    $('preview').play().catch(() => {});
+    $('previewBox').hidden = false;
     startPump(track, fps);
   }
 
@@ -261,6 +336,8 @@ function workerMain() {
     if (fallbackTimer) { clearInterval(fallbackTimer); fallbackTimer = null; }
     if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
     if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; delayNode = null; }
+    $('preview').srcObject = null;
+    $('previewBox').hidden = true;
     syncButtons();
     notice(kind || 'good', message || 'Stopped.');
     try { await api('/stop', 'POST'); } catch (err) { /* host already gone */ }
