@@ -1,3 +1,7 @@
+# v0.1.20.3 screen forwarding development
+
+- A simulated slow receiver confirmed that the relay consumes dependent tile updates while waiting for a display acknowledgement, then reconstructs the latest image without pixel loss. The active TomTom mirroring session was left undisturbed; live Windows-to-device latency remains to be measured.
+
 # v0.1.20.2 screen forwarding release validation
 
 - A temporary hub targeting 30 FPS delivered 120 synthetic frames per scene to the physical TomTom over USB. The device acknowledged every displayed frame. Median steady rates were 6.5 FPS for full-screen changes and 29.5 FPS for four changing tiles. The test restored the earlier device slot and settings. The optional recording now stops at 100 MB per session.

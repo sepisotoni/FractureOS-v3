@@ -147,3 +147,95 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 		t.Fatalf("display report = %+v", report)
 	}
 }
+
+// relayTestWriter exposes the response deadline hooks used by relayMirror.
+type relayTestWriter struct{ header http.Header }
+
+func (w *relayTestWriter) Header() http.Header            { return w.header }
+func (*relayTestWriter) Write(b []byte) (int, error)      { return len(b), nil }
+func (*relayTestWriter) WriteHeader(int)                  {}
+func (*relayTestWriter) EnableFullDuplex() error          { return nil }
+func (*relayTestWriter) SetReadDeadline(time.Time) error  { return nil }
+func (*relayTestWriter) SetWriteDeadline(time.Time) error { return nil }
+
+func TestMirrorRelayCoalescesDeltasWhileReceiverIsBusy(t *testing.T) {
+	source, input := io.Pipe()
+	defer source.Close()
+	defer input.Close()
+	sink, device := net.Pipe()
+	defer device.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- relayMirror(ctx, &relayTestWriter{header: make(http.Header)}, source, sink, true, &mirrorMeter{})
+	}()
+
+	firstRead := make(chan struct{})
+	allowAck := make(chan struct{})
+	images := make(chan []byte, 2)
+	go func() {
+		image := make([]byte, mirrorPixelBytes)
+		buf := make([]byte, mirrorMaxPacket)
+		for i := 0; i < 2; i++ {
+			frame, err := readMirrorFrame(device, buf, i == 0)
+			if err != nil {
+				return
+			}
+			applyMirrorFrame(image, frame)
+			images <- append([]byte(nil), image...)
+			if i == 0 {
+				close(firstRead)
+				<-allowAck
+			}
+			_, _ = io.WriteString(device, "F")
+		}
+	}()
+	current, previous := make([]byte, mirrorPixelBytes), make([]byte, mirrorPixelBytes)
+	packet := make([]byte, mirrorMaxPacket)
+	if _, err := input.Write(encodeMirrorFrame(packet, current, previous, true)); err != nil {
+		t.Fatal(err)
+	}
+	<-firstRead
+	written := make(chan error, 1)
+	go func() {
+		for i := 0; i < 20; i++ {
+			copy(previous, current)
+			// Every update touches a different tile, so skipping raw deltas
+			// would lose pixels even if the final packet was received.
+			current[i*mirrorTile*2] = byte(i + 1)
+			if _, err := input.Write(encodeMirrorFrame(packet, current, previous, false)); err != nil {
+				written <- err
+				return
+			}
+		}
+		written <- nil
+	}()
+	select {
+	case err := <-written:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("capture blocked behind a slow device")
+	}
+	close(allowAck)
+	<-images
+	select {
+	case image := <-images:
+		if !bytes.Equal(image, current) {
+			t.Fatal("coalesced image lost or changed pixels")
+		}
+	case <-ctx.Done():
+		t.Fatal("latest image was not delivered")
+	}
+	_ = input.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("relay did not stop")
+	}
+}

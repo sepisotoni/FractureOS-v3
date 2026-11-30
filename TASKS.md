@@ -126,8 +126,7 @@ The P-series checkboxes below describe complete target modules. Initial implemen
 - [x] P501 Implement opt-in PCM audio forwarding with Linux and Windows capture sources and adjustable device gain. Linux playback is verified; Windows runtime, CPU, underruns and end-to-end latency still need measurement (M21).
 - [x] P502 Add display, region and app-window mirroring with RGB565 dirty tiles, PC-side activation and USB frame-rate measurement (M22).
 - [ ] Provide a signed TomTom-branded virtual Windows playback endpoint. The companion can already forward an existing playback endpoint or virtual cable.
-  - Initial implementation includes Windows primary-screen and rectangular crop capture, a 2 fps cap, and the TomTom Mirror page. Fixed-window selection and real-device frame rate, bandwidth, latency and memory measurements remain open.
-- [ ] P503 Establish Windows WDK/tooling and signed-driver distribution route for true extension; this is a native driver exception to the Go host preference (M23).
+- [ ] P503 Evaluate reuse of an installed virtual display driver for true extension (M23). [Virtual Display Driver 25.7.23](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/25.7.23) is a candidate. Check Windows package trust, compatibility and licensing before offering any bundled installation. If reuse falls short, evaluate a FractureOS package based on [Microsoft's IddCx sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/indirect-display-driver-sample/).
 - [ ] P504 Implement and validate virtual monitor connect/disconnect, mode handling, frame forwarding and recovery on Windows; keep driver opt-in.
 - [ ] P505 Document measured support matrix and unsupported modes. No simulated success for unavailable audio/driver functionality.
 
@@ -227,6 +226,9 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [ ] Verify lyric timing with Spotify on Windows and exercise the wallpaper picker on the physical TomTom in Direct USB and Remote Hub modes.
 
 ## Feature backlog
+
+- [ ] Validate the v0.1.20.3 screen forwarding latency improvement with a live Windows capture and physical TomTom.
+- [ ] Prototype Chrome tab forwarding for v0.1.21 with playback audio on the PC. Test background tab playback and measure capture-to-display latency without saving per-frame images. Reduce video lag and evaluate an adjustable local delay for the selected tab's audio if needed.
 
 - [x] Add a visual face editor for digits, the date, and three widgets. Preview changes before saving and keep layouts portable through JSON import/export (P204).
 - [x] Add an on-demand GPS page with fix age and a clear waiting state, plus optional face widgets for the last location and UTC (P306).
