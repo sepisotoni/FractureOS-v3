@@ -10,6 +10,13 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.20.3",
+		Status:  "Release",
+		Changes: []string{
+			"Screen forwarding keeps up with the latest image when the TomTom is busy, reducing the backlog of older frames.",
+		},
+	},
+	{
 		Version: "v0.1.20.2",
 		Status:  "Prerelease",
 		Changes: []string{
