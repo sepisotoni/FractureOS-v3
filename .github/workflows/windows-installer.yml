@@ -187,11 +187,11 @@ jobs:
           [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]104,[IntPtr]::Zero)
           $inputHandle=[FractureWindow]::GetDlgItem($p.MainWindowHandle,230)
           if (!$inputHandle) { throw 'Connection input is missing' }
-          $changed=[FractureWindow]::SetText($inputHandle,0x0c,[IntPtr]::Zero,'https://127.0.0.1:47832')
+          $changed=[FractureWindow]::SetText($inputHandle,0x0c,[IntPtr]::Zero,'https://127.0.0.1:47833')
           if (!$changed) { throw 'Cross-process WM_SETTEXT failed' }
           [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]235,[IntPtr]::Zero)
           $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
-          if ($saved.hub -ne 'https://127.0.0.1:47832') { throw "Native connection settings did not persist: $($saved.hub)" }
+          if ($saved.hub -ne 'https://127.0.0.1:47833') { throw "Native connection settings did not persist: $($saved.hub)" }
           foreach ($tab in @(101,102,103,104,105,100)) {
             [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]$tab,[IntPtr]::Zero)
             Start-Sleep -Milliseconds 300
@@ -247,7 +247,10 @@ jobs:
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4062,[IntPtr]::Zero)
           $pairingCode=[FractureWindow]::GetDlgItem($dashboard,4061)
           $codeText=New-Object System.Text.StringBuilder 32
-          if ([FractureWindow]::GetText($pairingCode,$codeText,$codeText.Capacity) -ne 11 -or $codeText.ToString() -notmatch '^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$') { throw 'Windows Forwarding did not generate a well-formatted one-time pairing code' }
+          $codeLength=[FractureWindow]::GetText($pairingCode,$codeText,$codeText.Capacity)
+          $statusText=New-Object System.Text.StringBuilder 256
+          [void][FractureWindow]::GetText([FractureWindow]::GetDlgItem($dashboard,4060),$statusText,$statusText.Capacity)
+          if ($codeLength -ne 11 -or $codeText.ToString() -notmatch '^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$') { throw "Windows Forwarding pairing code invalid (length $codeLength; status '$statusText')" }
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4063,[IntPtr]::Zero)
           [void][FractureWindow]::GetText($pairingCode,$codeText,$codeText.Capacity)
           if ($codeText.Length -ne 0) { throw 'Revoking pairing did not clear the displayed code' }
@@ -281,7 +284,7 @@ jobs:
           $trayPID = [FractureWindow]::Owner($trayWindow)
           if ($dashboardPID -ne $trayPID -or $trayPID -notin $new.Id) { throw 'Updater did not relaunch the unified Windows app' }
           $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
-          if ($saved.hub -ne 'https://127.0.0.1:47832') { throw 'Update lost connection settings' }
+          if ($saved.hub -ne 'https://127.0.0.1:47833') { throw 'Update lost connection settings' }
           foreach ($proc in $new) { if ($proc.MainWindowHandle) { [void]$proc.CloseMainWindow() } }
           $tray=[FractureWindow]::FindProcessWindow(0,'FractureOSv3Tray')
           if ($tray -ne [IntPtr]::Zero) { [void][FractureWindow]::SendMessage($tray,0x10,[IntPtr]::Zero,[IntPtr]::Zero) }
