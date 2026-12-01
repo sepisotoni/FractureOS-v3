@@ -1,14 +1,17 @@
 # Chrome extension: "Send to TomTom"
 
-Status: **unreleased development implementation exists** in `chrome-extension/`.
-The unpacked extension was loaded in interactive Chrome 156 and exercised
-against a localhost-only mock: pairing and wrong-code rejection, busy-share
-refusal, and animated synthetic tab capture were observed. The mock received
-746 frames with 153,600 bytes per frame; one measured 10-second interval
-delivered 11.6 FPS. Popup Stop ended the mock stream. This does not verify a
-real host/hub, physical display, video or screen capture, or capture-to-display
-latency; those checks remain open. This replaces the idea of emulating a Cast
-receiver (see "Why not Cast" below); it does not change released code paths.
+Status: **v0.1.21.1 prerelease candidate** includes an updated extension UI and
+Windows-managed pairing host; it has not been published yet. Earlier source was
+loaded in interactive Chrome 156 and exercised against a localhost-only mock:
+the mock received 746 frames of 153,600 bytes each, with 11.6 FPS during one
+measured 10-second interval, and popup Stop ended that mock stream. Those
+measurements predate the current pairing/UI changes and do not validate them.
+In this pass, Go pairing endpoint tests pass, but the available isolated
+headless Chrome did not load the unpacked extension page (`ERR_FILE_NOT_FOUND`);
+no current UI pairing, real host/hub, physical display, video/screen capture, or
+capture-to-display measurement is claimed. This replaces the idea of
+emulating a Cast receiver (see "Why not Cast" below); it does not change
+released code paths.
 
 Unreleased cursor/efficiency follow-up: tab capture now composites a pointer
 tracked by the extension content script and can resend the latest captured
@@ -43,18 +46,43 @@ Fit/Fill choice. Only one share can run at a time.
   are unchanged.
   The service worker or offscreen document makes the requests, not the web
   page, so page scripts never see the session key or the local port.
-- **Pairing:** run `fracture chrome pair` to print the local pairing code, then
-  `fracture chrome --extension` to start the stable-port host. Enter the code
-  once in extension options; it is stored in `chrome.storage.local`. Every
-  request carries `X-Fracture-Session`; the host listens on loopback and accepts
-  extension-origin requests or originless MV3 service-worker requests only
-  when the pairing key is valid. `fracture chrome unpair` revokes the key.
+- **Pairing:** the Windows tray app starts the extension host on
+  `127.0.0.1:47832`. Generate a five-minute, single-use code in the Windows
+  Forwarding page and redeem it from the extension options page. The extension
+  stores the returned random 256-bit session key in `chrome.storage.local`;
+  requests carry `X-Fracture-Session`. Host requests are loopback-only and
+  restricted to Chrome-extension origins or authenticated MV3 service-worker
+  requests. Revoke from the Windows Forwarding page or extension options.
+  `fracture chrome pair` / `fracture chrome --extension` remain available for
+  non-Windows/manual host use.
+- **Updates:** the package is an unpacked extension and has no Chrome Web Store
+  update channel. Users update by replacing the extracted extension files and
+  using Reload on the browser Extensions page; pairing remains in profile
+  storage if the extension is not removed.
 - **One share at a time:** call the host's `/preflight` first and show the
   hub's "already running" message instead of starting. The hub's own lock is the
   final guard.
 - **Audio:** stays on the PC (not forwarded), as in the prototype.
 
 ## Known risks to validate before release
+- The Windows app owns the fixed loopback port `127.0.0.1:47832`. If another
+  process already binds it, the dashboard reports the extension host as
+  unavailable; the extension cannot auto-select another port. This conflict
+  occurred in the current test environment, so host/UI pairing could not be
+  exercised there.
+- Browser enterprise policy can block unpacked extensions, and browser
+  versions may require local-network permission for loopback requests. The
+  options page gives next steps for network failures, but Chrome/Edge policy
+  and permission behavior still need testing on supported user configurations.
+- The Windows app must remain open. If it closes or its local host becomes
+  unreachable, new requests fail; the extension stops local capture on Stop,
+  and disconnect still clears its local credential while explaining when the
+  Windows app could not confirm server-side revocation.
+- The hub may be unreachable or another app share may own the one-share lock.
+  The toolbar checks availability before capture, while the desktop-picker
+  action can open Chrome's picker before the host preflight runs. A selected
+  source must still be refused clearly if the hub is unavailable or busy.
+  Verify messages and recovery behavior on a live Windows/hub setup.
 - Protected video (Widevine/EME: Netflix, some players) may capture as black
   without an error. There is no reliable black-frame detector yet; do not claim
   the extension can identify every protected stream.
@@ -65,8 +93,12 @@ Fit/Fill choice. Only one share can run at a time.
   verification; the content script is registered in all frames and records the
   right-clicked video when available.
 - Sideloaded (unpacked) install only for now; no Chrome Web Store listing.
-- Pairing key revocation, extension storage, and browser restart behavior need
-  interactive validation.
+- The 30 FPS option is an upper capture request, not a guarantee. A
+  320×240 RGB565 frame is 153,600 bytes; at 30 FPS this is about 4.6 MB/s
+  before HTTP and mirror overhead. PC CPU use, hub throughput and sustained
+  capture-to-display latency have not been measured for this candidate.
+- Current UI pairing, key revocation, extension storage, and browser restart
+  behavior need interactive validation.
 
 ## Why not Cast
 Chrome only sends to receivers whose identity it can verify against Google's
@@ -101,6 +133,10 @@ a media player and still failing on protected video.
 - [ ] No frame data or session key is readable by the web page
 - [ ] Confirm the cursor is visible and follows movement in static tab,
   desktop/window and native Windows screen shares
+- [x] Unit-test one-time code generation/redemption, displayed-code
+  normalization, expiry, guess lockout, origin restrictions, and revocation.
+- [ ] Load and exercise the v0.1.21.1 extension UI in interactive Chrome/Edge;
+  this environment's isolated Chrome launch returned `ERR_FILE_NOT_FOUND`.
 
 Source validation so far: `go vet ./host`, `go test -race ./host`, Node's
 capture-core tests (8/8), JavaScript syntax checks, manifest parsing, Linux and
