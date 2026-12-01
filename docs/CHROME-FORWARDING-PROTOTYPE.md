@@ -9,11 +9,12 @@ until its real-PC/device steps have been performed.
 `fracture chrome` starts a local web server on `127.0.0.1` (random port, session
 key in the URL fragment) and opens its page in the default browser. The page
 captures one browser tab with `getDisplayMedia`, scales frames to 320x240 in a Web
-Worker (`MediaStreamTrackProcessor` + `OffscreenCanvas`, so a background page is
+worker (`MediaStreamTrackProcessor` + `OffscreenCanvas`, so a background page is
 not timer-throttled), and posts raw RGBA frames to the host. The host converts
-them to RGB565 and feeds the existing `streamMirror` pipeline, so the hub,
-receiver and device protocol are unchanged. Only the newest frame is kept; no
-frame is written to disk.
+them to RGB565 and feeds the existing `streamMirror` pipeline. This browser-page
+prototype continues to use RGB565; the extension's video-element path can request
+the negotiated compact format described below. Only the newest frame is kept;
+no frame is written to disk.
 
 Audio is not sent to the TomTom. It stays on the PC:
 - default: the tab plays normally, no delay;
@@ -66,6 +67,35 @@ preview but not the cap. To cut the work per frame:
   A region chosen earlier stays in effect with the preview off.
 - To tell builds apart: the newest page has a "Send loop to hub" row in Live
   numbers. If it is missing you are running an older exe.
+
+### Compact wire format for extension video shares
+
+The v0.1.21.2 candidate uses an opt-in `FRM2` RGB332 tile format for video
+elements in Balanced/Fast detail. Each changed 16x16 tile is 258 bytes instead
+of 514 bytes, so a fully changing 320x240 frame is 77,406 bytes instead of
+154,206. Exact detail, the prototype page, and older devices continue to use
+full-color RGB565. The hub asks the device for `rgb332` when opening a receiver;
+an unsupported older device rejects that command and the hub retries with the
+legacy acknowledged RGB565 command.
+
+On 2026-12-02, a branch-built v0.1.21.2 hub and the physical TomTom were tested
+with a synthetic full-screen color change at a 15 FPS capture interval. Over
+20.05 seconds per mode, the device acknowledged 106 RGB565 frames at 6.18 FPS
+(154,206 bytes/frame) and 164 RGB332 frames at 10.58 FPS (77,406 bytes/frame).
+The compact path improved device-confirmed FPS by 71% and halved payload size,
+but did not reach 15 FPS. This was not a real video, browser, or Windows capture
+test. No "Send loop to hub" timing was recorded in this short protocol test, so
+these FPS counts do not provide a compact-mode send-loop or capture-to-display
+latency measurement. The real v0.1.20.1 device also rejected the compact
+negotiation and successfully displayed an acknowledged RGB565 fallback frame.
+
+The compact decoder and temporary deployment were tested in slot
+`v0.1.21.2-rgb332-test`; the device was returned to `v0.1.20.1`, the installed
+v0.1.21.1 hub was restored, and the settings SHA-256 remained unchanged. A
+10-minute compact-mode soak, color-quality review, capture-to-display latency,
+PC CPU use, and interactive extension testing remain open. RGB332 can show
+visible color banding; choose Exact when color fidelity matters. Exact mode and
+older-device fallback retain the original USB bandwidth limit.
 
 ## Run it
     fracture.exe chrome            (use Chrome or Edge; prints the URL too)

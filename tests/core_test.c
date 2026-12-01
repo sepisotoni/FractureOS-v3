@@ -240,6 +240,39 @@ static void test_mirror_receiver(void){
  event("power");
  assert(menu==PAGE_CLOCK&&!mirror_busy());
  close(peer[0]);
+ mirror_release();
+ free(records);
+}
+
+static void test_mirror_rgb332_receiver(void){
+ const unsigned char secret[]="0123456789abcdef0123456789abcdef";
+ unsigned char first[6]={'F','R','M','2',1,44},reply[4];
+ unsigned char *records=calloc(MIRROR_TILES,MIRROR_RGB332_RECORD_BYTES);
+ int peer[2],i;
+ assert(records&&socketpair(AF_UNIX,SOCK_STREAM,0,peer)==0&&mirror_nonblock(peer[1]));
+ page_open(PAGE_APPS);event("home");
+ mirror_peer=peer[1];mirror_deadline=mono()+6;
+ mirror_ack=1;
+ memcpy(mirror_secret,secret,sizeof mirror_secret);
+ assert(audio_write_all(peer[0],secret,sizeof mirror_secret));
+ mirror_step(mono());
+ assert(mirror_authenticated&&audio_read_all(peer[0],reply,sizeof reply)&&!memcmp(reply,"OKAY",4));
+ mirror_compact=1;
+ for(i=0;i<MIRROR_TILES;i++){
+  records[i*MIRROR_RGB332_RECORD_BYTES]=(unsigned char)(i>>8);
+  records[i*MIRROR_RGB332_RECORD_BYTES+1]=(unsigned char)i;
+ }
+ records[2]=0xe0;
+ assert(audio_write_all(peer[0],first,sizeof first)&&audio_write_all(peer[0],records,(size_t)MIRROR_TILES*MIRROR_RGB332_RECORD_BYTES));
+ for(i=0;i<4&&!mirror_frame;i++)mirror_step(mono());
+ assert(mirror_frame&&mirror_frame[0]==0xf800);
+ mirror_draw();
+ assert(pixels[0]==0xf800&&mirror_pending_ack);
+ mirror_presented();
+ assert(audio_read_all(peer[0],reply,1)&&reply[0]=='F');
+ close(peer[0]);
+ mirror_step(mono());
+ assert(!mirror_frame&&!mirror_records&&mirror_peer<0);
  free(records);
 }
 
@@ -400,6 +433,7 @@ int main(void){static const char *preset_faces[]={"blue-outline","sunset","aqua"
  test_wallpaper_picker();
  test_lyrics_reentry();
  test_mirror_receiver();
+ test_mirror_rgb332_receiver();
  test_face_studio();
  test_gps_fix();
  test_hub_settings();

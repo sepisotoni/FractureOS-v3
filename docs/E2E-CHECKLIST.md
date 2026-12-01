@@ -1,5 +1,20 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## v0.1.21.2 compact-video protocol candidate addendum — 2026-12-02
+
+This candidate changes the hub-to-device mirror packet format. Results for the
+applicable USB/device checks:
+
+| Area | Result | Evidence / limitation |
+|---|---|---|
+| Go protocol, format validation and compatibility tests | PASS | `go test -race ./host -run 'Chrome|Mirror|CommandBoundaries' -count=1`; RGB332 keyframe/delta, request validation, negotiation and old-device fallback covered. |
+| ARMv5 build and C decoder | PASS | `sh tools/build-device.sh`; native `tests/core_test.c` decodes an FRM2 full frame and verifies RGB332-to-RGB565 color expansion. |
+| New compact receiver on physical TomTom | PASS (synthetic) | Temporary v0.1.21.2 test slot accepted the branch-built hub's FRM2 stream and acknowledged 164 full-motion frames at 10.58 FPS; 77,406 bytes/frame over 20.05 seconds. This is not a real browser/video capture or visual color-quality review. |
+| Old-device compatibility | PASS (physical) | The actual v0.1.20.1 device rejected the compact command with `ERR invalid command`; the new host retried RGB565 and the device acknowledged a full-color frame. |
+| Recovery/settings | PASS | Returned the device to v0.1.20.1, confirmed `link_live=true` and `mirror_active=false`, and verified the settings SHA-256 was unchanged. Stopped the branch-built test hub and restored the installed v0.1.21.1 service. |
+| Chrome/Windows capture, audio, cursor, measured latency and CPU | NOT TESTABLE HERE | The browser session exposed only a GitHub login page; no unpacked extension or interactive Windows capture session was available. No capture-to-display measurement or 10-minute compact-mode soak was run. |
+| Windows installer CI and release package checksums | PASS | Final-source Windows workflow [46768977753](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46768977753) built both installers/DLLs and passed installer, dashboard, update-helper and uninstall checks. `tools/package-release.py` produced all packages; all eight entries in `SHA256SUMS`, including `build-info.json`, passed. The published v0.1.21.1 Update-button test and Linux hub upgrade remain post-publication checks. |
+
 ## v0.1.21.1 Chrome extension candidate addendum
 
 This candidate adds a Windows Forwarding-page pairing section and extension

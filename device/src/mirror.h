@@ -5,9 +5,11 @@
 #define MIRROR_TILES (MIRROR_COLS*(H/MIRROR_TILE))
 #define MIRROR_TILE_BYTES (MIRROR_TILE*MIRROR_TILE*2)
 #define MIRROR_RECORD_BYTES (2+MIRROR_TILE_BYTES)
+#define MIRROR_RGB332_TILE_BYTES (MIRROR_TILE*MIRROR_TILE)
+#define MIRROR_RGB332_RECORD_BYTES (2+MIRROR_RGB332_TILE_BYTES)
 #define MIRROR_SECRET_BYTES 32
 
-static int mirror_listener=-1,mirror_peer=-1,mirror_authenticated,mirror_ack,mirror_pending_ack;
+static int mirror_listener=-1,mirror_peer=-1,mirror_authenticated,mirror_ack,mirror_compact,mirror_packet_rgb332,mirror_pending_ack;
 static unsigned char mirror_header[6],mirror_secret[MIRROR_SECRET_BYTES],mirror_auth[MIRROR_SECRET_BYTES];
 static unsigned char *mirror_records;
 static uint16_t *mirror_frame;
@@ -24,7 +26,7 @@ static void mirror_release(void){
  free(mirror_frame);mirror_frame=NULL;
  memset(mirror_secret,0,sizeof mirror_secret);
  memset(mirror_auth,0,sizeof mirror_auth);
- mirror_authenticated=mirror_ack=mirror_pending_ack=0;
+ mirror_authenticated=mirror_ack=mirror_compact=mirror_packet_rgb332=mirror_pending_ack=0;
  mirror_used=mirror_wanted=0;
  mirror_deadline=0;
  dirty=1;
@@ -38,7 +40,7 @@ static int mirror_nonblock(int fd){
  int flags=fcntl(fd,F_GETFL,0);
  return flags>=0&&fcntl(fd,F_SETFL,flags|O_NONBLOCK)==0;
 }
-static int mirror_start(const char *key,int ack){
+static int mirror_start(const char *key,int ack,int compact){
  const char *slash=strrchr(config_path,'/');
  char path[640],address[16];
  struct sockaddr_in local;
@@ -61,16 +63,22 @@ static int mirror_start(const char *key,int ack){
  mirror_release();
  mirror_listener=fd;
  mirror_ack=ack;
+ mirror_compact=compact;
  memcpy(mirror_secret,key,MIRROR_SECRET_BYTES);
  mirror_deadline=mono()+6;
  return ntohs(local.sin_port);
 }
 static unsigned int mirror_be16(const unsigned char *p){return (unsigned int)p[0]*256+p[1];}
-static int mirror_commit(const unsigned char *records,int count){
- int i,row,prev=-1;
+static uint16_t mirror_rgb332_pixel(unsigned char value){
+ unsigned int r=(value>>5)&7,g=(value>>2)&7,b=value&3;
+ r=(r<<2)|(r>>1);g=(g<<3)|g;b=(b<<3)|(b<<1)|(b>>1);
+ return (uint16_t)((r<<11)|(g<<5)|b);
+}
+static int mirror_commit(const unsigned char *records,int count,int rgb332){
+ int i,row,col,prev=-1,record_bytes=rgb332?MIRROR_RGB332_RECORD_BYTES:MIRROR_RECORD_BYTES;
  if(count<0||count>MIRROR_TILES||(!mirror_frame&&count!=MIRROR_TILES))return 0;
  for(i=0;i<count;i++){
-  unsigned int tile=mirror_be16(records+i*MIRROR_RECORD_BYTES);
+  unsigned int tile=mirror_be16(records+i*record_bytes);
   if(tile>=MIRROR_TILES||(int)tile<=prev)return 0;
   prev=(int)tile;
  }
@@ -79,11 +87,13 @@ static int mirror_commit(const unsigned char *records,int count){
   if(!mirror_frame)return 0;
  }
  for(i=0;i<count;i++){
-  const unsigned char *tile=records+i*MIRROR_RECORD_BYTES;
+  const unsigned char *tile=records+i*record_bytes;
   unsigned int index=mirror_be16(tile);
   uint16_t *at=mirror_frame+(index/MIRROR_COLS)*MIRROR_TILE*W+(index%MIRROR_COLS)*MIRROR_TILE;
-  for(row=0;row<MIRROR_TILE;row++)
-   memcpy(at+row*W,tile+2+row*MIRROR_TILE*2,MIRROR_TILE*2);
+  for(row=0;row<MIRROR_TILE;row++){
+   if(!rgb332)memcpy(at+row*W,tile+2+row*MIRROR_TILE*2,MIRROR_TILE*2);
+   else for(col=0;col<MIRROR_TILE;col++)at[row*W+col]=mirror_rgb332_pixel(tile[2+row*MIRROR_TILE+col]);
+  }
  }
  if(count)dirty=1;
  return 1;
@@ -126,12 +136,15 @@ static void mirror_step(double now){
  if(!mirror_wanted){
   result=mirror_read(mirror_header,sizeof mirror_header);
   if(!result)return;
-  if(result<0||memcmp(mirror_header,"FRM1",4)){mirror_release();return;}
+  if(result<0){mirror_release();return;}
+  if(!memcmp(mirror_header,"FRM1",4))mirror_packet_rgb332=0;
+  else if(!memcmp(mirror_header,"FRM2",4)&&mirror_compact)mirror_packet_rgb332=1;
+  else {mirror_release();return;}
   mirror_tile_count=mirror_be16(mirror_header+4);
   if(mirror_tile_count>MIRROR_TILES||(!mirror_frame&&mirror_tile_count!=MIRROR_TILES)){
    mirror_release();return;
   }
-  mirror_wanted=(size_t)mirror_tile_count*MIRROR_RECORD_BYTES;
+  mirror_wanted=(size_t)mirror_tile_count*(mirror_packet_rgb332?MIRROR_RGB332_RECORD_BYTES:MIRROR_RECORD_BYTES);
   if(!mirror_wanted){
    mirror_deadline=now+5;
    if(mirror_ack&&send(mirror_peer,"H",1,MSG_NOSIGNAL)!=1)mirror_release();
@@ -141,7 +154,7 @@ static void mirror_step(double now){
  result=mirror_read(mirror_records,mirror_wanted);
  if(result<0){mirror_release();return;}
  if(!result)return;
- if(!mirror_commit(mirror_records,mirror_tile_count)){mirror_release();return;}
+ if(!mirror_commit(mirror_records,mirror_tile_count,mirror_packet_rgb332)){mirror_release();return;}
  mirror_pending_ack=mirror_ack;
  mirror_wanted=0;mirror_deadline=now+5;
 }

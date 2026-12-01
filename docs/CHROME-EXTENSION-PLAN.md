@@ -1,7 +1,35 @@
 # Chrome extension: "Send to TomTom"
 
-Status: **v0.1.21.1 published prerelease** includes an updated extension UI and
-Windows-managed pairing host. Earlier source was
+## v0.1.21.2 compact-video candidate — 2026-12-02
+
+The release candidate adds negotiated RGB332 output for video-element shares in
+Balanced/Fast detail; Exact and unsupported devices stay on RGB565. A
+branch-built v0.1.21.2 hub and a suffixed device test slot sent synthetic
+full-screen changes through the physical TomTom: 106 RGB565 frames at 6.18 FPS
+and 154,206 bytes/frame, versus 164 RGB332 frames at 10.58 FPS and 77,406
+bytes/frame over 20.05 seconds per mode. The 71% throughput gain is useful but
+still below the 15 FPS input target. A real v0.1.20.1 device rejected the
+compact command and displayed an acknowledged RGB565 fallback frame.
+
+The test slot was removed from the active path, v0.1.20.1 restored, and its
+settings file hash stayed identical. The installed v0.1.21.1 Linux hub was
+restarted after the branch-built hub test. The browser session still exposes
+only GitHub, so the unpacked extension itself, Windows capture, video quality,
+cursor, audio, CPU and capture-to-display latency were not tested. No
+10-minute compact-mode soak was run.
+
+**Remaining possible errors and limitations:** RGB332 may cause visible color
+banding; Exact mode and old-device fallback retain the original USB bandwidth
+limit; the measured compact rate did not reach 15 FPS; `ERR invalid command`
+is treated as an unsupported compact capability, while other receiver errors
+must remain visible and should not silently fall back. The actual error
+wording/recovery in the extension UI remains unverified. Protected video,
+CORS-blocked `captureStream()`, restrictive CSP/iframes, browser policy, and
+stale capture-end messages remain separate browser risks below.
+
+The released base is **v0.1.21.1 published prerelease**, which includes an
+updated extension UI and Windows-managed pairing host. The v0.1.21.2 candidate
+above is not published yet. Earlier source was
 loaded in interactive Chrome 156 and exercised against a localhost-only mock:
 the mock received 746 frames of 153,600 bytes each, with 11.6 FPS during one
 measured 10-second interval, and popup Stop ended that mock stream. Those

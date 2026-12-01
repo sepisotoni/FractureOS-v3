@@ -10,6 +10,13 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.21.2",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Improve Chrome video sharing over the TomTom USB link with a compact color format on supported devices; Exact detail and older devices keep full-color RGB565 forwarding.",
+		},
+	},
+	{
 		Version: "v0.1.21.1",
 		Status:  "Prerelease",
 		Changes: []string{

@@ -336,7 +336,10 @@ func TestChromeMuxAuthAndFrameValidation(t *testing.T) {
 	if rec := chromeRequest(mux, "GET", "/start", "secret", nil); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("/start must require POST, got %d", rec.Code)
 	}
-	if rec := chromeRequest(mux, "POST", "/start", "secret", nil); rec.Code != http.StatusNoContent {
+	if rec := chromeRequest(mux, "POST", "/start?format=other", "secret", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown mirror formats must be rejected, got %d", rec.Code)
+	}
+	if rec := chromeRequest(mux, "POST", "/start?format=rgb332", "secret", nil); rec.Code != http.StatusNoContent || !session.rgb332 {
 		t.Fatalf("start failed: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := chromeRequest(mux, "POST", "/start", "secret", nil); rec.Code != http.StatusConflict {
@@ -393,7 +396,7 @@ func TestChromeSessionFeedsNewestFrameIntoMirrorStream(t *testing.T) {
 			}
 		}
 	})
-	if err := session.start(0); err != nil {
+	if err := session.start(0, false); err != nil {
 		t.Fatal(err)
 	}
 	defer session.stop()
@@ -427,7 +430,7 @@ func TestChromeSessionReportsStreamErrorAndAllowsRestart(t *testing.T) {
 	session := newTestChromeSession(func(context.Context, func([]byte) error, func()) error {
 		return errors.New("mirror hub: another mirror stream is active")
 	})
-	if err := session.start(0); err != nil {
+	if err := session.start(0, false); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -438,7 +441,7 @@ func TestChromeSessionReportsStreamErrorAndAllowsRestart(t *testing.T) {
 	if snapshot.Running || !strings.Contains(snapshot.Message, "Only one thing can share the screen") {
 		t.Fatalf("the hub error must reach the page: %+v", snapshot)
 	}
-	if err := session.start(0); err != nil {
+	if err := session.start(0, false); err != nil {
 		t.Fatalf("a failed session must be restartable: %v", err)
 	}
 	session.stop()
@@ -483,7 +486,7 @@ func TestChromePreflightReportsBusyHubAndErrors(t *testing.T) {
 		t.Fatalf("preflight must require the session key, got %d", rec.Code)
 	}
 	session.hubStats = func(context.Context) (mirrorReport, error) { return mirrorReport{}, nil }
-	if err := session.start(0); err != nil {
+	if err := session.start(0, false); err != nil {
 		t.Fatal(err)
 	}
 	defer session.stop()

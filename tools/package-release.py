@@ -3,7 +3,7 @@
 import hashlib,json,os,shutil,subprocess,tarfile,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
-VERSION='v0.1.21.1'
+VERSION='v0.1.21.2'
 OUT=ROOT/'build/release'
 setups=[ROOT/'build/inno'/f'fracture-{VERSION}-windows-{arch}-setup.exe' for arch in ('amd64','arm64')]
 for setup in setups:
@@ -58,6 +58,8 @@ with zipfile.ZipFile(extension_package,'w',zipfile.ZIP_DEFLATED) as archive:
   if child.is_file():archive.write(child,child.relative_to(extension_dir))
 packages.append(extension_package)
 manifest={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in packages}
+build_info=OUT/'build-info.json'
+build_info.write_text(json.dumps({'version':VERSION,'go':subprocess.check_output(['go','version'],text=True).strip(),'packages':manifest},indent=2)+'\n')
+manifest[build_info.name]=hashlib.sha256(build_info.read_bytes()).hexdigest()
 (OUT/'SHA256SUMS').write_text(''.join(f'{sha}  {name}\n' for name,sha in manifest.items()))
-(OUT/'build-info.json').write_text(json.dumps({'version':VERSION,'go':subprocess.check_output(['go','version'],text=True).strip(),'packages':manifest},indent=2)+'\n')
 print(OUT)

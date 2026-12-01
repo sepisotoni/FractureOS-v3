@@ -1,3 +1,56 @@
+# v0.1.21.2 release-candidate validation — 2026-12-02
+
+Status: **implementation and physical protocol test complete; release not yet
+published.** This record applies only to `release/v0.1.21.2`.
+
+- Passed: `python3 tools/release.py check` (16 version sites plus changelog),
+  `gofmt -l host` (no output), `go vet ./host`, `go test -race ./host`,
+  updater/version tests, Linux and Windows amd64/arm64 cross-builds,
+  `sh tools/build-device.sh` (ARMv5), native `tests/core_test.c` (passed; host
+  compile reports existing `warn_unused_result` and format-truncation warnings),
+  extension JavaScript
+  syntax, `capture-core.test.mjs` (8/8), and `git diff --check`.
+- Host tests cover RGB332 tile encoding, valid/invalid Chrome format requests,
+  compact-capability negotiation, and RGB565 fallback. The native C core test
+  decodes an FRM2 frame and checks RGB332-to-RGB565 expansion. The physical
+  legacy-device test caught a real compatibility issue: the old device returns
+  `ERR invalid command` as an error rather than a reply string. The candidate
+  now recognizes that unsupported-command response and retries RGB565; the
+  v0.1.20.1 TomTom then acknowledged a full-color frame.
+- For the compact path, a branch-built v0.1.21.2 hub and ARMv5 app ran in
+  suffixed slot `v0.1.21.2-rgb332-test`. At a 15 FPS synthetic full-screen
+  change interval, each mode ran for 20.05 seconds: RGB565 delivered 106
+  device-acknowledged frames at 6.18 FPS and 16,345,836 bytes total
+  (154,206 bytes/frame); RGB332 delivered 164 frames at 10.58 FPS and
+  12,694,584 bytes total (77,406 bytes/frame). This is a 71% measured FPS
+  increase and approximately half the per-frame payload, but still below the
+  15 FPS target. The test image was a full-screen changing solid color, not
+  real video.
+- The test slot was removed from the active path and the device returned to
+  `v0.1.20.1`; `link_live=true`, `mirror_active=false`, and the settings
+  SHA-256 remained
+  `7c73078a84cb839a8734aad39a4e32033ab95e85a8b8943d3aac09f904461736`.
+  The installed v0.1.21.1 Linux hub was restarted and verified active after
+  stopping the branch-built v0.1.21.2 test hub.
+- **Not tested:** interactive unpacked-extension loading/capture (the available
+  browser exposed only a GitHub login page), real video quality, Windows
+  capture, cursor visibility, audio, PC CPU use, a compact-mode "Send loop to
+  hub" timing, capture-to-display latency, and a 10-minute soak of the new
+  compact mode. The earlier 10m56.5s
+  synthetic soak in this document's Chrome prototype history predates FRM2 and
+  does not establish compact-mode stability.
+- **Passed after the initial candidate tests:** final-source Windows installer
+  workflow [46768977753](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46768977753)
+  built both setup executables and renderer DLLs, passed Windows capture,
+  dashboard, renderer, installer, update-helper and uninstall checks, and
+  uploaded the artifacts. The downloaded installers matched the CI hashes.
+  `python3 tools/package-release.py` generated the six platform packages plus
+  the extension ZIP; all eight `SHA256SUMS` entries, including
+  `build-info.json`, passed `sha256sum -c`.
+- **Not yet run:** PR/merge, tag/publication, public update from v0.1.21.1,
+  and the Linux hub upgrade. Do not treat this candidate as released until
+  those protocol steps pass.
+
 # v0.1.21.1 published prerelease validation — 2026-12-01
 
 Status: **published as a prerelease** on merge commit

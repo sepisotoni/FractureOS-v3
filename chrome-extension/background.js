@@ -127,8 +127,10 @@ async function sharePreflight() {
   if (result.busy) throw new Error("Screen forwarding is already active. Stop the other share first.");
 }
 
-async function startHost(detail) {
-  await api(`/start?detail=${encodeURIComponent(detail)}`, "POST");
+async function startHost(detail, format) {
+  const query = new URLSearchParams({ detail });
+  if (format) query.set("format", format);
+  await api(`/start?${query}`, "POST");
 }
 
 async function ensureOffscreen() {
@@ -241,7 +243,7 @@ async function startVideo(tabId, frameId, srcUrl) {
     await sharePreflight();
     const prepared = await chrome.tabs.sendMessage(tabId, { type: "PREPARE_VIDEO", srcUrl }, { frameId });
     if (!prepared?.ok) throw new Error(prepared?.error || "Right-click a video element to send it.");
-    await startHost(settings.detail);
+    await startHost(settings.detail, settings.detail === "exact" ? "rgb565" : "rgb332");
     hostStarted = true;
     await setActiveShare({ mode: "video", tabId, frameId });
     await chrome.storage.session.remove("shareError");
