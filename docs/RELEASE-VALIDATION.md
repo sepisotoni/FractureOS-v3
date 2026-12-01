@@ -1,4 +1,12 @@
-# v0.1.20.3 screen forwarding development
+# v0.1.20.3 stable release validation — 2026-12-01
+
+- The release was promoted from prerelease after verifying the public asset manifest, the previous-version update, and the Linux hub. `sha256sum -c SHA256SUMS` passed for both Linux archives, both Windows ZIPs, and both Windows setup executables.
+- Local release checks passed: `python3 tools/release.py check`, `gofmt -l host` (no output), `go vet ./host`, `go test -race ./host`, `go test ./host -run 'Version|Update'`, Linux/Windows amd64/arm64 cross-builds, and `sh tools/build-device.sh`.
+- The Windows installer workflow passed at [run 46338030460](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46338030460). The public v0.1.20.2 Update button installed v0.1.20.3, reopened the app and preserved pairing settings at [run 46678134723](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46678134723). The setup-asset workflow also passed at [run 46343542552](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46343542552).
+- The Linux host was updated using the published checksum-verifying installer. The v0.1.20.3 service is active; the local settings page returned HTTP 200, and its authenticated status request returned HTTP 200 with `link_live=true`. The connected TomTom remains on v0.1.20.1 with `mirror_active=false`; no device payload was deployed. The hub API root itself returns 404 by design; the settings dashboard is a separate loopback page.
+- E2E checklist results relevant to this host/USB change: local settings page and authenticated device-status route **PASS**; Linux hub-to-TomTom status link **PASS**; live Windows capture displayed on the physical TomTom and capture-to-display latency **NOT TESTABLE** in this environment because no interactive Windows capture session was available. The task-board gate remains open; no live Windows latency claim is made.
+
+## v0.1.20.3 development evidence
 
 - A simulated slow receiver confirmed that the relay consumes dependent tile updates while waiting for a display acknowledgement, then reconstructs the latest image without pixel loss. The active TomTom mirroring session was left undisturbed; live Windows-to-device latency remains to be measured.
 
