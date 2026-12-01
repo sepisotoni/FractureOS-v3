@@ -1,7 +1,7 @@
 # Chrome extension: "Send to TomTom"
 
-Status: **v0.1.21.1 prerelease candidate** includes an updated extension UI and
-Windows-managed pairing host; it has not been published yet. Earlier source was
+Status: **v0.1.21.1 published prerelease** includes an updated extension UI and
+Windows-managed pairing host. Earlier source was
 loaded in interactive Chrome 156 and exercised against a localhost-only mock:
 the mock received 746 frames of 153,600 bytes each, with 11.6 FPS during one
 measured 10-second interval, and popup Stop ended that mock stream. Those
@@ -101,6 +101,36 @@ Fit/Fill choice. Only one share can run at a time.
 - Current UI pairing, key revocation, extension storage, and browser restart
   behavior need interactive browser validation; Windows CI covers only the
   native app's code generation/revocation controls.
+
+## Post-release stress review
+
+The following local-only review checks ran after publication. They did not use
+interactive Chrome/Edge, a Windows capture session, or the physical TomTom.
+
+- **P2, conditional share-lifecycle race:** a delayed `TAB_ENDED`/`TAB_ERROR`
+  message from an older capture can stop whichever share is active because the
+  message has no capture-generation ID. A local Node VM harness set a newer
+  tab share active, dispatched `TAB_ENDED`, and observed the active share clear
+  and `/stop` post. No old-capture event was observed in a real browser, so the
+  timing window remains unverified. Relevant paths: `capture-core.js:188–195`,
+  `offscreen.js:72–76`, and `background.js:435–443`.
+- **P2, host allocation estimate:** `host/chrome_forwarding.go:820–826`
+  allocates a 307,201-byte bounded scratch buffer per frame POST. At 15 FPS,
+  this is 4,608,015 bytes/s (about 263.7 MiB/min) of source-derived allocation,
+  not measured GC or CPU use.
+- **P2, video bridge conversion cost:** `video-content.js:98` base64-encodes
+  each 153,600-byte RGB565 frame; `background.js:462–466` decodes and copies
+  it. A Node v20.20.2 synthetic microbenchmark (median of 5 batches × 30
+  iterations) measured 11.781 ms/frame for encode/decode/copy, with a
+  204,800-character base64 representation, about 18% of a 15 FPS frame
+  interval. This is not a Chrome, Windows, or PC capture measurement.
+
+The local checks passed:
+`node --test chrome-extension/capture-core.test.mjs` (8/8),
+`go test ./host -run 'Chrome|Mirror|Forwarding' -count=1`, and
+`go test -race -count=1 ./host -run 'Chrome|Mirror|Forwarding'`.
+No real capture, active streaming, physical-device FPS/lag, or PC resource
+measurement was obtained. Follow-up tasks are listed in `TASKS.md`.
 
 ## Why not Cast
 Chrome only sends to receivers whose identity it can verify against Google's
