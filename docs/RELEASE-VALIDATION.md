@@ -16,13 +16,23 @@ device deployment has been made.
   single-use redemption, expiry, five-attempt lockout, origin restrictions,
   and revocation. A test failure caught and fixed the generator hashing a
   formatted code while redemption normalized it.
-- The required Windows installer workflow has **not yet run**. Native Windows
-  dashboard behavior, installer/upgrade acceptance and renderer DLLs therefore
-  remain unverified pending that workflow.
+- Windows installer workflow
+  [46751417249](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46751417249)
+  passed: it built both installers and renderer DLLs, installed v0.1.21 then
+  upgraded it to the candidate, exercised the native dashboard, pairing-code
+  generation/revocation, settings retention, update helper, and uninstall.
+  Windows CI idle dashboard working sets were 55,504,896 bytes (v0.1.21) and
+  55,193,600 bytes (candidate); this is not a streaming CPU or memory
+  measurement. The first two acceptance attempts exposed test-fixture issues:
+  the test reused the extension's fixed 47832 port, then tried to read a
+  cross-process edit control with `GetWindowText`. The fixture now uses 47833
+  and reads the control with `WM_GETTEXT`; the successful run covers both.
 - Interactive Chrome pairing/capture could not be completed. Isolated Chrome
   158 did not load the unpacked extension page (`ERR_FILE_NOT_FOUND`), and a
   pre-existing Python listener occupied `127.0.0.1:47832`; it was left
-  untouched. No current-candidate tab/video/screen capture was measured.
+  untouched. The Windows CI check validates app-side code generation and
+  revocation, not browser redemption or streaming. No current-candidate
+  tab/video/screen capture was measured.
 - Current-candidate FPS, send-loop duration, capture-to-display lag and PC CPU
   use are **not measured**. Earlier v0.1.20.4 synthetic-stream figures
   (about 10 FPS, 33.339 ms average send loop, 10.867 ms average host frame

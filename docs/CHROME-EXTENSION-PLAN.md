@@ -6,12 +6,13 @@ loaded in interactive Chrome 156 and exercised against a localhost-only mock:
 the mock received 746 frames of 153,600 bytes each, with 11.6 FPS during one
 measured 10-second interval, and popup Stop ended that mock stream. Those
 measurements predate the current pairing/UI changes and do not validate them.
-In this pass, Go pairing endpoint tests pass, but the available isolated
-headless Chrome did not load the unpacked extension page (`ERR_FILE_NOT_FOUND`);
-no current UI pairing, real host/hub, physical display, video/screen capture, or
-capture-to-display measurement is claimed. This replaces the idea of
-emulating a Cast receiver (see "Why not Cast" below); it does not change
-released code paths.
+Go pairing endpoint tests and the Windows CI check for app-side code
+generation/revocation pass. The available isolated headless Chrome did not load
+the unpacked extension page (`ERR_FILE_NOT_FOUND`), so no browser redemption,
+real host/hub streaming, physical display, video/screen capture, or
+capture-to-display measurement is claimed. This replaces the idea of emulating
+a Cast receiver (see "Why not Cast" below); it does not change released code
+paths.
 
 Unreleased cursor/efficiency follow-up: tab capture now composites a pointer
 tracked by the extension content script and can resend the latest captured
@@ -98,7 +99,8 @@ Fit/Fill choice. Only one share can run at a time.
   before HTTP and mirror overhead. PC CPU use, hub throughput and sustained
   capture-to-display latency have not been measured for this candidate.
 - Current UI pairing, key revocation, extension storage, and browser restart
-  behavior need interactive validation.
+  behavior need interactive browser validation; Windows CI covers only the
+  native app's code generation/revocation controls.
 
 ## Why not Cast
 Chrome only sends to receivers whose identity it can verify against Google's
@@ -135,6 +137,8 @@ a media player and still failing on protected video.
   desktop/window and native Windows screen shares
 - [x] Unit-test one-time code generation/redemption, displayed-code
   normalization, expiry, guess lockout, origin restrictions, and revocation.
+- [x] Windows installer workflow verifies native Forwarding-page code
+  generation/revocation ([run 46751417249](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46751417249)).
 - [ ] Load and exercise the v0.1.21.1 extension UI in interactive Chrome/Edge;
   this environment's isolated Chrome launch returned `ERR_FILE_NOT_FOUND`.
 

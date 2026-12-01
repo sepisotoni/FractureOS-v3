@@ -12,7 +12,7 @@ wallpaper, preview renderer, or USB transport. Results for the applicable items:
 | Cross-platform host/device builds | PASS | Windows and Linux amd64/arm64 host builds; `sh tools/build-device.sh` ARMv5 build. |
 | Extension source/package inputs | PASS | Node syntax checks, `capture-core.test.mjs` (8/8), manifest JSON and icon-file checks, `git diff --check`. |
 | Pairing endpoints | PASS (unit tests) | Single use, normalization/display formatting, expiry, failed-attempt limit, extension-origin restrictions, and revocation tests pass. |
-| Native Windows Forwarding dashboard | NOT TESTABLE HERE | No interactive Windows session; cross-build only. The Windows installer workflow has not yet run for this candidate. |
+| Native Windows Forwarding dashboard | PASS (Windows CI) | Installer workflow [46751417249](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46751417249) opened the candidate dashboard and verified one-time code generation and revocation. This is automated CI, not an owner's Windows session. |
 | Interactive extension options/pairing | NOT TESTABLE HERE | Isolated Chrome 158 did not load the unpacked extension; its options URL returned `ERR_FILE_NOT_FOUND`. A pre-existing process owned `127.0.0.1:47832`, so the candidate host could not bind for a browser pairing run. The listener was left untouched. |
 | Hub, USB, device, wallpaper, preview and web-dashboard sections below | NOT RE-RUN | No code paths in these areas changed. No physical TomTom or Windows runtime test was performed. |
 
