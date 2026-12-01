@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send to TomTom</title>
+<style>
+body { width:300px; margin:0; padding:16px; color:#e7edf5; background:#14191f; font:14px/1.45 system-ui,sans-serif; }
+h1 { margin:0 0 6px; font-size:17px; }
+p { color:#aab4c2; margin:6px 0 12px; }
+button, a { display:block; width:100%; margin:8px 0; padding:9px 10px; border:1px solid #3c4653; border-radius:8px; color:inherit; background:#202832; font:inherit; text-align:center; text-decoration:none; cursor:pointer; }
+select { display:block; width:100%; margin:4px 0 10px; padding:8px; border:1px solid #3c4653; border-radius:8px; color:inherit; background:#202832; font:inherit; }
+button.primary { color:#051d1c; border-color:#30d3c4; background:#30d3c4; font-weight:700; }
+button:disabled { opacity:.5; cursor:default; }
+#status { padding:8px; border-radius:7px; background:#202832; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<h1>FractureOS · Send to TomTom</h1>
+<p id="status">Checking connection…</p>
+<label for="fit">Picture</label>
+<select id="fit">
+  <option value="fit">Fit (keep full picture)</option>
+  <option value="fill">Fill (crop to 4:3)</option>
+</select>
+<button id="send" class="primary">Send this tab</button>
+<button id="stop" disabled>Stop forwarding</button>
+<p>Right-click the page to share a screen or window, or a video to share only that video. Video capture requires optional site access.</p>
+<a href="#" id="options">Pairing and options</a>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "FractureOS - Send to TomTom",
+  "version": "0.1.0",
+  "description": "Send a Chrome screen, tab, or video to a paired FractureOS TomTom.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "desktopCapture",
+    "offscreen",
+    "scripting",
+    "storage",
+    "tabCapture"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Send to TomTom",
+    "default_popup": "popup.html"
+  },
+  "options_page": "options.html"
+}
