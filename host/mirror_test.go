@@ -48,6 +48,27 @@ func TestMirrorTileEncoding(t *testing.T) {
 	}
 }
 
+func TestMirrorRGB332TileEncoding(t *testing.T) {
+	dst := make([]byte, mirrorRGB332MaxPacket)
+	current := make([]byte, mirrorPixelBytes)
+	previous := make([]byte, mirrorPixelBytes)
+	key := encodeMirrorRGB332Frame(dst, current, previous, true)
+	if len(key) != mirrorRGB332MaxPacket || string(key[:4]) != "FRM2" || binary.BigEndian.Uint16(key[4:6]) != mirrorTiles {
+		t.Fatal("compact key frame must cover the display using FRM2")
+	}
+	at := (mirrorWidth*16 + 16) * 2
+	binary.LittleEndian.PutUint16(current[at:], 0xffe0)
+	delta := encodeMirrorRGB332Frame(dst, current, previous, false)
+	if len(delta) != mirrorHeaderSize+mirrorRGB332RecordBytes ||
+		binary.BigEndian.Uint16(delta[6:8]) != 21 || delta[8] != 0xfc {
+		t.Fatal("compact delta must include the changed tile using RGB332")
+	}
+	heartbeat := encodeMirrorRGB332Frame(dst, current, current, false)
+	if len(heartbeat) != mirrorHeaderSize || string(heartbeat[:4]) != "FRM2" {
+		t.Fatal("stationary compact frames should send an FRM2 heartbeat")
+	}
+}
+
 func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 	env := newRouteEnv(t)
 	env.dev.mu.Lock()
@@ -86,8 +107,8 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 		if args[0] != "mirror-start" {
 			return "", false
 		}
-		if len(args) != 3 || args[2] != "ack" {
-			return "missing display acknowledgement negotiation", true
+		if len(args) != 3 || args[2] != "rgb332" {
+			return "missing compact-format negotiation", true
 		}
 		secret <- args[1]
 		return strconv.Itoa(receiver.Addr().(*net.TCPAddr).Port), true
@@ -123,9 +144,16 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 			got <- err
 			return
 		}
-		frame, err := readMirrorFrame(conn, make([]byte, mirrorMaxPacket), true)
-		if err == nil && binary.LittleEndian.Uint16(frame[8:10]) != 0xf800 {
-			err = fmt.Errorf("wrong first pixel")
+		frame := make([]byte, mirrorRGB332MaxPacket)
+		_, err = io.ReadFull(conn, frame[:mirrorHeaderSize])
+		if err == nil && (string(frame[:4]) != "FRM2" || binary.BigEndian.Uint16(frame[4:6]) != mirrorTiles) {
+			err = fmt.Errorf("wrong compact keyframe header")
+		}
+		if err == nil {
+			_, err = io.ReadFull(conn, frame[mirrorHeaderSize:mirrorRGB332MaxPacket])
+		}
+		if err == nil && frame[8] != 0xe0 {
+			err = fmt.Errorf("wrong compact first pixel: %#02x", frame[8])
 		}
 		if err == nil {
 			_, err = io.WriteString(conn, "F")
@@ -133,7 +161,7 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 		got <- err
 	}()
 	start := time.Now()
-	if err := streamMirror(ctx, c, capture, nil); err != nil {
+	if err := streamMirrorWithFormat(ctx, c, capture, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-got; err != nil {
@@ -143,8 +171,108 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 		t.Fatalf("capture should stop promptly when the receiver closes, got %d frames", captures.Load())
 	}
 	report := env.broker.mirrorStats.snapshot()
-	if report.Active || !report.Confirmed || report.Rendered != 1 || report.Bytes != mirrorMaxPacket {
+	if report.Active || !report.Confirmed || report.Rendered != 1 || report.Bytes != mirrorRGB332MaxPacket {
 		t.Fatalf("display report = %+v", report)
+	}
+}
+
+func TestMirrorCompactNegotiationFallsBackForOlderDevices(t *testing.T) {
+	env := newRouteEnv(t)
+	receiver, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Close()
+	receiver.SetDeadline(time.Now().Add(5 * time.Second))
+	secret := make(chan string, 1)
+	env.dev.mu.Lock()
+	env.dev.hook = func(args []string) (string, bool) {
+		if args[0] != "mirror-start" {
+			return "", false
+		}
+		if len(args) == 3 && args[2] == "rgb332" {
+			return "ERR invalid command", true
+		}
+		if len(args) != 3 || args[2] != "ack" {
+			return "missing legacy acknowledgement negotiation", true
+		}
+		secret <- args[1]
+		return strconv.Itoa(receiver.Addr().(*net.TCPAddr).Port), true
+	}
+	env.dev.mu.Unlock()
+
+	ready := make(chan error, 1)
+	go func() {
+		conn, err := receiver.Accept()
+		if err != nil {
+			ready <- err
+			return
+		}
+		defer conn.Close()
+		conn.SetDeadline(time.Now().Add(3 * time.Second))
+		auth := make([]byte, 32)
+		_, authErr := io.ReadFull(conn, auth)
+		if authErr == nil && string(auth) != <-secret {
+			authErr = fmt.Errorf("receiver got the wrong session secret")
+		}
+		if authErr == nil {
+			_, authErr = io.WriteString(conn, "OKAY")
+		}
+		ready <- authErr
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sink, compact, err := openMirrorSink(ctx, env.broker, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compact {
+		t.Fatal("older device must use the RGB565 fallback")
+	}
+	_ = sink.Close()
+	if err := <-ready; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMirrorCompactNegotiationDoesNotHideReceiverErrors(t *testing.T) {
+	env := newRouteEnv(t)
+	var attempts atomic.Int32
+	env.dev.mu.Lock()
+	env.dev.replies["status"] = `{"mirror_view":false,"mirror_remote":true}`
+	env.dev.hook = func(args []string) (string, bool) {
+		if args[0] != "mirror-start" {
+			return "", false
+		}
+		attempts.Add(1)
+		return "ERR mirror unavailable", true
+	}
+	env.dev.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, compact, err := openMirrorSink(ctx, env.broker, true, true)
+	if err == nil || compact || attempts.Load() != 1 {
+		t.Fatalf("receiver errors must be returned without a legacy retry: compact=%v attempts=%d err=%v", compact, attempts.Load(), err)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, env.hub.URL+"/api/mirror", bytes.NewReader(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+hubToken)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-Fracture-Mirror-Format", "rgb332")
+	res, err := hubClient(env).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("ERR mirror unavailable")) {
+		t.Fatalf("hub should surface the receiver error: status=%d body=%q", res.StatusCode, body)
 	}
 }
 
@@ -168,7 +296,7 @@ func TestMirrorRelayCoalescesDeltasWhileReceiverIsBusy(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- relayMirror(ctx, &relayTestWriter{header: make(http.Header)}, source, sink, true, &mirrorMeter{})
+		done <- relayMirror(ctx, &relayTestWriter{header: make(http.Header)}, source, sink, true, false, &mirrorMeter{})
 	}()
 
 	firstRead := make(chan struct{})

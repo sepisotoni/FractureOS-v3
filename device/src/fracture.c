@@ -45,7 +45,7 @@
 #endif
 #endif /* device platform includes */
 #ifndef FRACTURE_VERSION
-#define FRACTURE_VERSION "0.1.21.1"
+#define FRACTURE_VERSION "0.1.21.2"
 #endif
 #define W 320
 #define H 240
@@ -439,8 +439,8 @@ static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;i
  if(!strcmp(name,"lyrics-clear")&&!a){
   lyrics_reset("Lyrics lookup is off");dirty=1;snprintf(reply,cap,"OK\n");return;
  }
- if(!strcmp(name,"mirror-start")&&a&&(!b||!strcmp(b,"ack"))){
-  int port=!alert?mirror_start(a,b!=NULL):0;
+ if(!strcmp(name,"mirror-start")&&a&&(!b||!strcmp(b,"ack")||!strcmp(b,"rgb332"))){
+  int port=!alert?mirror_start(a,b!=NULL,b&&!strcmp(b,"rgb332")):0;
   memset(a,0,strlen(a));
   if(port)snprintf(reply,cap,"%d\n",port);
   else snprintf(reply,cap,"ERR mirror unavailable\n");

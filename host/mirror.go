@@ -21,16 +21,18 @@ import (
 )
 
 const (
-	mirrorWidth       = 320
-	mirrorHeight      = 240
-	mirrorTile        = 16
-	mirrorCols        = mirrorWidth / mirrorTile
-	mirrorTiles       = mirrorCols * (mirrorHeight / mirrorTile)
-	mirrorPixelBytes  = mirrorWidth * mirrorHeight * 2
-	mirrorRecordBytes = 2 + mirrorTile*mirrorTile*2
-	mirrorHeaderSize  = 6
-	mirrorMaxPacket   = mirrorHeaderSize + mirrorTiles*mirrorRecordBytes
-	mirrorInterval    = time.Second / 30
+	mirrorWidth             = 320
+	mirrorHeight            = 240
+	mirrorTile              = 16
+	mirrorCols              = mirrorWidth / mirrorTile
+	mirrorTiles             = mirrorCols * (mirrorHeight / mirrorTile)
+	mirrorPixelBytes        = mirrorWidth * mirrorHeight * 2
+	mirrorRecordBytes       = 2 + mirrorTile*mirrorTile*2
+	mirrorHeaderSize        = 6
+	mirrorMaxPacket         = mirrorHeaderSize + mirrorTiles*mirrorRecordBytes
+	mirrorInterval          = time.Second / 30
+	mirrorRGB332RecordBytes = 2 + mirrorTile*mirrorTile
+	mirrorRGB332MaxPacket   = mirrorHeaderSize + mirrorTiles*mirrorRGB332RecordBytes
 )
 
 type mirrorReport struct {
@@ -128,6 +130,37 @@ func encodeMirrorFrame(packet, current, previous []byte, keyframe bool) []byte {
 	return packet
 }
 
+func encodeMirrorRGB332Frame(packet, current, previous []byte, keyframe bool) []byte {
+	packet = packet[:mirrorHeaderSize]
+	copy(packet, "FRM2")
+	count := 0
+	for tile := 0; tile < mirrorTiles; tile++ {
+		start := ((tile/mirrorCols)*mirrorTile*mirrorWidth + (tile%mirrorCols)*mirrorTile) * 2
+		changed := keyframe
+		for row := 0; row < mirrorTile && !changed; row++ {
+			at := start + row*mirrorWidth*2
+			changed = !bytes.Equal(current[at:at+mirrorTile*2], previous[at:at+mirrorTile*2])
+		}
+		if !changed {
+			continue
+		}
+		count++
+		packet = binary.BigEndian.AppendUint16(packet, uint16(tile))
+		for row := 0; row < mirrorTile; row++ {
+			at := start + row*mirrorWidth*2
+			for col := 0; col < mirrorTile; col++ {
+				pixel := binary.LittleEndian.Uint16(current[at+col*2 : at+col*2+2])
+				r := byte((pixel >> 11) & 0x1f)
+				g := byte((pixel >> 5) & 0x3f)
+				b := byte(pixel & 0x1f)
+				packet = append(packet, (r>>2)<<5|(g>>3)<<2|b>>3)
+			}
+		}
+	}
+	binary.BigEndian.PutUint16(packet[4:6], uint16(count))
+	return packet
+}
+
 func readMirrorFrame(r io.Reader, packet []byte, first bool) ([]byte, error) {
 	if _, err := io.ReadFull(r, packet[:mirrorHeaderSize]); err != nil {
 		return nil, err
@@ -164,21 +197,51 @@ func applyMirrorFrame(image, packet []byte) {
 	}
 }
 
-func openMirrorSink(ctx context.Context, b *Broker, ack bool) (net.Conn, error) {
+var errMirrorRGB332Unsupported = errors.New("TomTom does not support compact mirror frames")
+
+func openMirrorSink(ctx context.Context, b *Broker, ack, rgb332 bool) (net.Conn, bool, error) {
+	if !rgb332 {
+		conn, err := openMirrorSinkFormat(ctx, b, ack, false)
+		return conn, false, err
+	}
+	conn, err := openMirrorSinkFormat(ctx, b, true, true)
+	if err == nil {
+		return conn, true, nil
+	}
+	if !errors.Is(err, errMirrorRGB332Unsupported) {
+		return nil, false, err
+	}
+	conn, err = openMirrorSinkFormat(ctx, b, ack, false)
+	return conn, false, err
+}
+
+func openMirrorSinkFormat(ctx context.Context, b *Broker, ack, rgb332 bool) (net.Conn, error) {
 	var key [16]byte
 	if _, err := rand.Read(key[:]); err != nil {
 		return nil, err
 	}
 	secret := hex.EncodeToString(key[:])
 	command := "mirror-start " + secret
-	if ack {
+	if rgb332 {
+		command += " rgb332"
+	} else if ack {
 		command += " ack"
 	}
 	reply, err := b.call(command)
 	if err != nil {
+		if rgb332 && strings.Contains(err.Error(), "ERR invalid command") {
+			return nil, errMirrorRGB332Unsupported
+		}
 		return nil, err
 	}
-	port, err := strconv.Atoi(strings.TrimSpace(reply))
+	reply = strings.TrimSpace(reply)
+	if strings.HasPrefix(reply, "ERR") {
+		if rgb332 && reply == "ERR invalid command" {
+			return nil, errMirrorRGB332Unsupported
+		}
+		return nil, fmt.Errorf("TomTom rejected mirror receiver request: %s", reply)
+	}
+	port, err := strconv.Atoi(reply)
 	if err != nil || port < 1 || port > 65535 {
 		return nil, errors.New("invalid TomTom mirror port")
 	}
@@ -232,6 +295,11 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		format := strings.TrimSpace(r.Header.Get("X-Fracture-Mirror-Format"))
+		if format != "" && format != "rgb565" && format != "rgb332" {
+			http.Error(w, "unsupported mirror format", http.StatusBadRequest)
+			return
+		}
 		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/octet-stream" {
 			http.Error(w, "POST with a binary mirror stream required", http.StatusUnsupportedMediaType)
 			return
@@ -264,15 +332,15 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 		stop := context.AfterFunc(b.context(), cancel)
 		defer stop()
 
-		sink, err := openMirrorSink(ctx, b, device.Remote)
+		sink, compact, err := openMirrorSink(ctx, b, device.Remote, format == "rgb332")
 		if err != nil {
-			http.Error(w, "TomTom mirror receiver could not start", http.StatusBadGateway)
+			http.Error(w, "TomTom mirror receiver could not start: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 		defer sink.Close()
 		b.mirrorStats.start(device.Remote)
 		defer b.mirrorStats.stop()
-		if err = relayMirror(ctx, w, r.Body, sink, device.Remote, &b.mirrorStats); err != nil {
+		if err = relayMirror(ctx, w, r.Body, sink, device.Remote, compact, &b.mirrorStats); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -280,7 +348,7 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 	})
 }
 
-func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadCloser, sink net.Conn, ack bool, meter *mirrorMeter) error {
+func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadCloser, sink net.Conn, ack, rgb332 bool, meter *mirrorMeter) error {
 	controller := http.NewResponseController(w)
 	if err := controller.EnableFullDuplex(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return err
@@ -375,7 +443,11 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 	}()
 
 	current, previous := make([]byte, mirrorPixelBytes), make([]byte, mirrorPixelBytes)
-	packet := make([]byte, mirrorMaxPacket)
+	packetSize := mirrorMaxPacket
+	if rgb332 {
+		packetSize = mirrorRGB332MaxPacket
+	}
+	packet := make([]byte, packetSize)
 	var sentGeneration uint64
 	first := true
 	var inputErr error
@@ -423,7 +495,11 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 		copy(current, latest)
 		sentGeneration = generation
 		latestMu.Unlock()
-		packet = encodeMirrorFrame(packet, current, previous, first)
+		if rgb332 {
+			packet = encodeMirrorRGB332Frame(packet, current, previous, first)
+		} else {
+			packet = encodeMirrorFrame(packet, current, previous, first)
+		}
 		_ = sink.SetWriteDeadline(time.Now().Add(3 * time.Second))
 		sent := time.Now()
 		if _, err := sink.Write(packet); err != nil {
@@ -498,6 +574,10 @@ func mirrorDialContext(ctx context.Context, network, addr string) (net.Conn, err
 }
 
 func streamMirror(ctx context.Context, c Config, capture func([]byte) error, started func()) error {
+	return streamMirrorWithFormat(ctx, c, capture, started, false)
+}
+
+func streamMirrorWithFormat(ctx context.Context, c Config, capture func([]byte) error, started func(), rgb332 bool) error {
 	client, transport, err := hubStreamingClient(c)
 	if err != nil {
 		return err
@@ -519,6 +599,9 @@ func streamMirror(ctx context.Context, c Config, capture func([]byte) error, sta
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/octet-stream")
+	if rgb332 {
+		req.Header.Set("X-Fracture-Mirror-Format", "rgb332")
+	}
 	req.Header.Set("Expect", "100-continue")
 	reply := make(chan error, 1)
 	go func() {

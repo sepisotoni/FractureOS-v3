@@ -598,6 +598,7 @@ type chromeSession struct {
 	store    chromeFrameStore
 	stream   func(ctx context.Context, capture func([]byte) error, started func()) error
 	hubStats func(ctx context.Context) (mirrorReport, error)
+	rgb332   bool
 
 	mu      sync.Mutex
 	running bool
@@ -608,28 +609,27 @@ type chromeSession struct {
 }
 
 func newChromeSession(ctx context.Context) *chromeSession {
-	return &chromeSession{
-		ctx: ctx,
-		stream: func(ctx context.Context, capture func([]byte) error, started func()) error {
-			conf, err := readConfig()
-			if err != nil {
-				return err
-			}
-			return streamMirror(ctx, conf, capture, started)
-		},
-		hubStats: func(ctx context.Context) (mirrorReport, error) {
-			var report mirrorReport
-			conf, err := readConfig()
-			if err != nil {
-				return report, err
-			}
-			raw, err := hubRequestContext(ctx, conf, "/api/mirror/stats", struct{}{})
-			if err == nil {
-				err = json.Unmarshal([]byte(raw), &report)
-			}
-			return report, err
-		},
+	s := &chromeSession{ctx: ctx}
+	s.stream = func(ctx context.Context, capture func([]byte) error, started func()) error {
+		conf, err := readConfig()
+		if err != nil {
+			return err
+		}
+		return streamMirrorWithFormat(ctx, conf, capture, started, s.rgb332)
 	}
+	s.hubStats = func(ctx context.Context) (mirrorReport, error) {
+		var report mirrorReport
+		conf, err := readConfig()
+		if err != nil {
+			return report, err
+		}
+		raw, err := hubRequestContext(ctx, conf, "/api/mirror/stats", struct{}{})
+		if err == nil {
+			err = json.Unmarshal([]byte(raw), &report)
+		}
+		return report, err
+	}
+	return s
 }
 
 // chromeFriendlyError rewrites the hub's one-stream-at-a-time refusal into
@@ -647,7 +647,7 @@ func (s *chromeSession) isRunning() bool {
 	return s.running
 }
 
-func (s *chromeSession) start(tolerance int) error {
+func (s *chromeSession) start(tolerance int, rgb332 bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running {
@@ -655,6 +655,7 @@ func (s *chromeSession) start(tolerance int) error {
 	}
 	s.store.reset()
 	s.store.setTolerance(tolerance)
+	s.rgb332 = rgb332
 	ctx, cancel := context.WithCancel(s.ctx)
 	done := make(chan struct{})
 	s.cancel, s.done = cancel, done
@@ -764,7 +765,12 @@ func newChromeMuxWithToken(token func() (string, error), s *chromeSession, touch
 		if !authorized(w, r, http.MethodPost) {
 			return
 		}
-		if err := s.start(chromeTolerance(r.URL.Query().Get("detail"))); err != nil {
+		format := r.URL.Query().Get("format")
+		if format != "" && format != "rgb565" && format != "rgb332" {
+			http.Error(w, "unsupported mirror format", http.StatusBadRequest)
+			return
+		}
+		if err := s.start(chromeTolerance(r.URL.Query().Get("detail")), format == "rgb332"); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
