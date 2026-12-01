@@ -79,6 +79,13 @@ screen forwarding first; the hub allows one mirror stream at a time.
 - `host/chrome_forwarding_test.go`: conversion, auth, frame validation, session flow
 
 ## Validation checklist (all open)
+
+### Host-side validation — 2026-12-01, commit `ebcd658`
+
+- `go vet ./host`, `go test -race ./host`, and `go test ./host -run 'Chrome|Mirror'` passed; `gofmt -l host` printed no files. `go build -o fracture-proto.exe ./host` succeeded as a Linux amd64 executable.
+- Running that branch-built executable served `/` and `/clock` locally with HTTP 200 responses. The FractureOS hub service was active on `192.168.101.105:47831`, and the host had a USB route to `192.168.101.115`.
+- No browser tab was captured: this session has no graphical display (`DISPLAY` unset), and the Chrome DevTools connection was unavailable. No authenticated hub preflight or device forwarding was attempted; FPS, send-loop duration, and measured lag are unverified. All hardware/browser checklist items below remain open.
+
 - [ ] Drag-to-crop and Fit/Fill change the TomTom picture live; a fullscreen (F) video fills it
 - [ ] Starting while the Windows app is forwarding is refused with a clear message
 - [ ] Delay stays flat over a 10+ minute share (send loop stays near 33 ms)
