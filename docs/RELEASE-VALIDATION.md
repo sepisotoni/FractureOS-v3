@@ -1,3 +1,11 @@
+# v0.1.20.4 patch candidate validation — 2026-12-01
+
+- Candidate branch `release/v0.1.20.4` contains only the bounded mirror-upload send queue fix and release metadata; the Chrome extension remains isolated on its feature branch.
+- Local checks passed: release version consistency, `gofmt -l host` (no output), `go vet ./host`, `go test -race ./host`, updater tests, Linux/Windows amd64/arm64 builds, and `sh tools/build-device.sh`. `TestMirrorUploadQueueIsBounded` passed: the non-reading peer accepted 4,140 KB with the default dialer and 268 KB with the capped dialer.
+- Windows installer, native dashboard/capture checks, shared renderer builds, Inno Setup amd64/arm64 compilation, and installer upgrade/uninstall tests passed in [run 46686843044](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46686843044). Both setup checksums in the artifact passed. `tools/package-release.py` produced all four platform archives plus both setup executables; all six entries passed `sha256sum -c build/release/SHA256SUMS`.
+- A separate 656.5-second synthetic Chrome-prototype stream on the same host send path reached the physical TomTom at about 10 FPS without a rising send-loop/frame-age trend. This was not a v0.1.20.4 release-binary test or a native Windows video capture test; its 33.339 ms average send loop and 10.867 ms average host frame age are not capture-to-display latency.
+- Live Windows screen capture to the physical TomTom and capture-to-display latency remain **NOT TESTABLE** without an interactive Windows capture session. No device payload was deployed for this candidate.
+
 # v0.1.20.3 stable release validation — 2026-12-01
 
 - The release was promoted from prerelease after verifying the public asset manifest, the previous-version update, and the Linux hub. `sha256sum -c SHA256SUMS` passed for both Linux archives, both Windows ZIPs, and both Windows setup executables.
