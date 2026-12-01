@@ -10,6 +10,14 @@ real host/hub, physical display, video or screen capture, or capture-to-display
 latency; those checks remain open. This replaces the idea of emulating a Cast
 receiver (see "Why not Cast" below); it does not change released code paths.
 
+Unreleased cursor/efficiency follow-up: tab capture now composites a pointer
+tracked by the extension content script and can resend the latest captured
+image when the tab itself is static. Native Windows mirroring composites the
+OS pointer after scaling. Capture input is capped at 640x480 and the RGB565
+output buffer is reused. A focused test covers static-frame cursor updates and
+the Windows host cross-build passes, but neither cursor path has been visually
+verified on a real browser/Windows desktop. PC CPU use has not been measured.
+
 ## Goal
 Right-click something in Chrome and have the TomTom show just that thing:
 - **Send this video to TomTom** (right-click a video): only that video element,
@@ -91,8 +99,12 @@ a media player and still failing on protected video.
 - [ ] Pairing survives a browser restart
 - [ ] Exercise the Chrome screen/window picker
 - [ ] No frame data or session key is readable by the web page
+- [ ] Confirm the cursor is visible and follows movement in static tab,
+  desktop/window and native Windows screen shares
 
 Source validation so far: `go vet ./host`, `go test -race ./host`, Node's
-capture-core tests (4/4), JavaScript syntax checks, manifest parsing, Linux and
-Windows amd64 host builds, and the ARMv5 device build passed. These checks do
-not prove Chrome API runtime behavior or physical-device rendering.
+capture-core tests (8/8), JavaScript syntax checks, manifest parsing, Linux and
+Windows amd64 host builds, and the ARMv5 device build passed. The added static
+tab test verifies that cursor movement triggers a fresh composited frame even
+without a new video frame. These checks do not prove Chrome API runtime
+behavior or physical-device rendering.

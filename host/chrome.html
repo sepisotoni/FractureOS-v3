@@ -51,7 +51,8 @@ dd { margin:0; }
     <div class="hint">Off: the tab plays normally with no delay. On: the tab is muted locally and this page plays it back so you can delay it to match the TomTom's video lag.</div>
     <label class="row"><span class="grow">Audio delay</span><input type="range" id="delay" min="0" max="1500" step="10" value="0"><span id="delayLabel" style="width:64px;text-align:right">0 ms</span></label>
     <label class="row"><span class="grow">Frame rate</span>
-      <select id="fps"><option value="15">15 FPS</option><option value="24">24 FPS</option><option value="30" selected>30 FPS</option></select></label>
+      <select id="fps"><option value="15" selected>15 FPS</option><option value="24">24 FPS</option><option value="30">30 FPS</option></select></label>
+    <div class="hint">Capture is capped at 640×480 and this frame rate to avoid processing extra pixels and frames for the 320×240 TomTom.</div>
     <label class="row"><span class="grow">Detail</span>
       <select id="detail"><option value="exact">Exact (most data, can lag)</option><option value="balanced" selected>Balanced (hides video noise)</option><option value="fast">Fast (smoothest, lowest lag)</option></select></label>
     <label class="row"><span class="grow">Picture</span>
@@ -325,7 +326,7 @@ function workerMain() {
     } catch (err) { starting = false; syncButtons(); notice('bad', 'Could not reach FractureOS: ' + (err.message || err)); return; }
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: fps, max: 30 }, width: { max: 1280 }, height: { max: 720 }, displaySurface: 'browser' },
+        video: { cursor: 'always', frameRate: { ideal: fps, max: fps }, width: { max: 640 }, height: { max: 480 }, displaySurface: 'browser' },
         audio: wantAudio ? { suppressLocalAudioPlayback: routed, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
         preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'exclude', surfaceSwitching: 'include', monitorTypeSurfaces: 'exclude'
       });

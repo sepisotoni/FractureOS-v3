@@ -28,8 +28,9 @@ code { color:#30d3c4; }
 <select id="fit"><option value="fit">Fit (black bars)</option><option value="fill">Fill (crop edges)</option></select>
 <label for="detail">Image detail</label>
 <select id="detail"><option value="exact">Exact</option><option value="balanced">Balanced</option><option value="fast">Fast</option></select>
-<label for="fps">Tab frame rate</label>
+<label for="fps">Capture frame rate</label>
 <select id="fps"><option value="10">10 FPS</option><option value="15">15 FPS</option><option value="24">24 FPS</option><option value="30">30 FPS</option></select>
+<small>Capture is capped at 640×480 before scaling to the TomTom's 320×240 display.</small>
 <label><input id="videoAccess" type="checkbox">Allow right-click video capture on websites (optional, requests access to all HTTP/HTTPS sites)</label>
 <p>Tab sharing works without site access. Video capture runs in the extension's isolated content script, never injects the pairing code into page JavaScript, and can be disabled here.</p>
 <button id="save">Save options</button>

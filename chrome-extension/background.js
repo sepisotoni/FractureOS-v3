@@ -118,6 +118,7 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
     const prepared = await sendOffscreen({
       type: "PREPARE_CAPTURE",
       streamId,
+      tabId,
       captureSource,
       endpoint: settings.endpoint,
       pairingCode: settings.pairingCode,
@@ -128,6 +129,9 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
       await chrome.offscreen.closeDocument().catch(() => {});
       throw new Error(prepared?.error || "Could not capture the selected source.");
     }
+    if (captureSource === "tab") {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["cursor-content.js"] });
+    }
     await startHost(settings.detail);
     hostStarted = true;
     await setActiveShare({ mode: captureSource, tabId });
@@ -137,6 +141,9 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
     if (!started?.ok) throw new Error(started?.error || "Could not start sending capture frames.");
   } catch (error) {
     await sendOffscreen({ type: "STOP" }).catch(() => {});
+    if (captureSource === "tab") {
+      await chrome.tabs.sendMessage(tabId, { type: "STOP_CURSOR" }).catch(() => {});
+    }
     if (await chrome.offscreen.hasDocument()) {
       await chrome.offscreen.closeDocument().catch(() => {});
     }
@@ -223,6 +230,8 @@ async function stopShare() {
   framePending = false;
   if (share?.mode === "video") {
     await chrome.tabs.sendMessage(share.tabId, { type: "STOP_VIDEO" }, { frameId: share.frameId }).catch(() => {});
+  } else if (share?.mode === "tab") {
+    await chrome.tabs.sendMessage(share.tabId, { type: "STOP_CURSOR" }).catch(() => {});
   }
   if (await chrome.offscreen.hasDocument()) {
     await sendOffscreen({ type: "STOP" }).catch(() => {});

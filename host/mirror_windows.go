@@ -26,6 +26,19 @@ type windowsMirrorCapture struct {
 	pixels               []byte
 }
 
+type windowsCursorInfo struct {
+	size     uint32
+	flags    uint32
+	cursor   uintptr
+	position point
+}
+
+type windowsIconInfo struct {
+	icon                    int32
+	hotspotX, hotspotY      uint32
+	maskBitmap, colorBitmap uintptr
+}
+
 func openWindowsMirrorCapture(screen uintptr, width, height int) (windowsMirrorCapture, error) {
 	var capture windowsMirrorCapture
 	capture.dc, _, _ = gdi32.NewProc("CreateCompatibleDC").Call(screen)
@@ -153,6 +166,60 @@ func windowsMirrorSources(windows bool) []windowsMirrorSource {
 type windowsMirrorFrames struct {
 	output, window windowsMirrorCapture
 	width, height  int
+	cursorHandle   uintptr
+	cursorHotspot  point
+}
+
+func (c *windowsMirrorFrames) hotspotForCursor(handle uintptr) point {
+	if handle == c.cursorHandle {
+		return c.cursorHotspot
+	}
+	var info windowsIconInfo
+	if ok, _, _ := user32.NewProc("GetIconInfo").Call(handle, uintptr(unsafe.Pointer(&info))); ok != 0 {
+		c.cursorHotspot = point{int32(info.hotspotX), int32(info.hotspotY)}
+		if info.maskBitmap != 0 {
+			gdi32.NewProc("DeleteObject").Call(info.maskBitmap)
+		}
+		if info.colorBitmap != 0 {
+			gdi32.NewProc("DeleteObject").Call(info.colorBitmap)
+		}
+	} else {
+		c.cursorHotspot = point{}
+	}
+	c.cursorHandle = handle
+	return c.cursorHotspot
+}
+
+func (c *windowsMirrorFrames) drawCursor(sourceX, sourceY, sourceWidth, sourceHeight, outputX, outputY, outputWidth, outputHeight int) {
+	var info windowsCursorInfo
+	info.size = uint32(unsafe.Sizeof(info))
+	if ok, _, _ := user32.NewProc("GetCursorInfo").Call(uintptr(unsafe.Pointer(&info))); ok == 0 || info.flags&1 == 0 || info.cursor == 0 {
+		return
+	}
+	x, y, visible := mirrorCursorOutputPosition(
+		int(info.position.X), int(info.position.Y), sourceX, sourceY, sourceWidth, sourceHeight,
+		outputX, outputY, outputWidth, outputHeight,
+	)
+	if !visible {
+		return
+	}
+	hotspot := c.hotspotForCursor(info.cursor)
+	cursorWidth, _, _ := user32.NewProc("GetSystemMetrics").Call(13)
+	cursorHeight, _, _ := user32.NewProc("GetSystemMetrics").Call(14)
+	if cursorWidth == 0 {
+		cursorWidth = 32
+	}
+	if cursorHeight == 0 {
+		cursorHeight = 32
+	}
+	drawWidth := min(24, max(10, int(cursorWidth)*outputWidth/sourceWidth))
+	drawHeight := min(24, max(12, int(cursorHeight)*outputHeight/sourceHeight))
+	hotspotX := int(uint64(hotspot.X) * uint64(drawWidth) / uint64(cursorWidth))
+	hotspotY := int(uint64(hotspot.Y) * uint64(drawHeight) / uint64(cursorHeight))
+	user32.NewProc("DrawIconEx").Call(
+		c.output.dc, uintptr(int32(x-hotspotX)), uintptr(int32(y-hotspotY)), info.cursor,
+		uintptr(drawWidth), uintptr(drawHeight), 0, 0, 3,
+	)
 }
 
 func (c *windowsMirrorFrames) frame(source windowsMirrorSource, dest []byte) error {
@@ -173,6 +240,7 @@ func (c *windowsMirrorFrames) frame(source windowsMirrorSource, dest []byte) err
 	}
 	crop := source.crop
 	dc := screen
+	cursorSourceX, cursorSourceY := crop.x, crop.y
 	if source.window {
 		var bounds winRect
 		visible, _, _ := user32.NewProc("IsWindowVisible").Call(source.handle)
@@ -203,6 +271,7 @@ func (c *windowsMirrorFrames) frame(source windowsMirrorSource, dest []byte) err
 			return errors.New("Windows could not capture the selected app window")
 		}
 		crop = mirrorCrop{width: w, height: h}
+		cursorSourceX, cursorSourceY = int(bounds.Left), int(bounds.Top)
 		dc = c.window.dc
 	} else {
 		var bounds winRect
@@ -229,6 +298,7 @@ func (c *windowsMirrorFrames) frame(source windowsMirrorSource, dest []byte) err
 		}
 		crop.x += int(bounds.Left)
 		crop.y += int(bounds.Top)
+		cursorSourceX, cursorSourceY = crop.x, crop.y
 	}
 	w, h := mirrorWidth, crop.height*mirrorWidth/crop.width
 	if h > mirrorHeight {
@@ -236,12 +306,14 @@ func (c *windowsMirrorFrames) frame(source windowsMirrorSource, dest []byte) err
 	}
 	w, h = max(1, w), max(1, h)
 	clear(c.output.pixels)
-	ok, _, _ := gdi32.NewProc("StretchBlt").Call(c.output.dc, uintptr((mirrorWidth-w)/2), uintptr((mirrorHeight-h)/2),
+	outputX, outputY := (mirrorWidth-w)/2, (mirrorHeight-h)/2
+	ok, _, _ := gdi32.NewProc("StretchBlt").Call(c.output.dc, uintptr(outputX), uintptr(outputY),
 		uintptr(w), uintptr(h), dc, uintptr(crop.x), uintptr(crop.y), uintptr(crop.width), uintptr(crop.height), 0x00cc0020)
-	gdi32.NewProc("GdiFlush").Call()
 	if ok == 0 {
 		return errors.New("Windows rejected screen capture")
 	}
+	c.drawCursor(cursorSourceX, cursorSourceY, crop.width, crop.height, outputX, outputY, w, h)
+	gdi32.NewProc("GdiFlush").Call()
 	for at := 0; at < len(c.output.pixels); at += 4 {
 		blue, green, red := c.output.pixels[at], c.output.pixels[at+1], c.output.pixels[at+2]
 		value := uint16(red>>3)<<11 | uint16(green>>2)<<5 | uint16(blue>>3)
