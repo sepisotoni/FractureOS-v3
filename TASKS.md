@@ -1,6 +1,6 @@
 # FractureOS v3 task board
 
-Status: v0.1.20.3 is the latest stable release and v0.1.20.4 is a published prerelease for the bounded mirror-send queue. Its public checksums, Windows update from v0.1.20.3 and Linux hub update passed; live Windows capture-to-TomTom latency remains unverified, so it has not been promoted. The Chrome forwarding extension is separate, unmerged prototype work on `feature/chrome-forwarding`; browser runtime and physical capture gates remain open. See [release validation](docs/RELEASE-VALIDATION.md).
+Status: v0.1.20.3 is the latest stable release; v0.1.20.4 is a published prerelease for the bounded mirror-send queue. Its public checksums, Windows update from v0.1.20.3 and Linux hub update passed; live Windows capture-to-TomTom latency remains unverified, so it has not been promoted. v0.1.21 is a local candidate including the Chrome-forwarding host and unpacked extension from `feature/chrome-forwarding`; it is not published. For v0.1.21, Windows installer workflow verification, previous-version updater validation, hub/device update, and live Chrome/Windows capture gates remain open. See [release validation](docs/RELEASE-VALIDATION.md).
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 
@@ -230,7 +230,10 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 ## Feature backlog
 
 - [ ] Validate the v0.1.20.4 bounded screen-forwarding send queue with a live Windows capture and physical TomTom; measure capture-to-display latency.
-- [ ] Prototype Chrome tab forwarding for v0.1.21 with playback audio on the PC. Test background tab playback and measure capture-to-display latency without saving per-frame images. Reduce video lag and evaluate an adjustable local delay for the selected tab's audio if needed.
+- [ ] Prototype Chrome tab forwarding for v0.1.21 with playback audio on the PC. Prototype code is on `feature/chrome-forwarding` (`fracture chrome`, see `docs/CHROME-FORWARDING-PROTOTYPE.md`) and is included in the local v0.1.21 candidate; test background playback, measure capture-to-display latency without saving per-frame images, reduce video lag, and evaluate an adjustable local audio delay.
+- [x] Implement the unpacked Chrome extension source for right-click video, tab, and screen/window forwarding, with pairing, Fit/Fill, detail and one-share controls (`chrome-extension/`; see `docs/CHROME-EXTENSION-PLAN.md`). This is development source only, not a released feature.
+- [ ] Validate the Chrome extension end-to-end on the real host and physical TomTom. Interactive Chrome 156 tab capture to a localhost mock is verified (746 frames; 11.6 FPS in one measured 10-second interval); real tab/video/screen forwarding, background playback, audio, cursor rendering, and capture-to-display latency remain open. A later isolated Chrome 158 attempt was blocked by administrator-managed extension settings and returned `ERR_BLOCKED_BY_CLIENT`; it produced no additional capture evidence. Keep capture-to-display measurements separate from host frame-age statistics.
+- [ ] Verify cursor rendering in Chrome static-tab shares and native Windows screen/window shares; current evidence is unit coverage and a Windows cross-build only. Measure PC CPU use before claiming an efficiency improvement.
 
 - [x] Add a visual face editor for digits, the date, and three widgets. Preview changes before saving and keep layouts portable through JSON import/export (P204).
 - [x] Add an on-demand GPS page with fix age and a clear waiting state, plus optional face widgets for the last location and UTC (P306).

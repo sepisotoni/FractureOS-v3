@@ -36,7 +36,7 @@ import (
 	"time"
 )
 
-const version = "0.1.20.4"
+const version = "0.1.21"
 
 //go:embed ui.html
 var page string
@@ -1268,6 +1268,8 @@ func main() {
 			defer stop()
 			e = platformMirror(ctx, crop, nil)
 		}
+	case "chrome":
+		e = chromeForwardingCommand(a[1:])
 	case "audio-worker":
 		e = audioWorkerCommand()
 	case "metrics-worker":
@@ -1392,7 +1394,7 @@ func configCommand(a []string) error {
 	return saveConfig(c)
 }
 func help() {
-	fmt.Println(`FractureOS 0.1.20.4
+	fmt.Println(`FractureOS 0.1.21
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
   fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset
@@ -1405,6 +1407,9 @@ func help() {
   fracture serve                    Run TLS hub (Linux or Direct USB Windows)
   fracture device install|restore   USB host deployment (TomTom at 192.168.101.115)
   fracture mirror [X Y WIDTH HEIGHT]   Share the Windows desktop or a cropped region
+  fracture chrome [--no-open]       Prototype: share a Chrome tab (video + PC audio) with the TomTom
+  fracture chrome pair|unpair       Show or revoke the local Chrome extension pairing code
+  fracture chrome --extension      Run the loopback host for the Chrome extension
   fracture uninstall                Remove host app; keep user settings
   fracture version
 No resource collector starts unless hub_metrics is enabled and Desk is visible.`)

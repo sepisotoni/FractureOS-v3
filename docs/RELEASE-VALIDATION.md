@@ -1,3 +1,46 @@
+# v0.1.21 local release-candidate checks — 2026-12-01
+
+Status: release candidate; **not published or deployed to the hub/device**.
+The candidate is based on `origin/main` at `v0.1.20.4` and merges
+`feature/chrome-forwarding`, including commit `e147b71`.
+
+- `python3 tools/release.py check`, `gofmt -l host`, `go vet ./host`,
+  `go test -race -count=1 ./host`, and `go test ./host -run 'Version|Update'`
+  passed.
+- CGO-disabled host builds passed for Windows amd64/arm64 and Linux amd64/arm64.
+- `sh tools/build-device.sh` passed.
+- Chrome capture tests passed 8/8; JavaScript syntax, manifest JSON,
+  `tools/package-release.py` syntax, extension-archive layout, and
+  `git diff --check` passed.
+- Cross-built the v0.1.21 Windows host executables with workflow-pinned Go
+  1.27.3 and embedded version resources. Reused renderer DLLs from the
+  published v0.1.20.4 Windows ZIPs after verifying their checksums and
+  confirming `device/src/preview.c` is unchanged since that tag.
+- Both v0.1.21 setup EXEs compiled locally from `install/fracture.iss` with
+  Inno Setup 6.7.4 under Wine. The required Windows installer workflow then
+  passed at
+  [run 46736077491](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46736077491),
+  compiling both installers and renderer DLLs and exercising installer,
+  dashboard, update-helper, settings-retention, and uninstall behavior. The
+  workflow used v0.1.19 as its previous-installer baseline, not v0.1.20.4.
+  Workflow-built installers and renderer DLLs were used to regenerate the
+  release package with Go 1.27.3; all four packaged host binaries report
+  Go 1.27.3 and all seven `SHA256SUMS` entries passed. The Windows CI
+  dashboard working set was 55,152,640 bytes for v0.1.19 and 54,935,552 bytes
+  for the candidate; this is not a screen-capture resource measurement.
+- PR #15 is open into `main`; no tag or GitHub release has been created. The
+  published-upgrade workflow from v0.1.20.4, Linux hub update, and
+  physical-device update remain pending. GitHub operations used the active
+  `gh` CLI session; no token was printed, stored in the repository, or
+  committed. `innoextract` 1.9 cannot inspect this compiler's loader revision,
+  so that local inspection failure is not evidence of an installer failure.
+- Real Chrome-to-device cursor rendering and PC CPU use remain unmeasured.
+  Windows cursor code has cross-build coverage only; the static-tab resend path
+  has unit coverage, not an interactive browser check.
+- An isolated Chrome 158 attempt showed that Developer mode is managed by the
+  administrator; the unpacked extension options page returned
+  `ERR_BLOCKED_BY_CLIENT`. No live capture or CPU measurement was obtained.
+
 # v0.1.20.4 prerelease validation — 2026-12-01
 
 - Published tag `v0.1.20.4` contains only the bounded mirror-upload send queue fix and release metadata; the Chrome extension remains isolated on its feature branch.

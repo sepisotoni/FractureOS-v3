@@ -478,9 +478,13 @@ func parseMirrorCrop(args []string) (mirrorCrop, error) {
 	return mirrorCrop{n[0], n[1], n[2], n[3]}, nil
 }
 
-// mirrorSendBuffer caps the socket's send queue. When frames are produced
-// faster than the link drains them, blocking capture lets it encode newer
-// frames instead of accumulating an ever-growing delay.
+// mirrorSendBuffer caps the operating system's send queue for the upload
+// socket. Deltas depend on their predecessor, so anything queued in the kernel
+// is delivered in order, however old. Windows grows an uncapped send buffer
+// automatically, so when frames are produced faster than the link drains them
+// the queue, and with it the picture's delay, would keep growing for as long as
+// a share runs. A small buffer makes Write block instead, so the capture loop
+// slows down and always encodes the newest frame.
 const mirrorSendBuffer = 64 * 1024
 
 func mirrorDialContext(ctx context.Context, network, addr string) (net.Conn, error) {

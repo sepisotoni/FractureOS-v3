@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FractureOS latency test</title>
+<style>
+html, body { height:100%; margin:0; background:#000; color:#fff; font-family:system-ui,"Segoe UI",sans-serif; }
+body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+#clock { font:700 22vw/1 ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; letter-spacing:-.02em; }
+#bar { width:80vw; height:3vh; background:#222; }
+#fill { height:100%; width:0; background:#2dd4bf; }
+button { font:600 16px system-ui; padding:10px 18px; border-radius:10px; border:1px solid #444; background:#111; color:#fff; cursor:pointer; }
+p { color:#999; max-width:60ch; text-align:center; margin:0; }
+</style>
+</head>
+<body>
+<div id="clock">0.000</div>
+<div id="bar"><div id="fill"></div></div>
+<button id="beep">Start beeps (one per second)</button>
+<p>Share this tab, then photograph the PC and the TomTom together. The gap between the two clocks is the capture-to-display lag. A beep plays as the seconds digit changes; use it to tune the audio delay.</p>
+<script>
+const clock = document.getElementById('clock'), fill = document.getElementById('fill');
+let audio = null, lastSecond = -1;
+function tone() {
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.frequency.value = 880; gain.gain.setValueAtTime(0.4, audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.12);
+  osc.connect(gain); gain.connect(audio.destination); osc.start(); osc.stop(audio.currentTime + 0.13);
+}
+function frame() {
+  const t = performance.now() / 1000;
+  clock.textContent = (t % 60).toFixed(3).padStart(6, '0');
+  const second = Math.floor(t);
+  fill.style.width = ((t % 1) * 100) + '%';
+  if (audio && second !== lastSecond) { tone(); }
+  lastSecond = second;
+  requestAnimationFrame(frame);
+}
+document.getElementById('beep').addEventListener('click', (e) => {
+  if (!audio) { audio = new AudioContext(); e.target.textContent = 'Beeps on'; } else { audio.close(); audio = null; e.target.textContent = 'Start beeps (one per second)'; }
+});
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

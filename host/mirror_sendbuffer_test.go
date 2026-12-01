@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// queuedBeforeBlocking returns how many bytes a writer can push into a peer
+// that accepts the connection but never reads, before Write stops accepting.
 func queuedBeforeBlocking(t *testing.T, dial func(ctx context.Context, network, addr string) (net.Conn, error)) int {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -49,5 +51,25 @@ func TestMirrorUploadQueueIsBounded(t *testing.T) {
 	}
 	if capped > plain {
 		t.Fatalf("the capped dialler must not queue more than the default one (%d KB vs %d KB)", capped/1024, plain/1024)
+	}
+}
+
+func TestChromeLoopStatsReportSendLoopTiming(t *testing.T) {
+	var store chromeFrameStore
+	store.put(chromeTestFrame(1, 2, 3))
+	dest := make([]byte, mirrorPixelBytes)
+	for i := 0; i < 4; i++ {
+		if err := store.take(context.Background(), dest); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	avg, max := store.loopStats()
+	if avg < 15 || max < avg || max > 500 {
+		t.Fatalf("send loop timing implausible: avg %.1f ms, max %.1f ms", avg, max)
+	}
+	store.reset()
+	if avg, max := store.loopStats(); avg != 0 || max != 0 {
+		t.Fatal("reset must clear the loop timing")
 	}
 }

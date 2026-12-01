@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FractureOS extension options</title>
+<style>
+body { max-width:620px; margin:36px auto; padding:0 18px 48px; color:#e7edf5; background:#14191f; font:15px/1.5 system-ui,sans-serif; }
+h1 { font-size:23px; }
+label { display:block; margin:14px 0 5px; font-weight:600; }
+input, select, button { box-sizing:border-box; width:100%; padding:9px; border:1px solid #3c4653; border-radius:7px; color:inherit; background:#202832; font:inherit; }
+input[type=checkbox] { width:auto; margin-right:8px; }
+button { margin-top:12px; cursor:pointer; }
+p, small { color:#aab4c2; }
+#status { min-height:24px; }
+code { color:#30d3c4; }
+</style>
+</head>
+<body>
+<h1>FractureOS extension pairing</h1>
+<p>On the computer running Chrome, start <code>fracture chrome --extension</code> using its configured FractureOS hub, then run <code>fracture chrome pair</code> and enter the displayed code below. The host listens only on this computer's loopback interface.</p>
+<label for="endpoint">Local host</label>
+<input id="endpoint" autocomplete="url" value="http://127.0.0.1:47832">
+<label for="pairingCode">Pairing code</label>
+<input id="pairingCode" type="password" autocomplete="off" spellcheck="false">
+<small>The code is stored in this Chrome profile's extension storage. It is not injected into websites.</small>
+<label for="fit">Picture scaling</label>
+<select id="fit"><option value="fit">Fit (black bars)</option><option value="fill">Fill (crop edges)</option></select>
+<label for="detail">Image detail</label>
+<select id="detail"><option value="exact">Exact</option><option value="balanced">Balanced</option><option value="fast">Fast</option></select>
+<label for="fps">Capture frame rate</label>
+<select id="fps"><option value="10">10 FPS</option><option value="15">15 FPS</option><option value="24">24 FPS</option><option value="30">30 FPS</option></select>
+<small>Capture is capped at 640×480 before scaling to the TomTom's 320×240 display.</small>
+<label><input id="videoAccess" type="checkbox">Allow right-click video capture on websites (optional, requests access to all HTTP/HTTPS sites)</label>
+<p>Tab sharing works without site access. Video capture runs in the extension's isolated content script, never injects the pairing code into page JavaScript, and can be disabled here.</p>
+<button id="save">Save options</button>
+<button id="test">Test host pairing</button>
+<p id="status" role="status"></p>
+<script src="options.js"></script>
+</body>
+</html>
