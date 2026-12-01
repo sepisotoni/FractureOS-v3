@@ -228,7 +228,8 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 ## Feature backlog
 
 - [ ] Validate the v0.1.20.3 screen forwarding latency improvement with a live Windows capture and physical TomTom.
-- [ ] Prototype Chrome tab forwarding for v0.1.21 with playback audio on the PC. Prototype code is on `feature/chrome-forwarding` (`fracture chrome`, see `docs/CHROME-FORWARDING-PROTOTYPE.md`); hardware validation is still open. Test background tab playback and measure capture-to-display latency without saving per-frame images. Reduce video lag and evaluate an adjustable local delay for the selected tab's audio if needed.
+- [ ] Prototype Chrome tab forwarding for v0.1.21 with playback audio on the PC. Prototype code is on `feature/chrome-forwarding` (`fracture chrome`, see `docs/CHROME-FORWARDING-PROTOTYPE.md`); hardware validation is still open.
+- [ ] Next update: Chrome extension "Send to TomTom" (right-click a video, tab or screen). Plan only, nothing built: `docs/CHROME-EXTENSION-PLAN.md`. Test background tab playback and measure capture-to-display latency without saving per-frame images. Reduce video lag and evaluate an adjustable local delay for the selected tab's audio if needed.
 
 - [x] Add a visual face editor for digits, the date, and three widgets. Preview changes before saving and keep layouts portable through JSON import/export (P204).
 - [x] Add an on-demand GPS page with fix age and a clear waiting state, plus optional face widgets for the last location and UTC (P306).

@@ -32,6 +32,21 @@ Audio is not sent to the TomTom. It stays on the PC:
   real Cast receiver (Chrome checks the receiver's identity and the receiver
   fetches the media itself), so it is out of scope for this prototype.
 
+## Delay that grew while sharing
+Early testing showed the picture falling further behind the longer a share ran.
+The video upload socket from the PC to the hub had no limit on its kernel send
+queue, and Windows grows that queue automatically, so whenever frames were made
+faster than the link drained them the backlog (and the delay) kept growing. The
+upload socket's send buffer is now capped at 64 KB (`mirrorDialContext` in
+`host/mirror.go`), so a slow link makes the capture loop wait and always send the
+newest frame; this applies to every mirror upload, including native screen
+forwarding. The page also asks Chrome to keep at most one pending frame
+(`maxBufferSize: 1`) and shows "Send loop to hub": near 33 ms means the link keeps
+up, much higher means writes are blocking and the link is the limit. A Linux test
+showed the default socket queued 3.8 MB before blocking and the capped one
+271 KB. **Not yet confirmed on Windows hardware; check that the delay now stays
+flat over a 10+ minute share.**
+
 ## Run it
     fracture.exe chrome            (use Chrome or Edge; prints the URL too)
     fracture.exe chrome --no-open
@@ -47,6 +62,7 @@ screen forwarding first; the hub allows one mirror stream at a time.
 ## Validation checklist (all open)
 - [ ] Drag-to-crop and Fit/Fill change the TomTom picture live; a fullscreen (F) video fills it
 - [ ] Starting while the Windows app is forwarding is refused with a clear message
+- [ ] Delay stays flat over a 10+ minute share (send loop stays near 33 ms)
 - [ ] Tab video appears on the TomTom; letterboxing correct for 16:9 and 4:3 tabs
 - [ ] Shared tab in the **background** (another tab or window in front) keeps updating
 - [ ] Capturing page in the background keeps forwarding (worker path)

@@ -50,6 +50,8 @@ type chromeFrameStore struct {
 	ageSum   time.Duration
 	ageN     uint64
 	ageMax   time.Duration
+	lastTake time.Time
+	loops    []time.Duration
 }
 
 func (s *chromeFrameStore) reset() {
@@ -57,6 +59,7 @@ func (s *chromeFrameStore) reset() {
 	defer s.mu.Unlock()
 	s.pixels, s.seq, s.taken, s.received = nil, 0, 0, time.Time{}
 	s.recent, s.ageSum, s.ageN, s.ageMax = nil, 0, 0, 0
+	s.lastTake, s.loops = time.Time{}, nil
 }
 
 // put converts one RGBA frame (320x240) to the little-endian RGB565 layout the
@@ -87,6 +90,14 @@ func (s *chromeFrameStore) take(ctx context.Context, dest []byte) error {
 	for {
 		s.mu.Lock()
 		if s.pixels != nil {
+			now := time.Now()
+			if !s.lastTake.IsZero() {
+				s.loops = append(s.loops, now.Sub(s.lastTake))
+				if len(s.loops) > 90 {
+					s.loops = s.loops[len(s.loops)-90:]
+				}
+			}
+			s.lastTake = now
 			copy(dest, s.pixels)
 			if s.seq != s.taken {
 				s.taken = s.seq
@@ -110,14 +121,35 @@ func (s *chromeFrameStore) take(ctx context.Context, dest []byte) error {
 }
 
 type chromeStats struct {
-	Running  bool         `json:"running"`
-	Live     bool         `json:"live"`
-	Message  string       `json:"message"`
-	FramesIn uint64       `json:"frames_in"`
-	InFPS    float64      `json:"in_fps"`
-	AgeAvgMS float64      `json:"age_avg_ms"`
-	AgeMaxMS float64      `json:"age_max_ms"`
-	Mirror   mirrorReport `json:"mirror"`
+	Running   bool         `json:"running"`
+	Live      bool         `json:"live"`
+	Message   string       `json:"message"`
+	FramesIn  uint64       `json:"frames_in"`
+	InFPS     float64      `json:"in_fps"`
+	AgeAvgMS  float64      `json:"age_avg_ms"`
+	AgeMaxMS  float64      `json:"age_max_ms"`
+	LoopAvgMS float64      `json:"loop_avg_ms"`
+	LoopMaxMS float64      `json:"loop_max_ms"`
+	Mirror    mirrorReport `json:"mirror"`
+}
+
+// loopStats reports how long each pass of the send loop took over the last
+// few seconds. Near 33 ms means the link keeps up; much higher means writes to
+// the hub are blocking, so the link (not the browser) is the limit.
+func (s *chromeFrameStore) loopStats() (avgMS, maxMS float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var sum, max time.Duration
+	for _, d := range s.loops {
+		sum += d
+		if d > max {
+			max = d
+		}
+	}
+	if len(s.loops) > 0 {
+		avgMS = float64(sum.Microseconds()) / float64(len(s.loops)) / 1000
+	}
+	return avgMS, float64(max.Microseconds()) / 1000
 }
 
 func (s *chromeFrameStore) snapshot() (frames uint64, fps, avgMS, maxMS float64) {
@@ -251,6 +283,7 @@ func (s *chromeSession) snapshot(ctx context.Context) chromeStats {
 	out := chromeStats{Running: s.running, Live: s.live, Message: s.message}
 	s.mu.Unlock()
 	out.FramesIn, out.InFPS, out.AgeAvgMS, out.AgeMaxMS = s.store.snapshot()
+	out.LoopAvgMS, out.LoopMaxMS = s.store.loopStats()
 	if out.Running && s.hubStats != nil {
 		hubCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		if report, err := s.hubStats(hubCtx); err == nil {

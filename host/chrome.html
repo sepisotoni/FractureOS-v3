@@ -78,6 +78,7 @@ dd { margin:0; }
       <dt>Page posts / dropped (busy)</dt><dd id="worker">—</dd>
       <dt>Page → host post time</dt><dd id="post">—</dd>
       <dt>Host frame age when sent</dt><dd id="age">—</dd>
+      <dt>Send loop to hub (target 33 ms)</dt><dd id="loop">—</dd>
       <dt>Hub → TomTom</dt><dd id="hub">—</dd>
     </dl>
     <p class="small">True capture-to-display latency needs the TomTom in view: open the latency test tab, share that tab, and photograph the PC and TomTom side by side. The difference between the two clocks is the lag. The beeps in that tab help you set the audio delay.</p>
@@ -275,7 +276,7 @@ function workerMain() {
   function startPump(track, fps) {
     if (typeof MediaStreamTrackProcessor === 'function') {
       try {
-        const processor = new MediaStreamTrackProcessor({ track });
+        const processor = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 });
         const src = computeRects.toString() + ';(' + workerMain.toString() + ')()';
         worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
         worker.onmessage = onWorker;
@@ -355,6 +356,7 @@ function workerMain() {
         $('worker').textContent = workerStats.sent + ' / ' + workerStats.dropped;
         $('post').textContent = workerStats.avgPostMs ? num(workerStats.avgPostMs, 1) + ' ms avg' : '—';
       }
+      $('loop').textContent = s.loop_avg_ms ? 'avg ' + num(s.loop_avg_ms, 1) + ' ms  ·  max ' + num(s.loop_max_ms, 1) + ' ms' : '—';
       const m = s.mirror || {};
       $('hub').textContent = s.running && m.active ? num(m.fps, 1) + ' FPS  ·  ' + m.rendered + (m.confirmed ? ' frames displayed' : ' frames sent') + '  ·  ' + num(m.bytes / 1e6, 2) + ' MB' : '—';
       if (running && !s.running && !starting) stop(s.message || 'The host stopped forwarding.', 'warn');
