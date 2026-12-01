@@ -148,6 +148,7 @@ jobs:
             [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
             [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
             [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageW")] public static extern IntPtr SetText(IntPtr h, uint m, IntPtr w, string s);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="GetWindowTextW")] public static extern int GetText(IntPtr h, System.Text.StringBuilder s, int n);
             [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
@@ -240,10 +241,18 @@ jobs:
           Save-DashboardImage $dashboard 'quiet-hours'
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3011,[IntPtr]::Zero)
-          foreach ($id in @(4030,4031,4033,4034,4035,4044,4050,4052,4054)) {
+          foreach ($id in @(4030,4031,4033,4034,4035,4044,4050,4052,4054,4060,4061,4062,4063)) {
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Forwarding control $id is missing" }
           }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4062,[IntPtr]::Zero)
+          $pairingCode=[FractureWindow]::GetDlgItem($dashboard,4061)
+          $codeText=New-Object System.Text.StringBuilder 32
+          if ([FractureWindow]::GetText($pairingCode,$codeText,$codeText.Capacity) -ne 11 -or $codeText.ToString() -notmatch '^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$') { throw 'Windows Forwarding did not generate a well-formatted one-time pairing code' }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4063,[IntPtr]::Zero)
+          [void][FractureWindow]::GetText($pairingCode,$codeText,$codeText.Capacity)
+          if ($codeText.Length -ne 0) { throw 'Revoking pairing did not clear the displayed code' }
           Save-DashboardImage $dashboard 'forwarding'
+          'Windows extension pairing code generation and revocation passed' | Add-Content build/inno/validation.txt
           'Native notification lists and both quiet-hours switches passed' | Add-Content build/inno/validation.txt
           # Close the window and reopen via a normal Start-menu command.
           [void]$p.CloseMainWindow()
