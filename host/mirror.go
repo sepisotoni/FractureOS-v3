@@ -229,7 +229,8 @@ func openMirrorSinkFormat(ctx context.Context, b *Broker, ack, rgb332 bool) (net
 	}
 	reply, err := b.call(command)
 	if err != nil {
-		if rgb332 && strings.Contains(err.Error(), "ERR invalid command") {
+		var deviceErr *deviceReplyError
+		if rgb332 && errors.As(err, &deviceErr) && deviceErr.body == "ERR invalid command" {
 			return nil, errMirrorRGB332Unsupported
 		}
 		return nil, err

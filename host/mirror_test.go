@@ -245,7 +245,7 @@ func TestMirrorCompactNegotiationDoesNotHideReceiverErrors(t *testing.T) {
 			return "", false
 		}
 		attempts.Add(1)
-		return "ERR mirror unavailable", true
+		return "ERR invalid command: mirror unavailable", true
 	}
 	env.dev.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -271,7 +271,7 @@ func TestMirrorCompactNegotiationDoesNotHideReceiverErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("ERR mirror unavailable")) {
+	if res.StatusCode != http.StatusBadGateway || !bytes.Contains(body, []byte("ERR invalid command: mirror unavailable")) {
 		t.Fatalf("hub should surface the receiver error: status=%d body=%q", res.StatusCode, body)
 	}
 }
