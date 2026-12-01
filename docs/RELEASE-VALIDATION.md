@@ -12,8 +12,9 @@ including commit `e147b71`.
 - Chrome capture tests passed 8/8; JavaScript syntax, manifest JSON,
   `tools/package-release.py` syntax, extension-archive layout, and
   `git diff --check` passed.
-- Cross-built the v0.1.21 Windows host executables and reused renderer DLLs
-  from the published v0.1.20.4 Windows ZIPs after verifying their checksums and
+- Cross-built the v0.1.21 Windows host executables with workflow-pinned Go
+  1.27.3 and embedded version resources. Reused renderer DLLs from the
+  published v0.1.20.4 Windows ZIPs after verifying their checksums and
   confirming `device/src/preview.c` is unchanged since that tag.
 - Both v0.1.21 setup EXEs compiled from `install/fracture.iss` with Inno Setup
   6.7.4 under Wine. `tools/package-release.py` generated the release archives
