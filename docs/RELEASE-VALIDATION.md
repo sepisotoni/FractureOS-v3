@@ -34,8 +34,9 @@ published.** This record applies only to `release/v0.1.21.2`.
   stopping the branch-built v0.1.21.2 test hub.
 - **Not tested:** interactive unpacked-extension loading/capture (the available
   browser exposed only a GitHub login page), real video quality, Windows
-  capture, cursor visibility, audio, PC CPU use, photo-based capture-to-display
-  latency, and a 10-minute soak of the new compact mode. The earlier 10m56.5s
+  capture, cursor visibility, audio, PC CPU use, a compact-mode "Send loop to
+  hub" timing, capture-to-display latency, and a 10-minute soak of the new
+  compact mode. The earlier 10m56.5s
   synthetic soak in this document's Chrome prototype history predates FRM2 and
   does not establish compact-mode stability.
 - **Not yet run:** Windows installer workflow, candidate installer/DLL
