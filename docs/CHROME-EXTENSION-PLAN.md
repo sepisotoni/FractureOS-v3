@@ -1,13 +1,14 @@
 # Chrome extension: "Send to TomTom"
 
 Status: **unreleased development implementation exists** in `chrome-extension/`.
-The host provides a separate loopback listener and `fracture chrome pair` /
-`fracture chrome unpair` commands. Source checks and host tests pass, but the
-unpacked extension has not yet been validated in an interactive Chrome session
-or against a real tab/video selection. The browser test environment did not
-load the unpacked extension, and the physical capture/display checklist remains
-open. This replaces the idea of emulating a Cast receiver (see "Why not Cast"
-below); it does not change released code paths.
+The unpacked extension was loaded in interactive Chrome 156 and exercised
+against a localhost-only mock: pairing and wrong-code rejection, busy-share
+refusal, and animated synthetic tab capture were observed. The mock received
+746 frames with 153,600 bytes per frame; one measured 10-second interval
+delivered 11.6 FPS. Popup Stop ended the mock stream. This does not verify a
+real host/hub, physical display, video or screen capture, or capture-to-display
+latency; those checks remain open. This replaces the idea of emulating a Cast
+receiver (see "Why not Cast" below); it does not change released code paths.
 
 ## Goal
 Right-click something in Chrome and have the TomTom show just that thing:
@@ -38,7 +39,8 @@ Fit/Fill choice. Only one share can run at a time.
   `fracture chrome --extension` to start the stable-port host. Enter the code
   once in extension options; it is stored in `chrome.storage.local`. Every
   request carries `X-Fracture-Session`; the host listens on loopback and accepts
-  only extension-origin requests. `fracture chrome unpair` revokes the key.
+  extension-origin requests or originless MV3 service-worker requests only
+  when the pairing key is valid. `fracture chrome unpair` revokes the key.
 - **One share at a time:** call the host's `/preflight` first and show the
   hub's "already running" message instead of starting. The hub's own lock is the
   final guard.
@@ -68,16 +70,26 @@ picture would still be limited by the same 320x240 link. Right-click Cast on a
 video hands the receiver a URL to fetch and play itself, which would mean writing
 a media player and still failing on protected video.
 
-## Validation checklist (all open)
-- [ ] Load the unpacked extension in interactive Chrome and verify options,
-  pairing, tab/video/screen capture, sharing-bar stop, and browser restart.
+## Validation checklist
+- [x] Load the unpacked extension in Chrome 156, open options, accept the
+  correct pairing code, and reject a wrong code.
+- [x] With another share active on the hub, show the popup's busy state and
+  disable Send.
+- [x] Capture an animated local HTTP tab into the localhost-only mock: 746
+  correctly sized frames, no missing pairing headers, and 11.6 FPS in a
+  measured 10-second interval. Stop from the popup and confirm frames stop.
+- [ ] Verify actual capture and rendering through the real host, hub, and
+  physical TomTom.
 - [ ] Right-click video on a plain site: only the video appears on the TomTom
 - [ ] Right-click video on a site using MSE/blob sources
 - [ ] Protected video shows a clear "cannot capture this video" message
-- [ ] Menu items and popup refuse to start when another share is running
-- [ ] Popup Fit/Fill selection changes the next capture as expected
-- [ ] Stop from the popup, from Chrome's sharing bar, and by closing the tab
-- [ ] Pairing survives a browser restart; a wrong code is rejected
+- [ ] Context-menu actions refuse to start when another share is running
+- [ ] Popup Fit/Fill selection changes the next capture as expected (the
+  setting was changed, but its effect on captured pixels has not been verified)
+- [x] Stop from the popup on the local mock
+- [ ] Stop from Chrome's sharing bar and by closing the tab
+- [ ] Pairing survives a browser restart
+- [ ] Exercise the Chrome screen/window picker
 - [ ] No frame data or session key is readable by the web page
 
 Source validation so far: `go vet ./host`, `go test -race ./host`, Node's
