@@ -1,6 +1,6 @@
 # FractureOS v3 task board
 
-Status: v0.1.20.4 is the latest published release. v0.1.21 is a local release candidate that includes the Chrome-forwarding host and unpacked extension from `feature/chrome-forwarding`; it is not published. Windows installer workflow verification, previous-version updater validation, hub/device update, and live Chrome/Windows capture gates remain open. See [release validation](docs/RELEASE-VALIDATION.md).
+Status: v0.1.20.3 is the latest stable release; v0.1.20.4 is a published prerelease for the bounded mirror-send queue. Its public checksums, Windows update from v0.1.20.3 and Linux hub update passed; live Windows capture-to-TomTom latency remains unverified, so it has not been promoted. v0.1.21 is a local candidate including the Chrome-forwarding host and unpacked extension from `feature/chrome-forwarding`; it is not published. For v0.1.21, Windows installer workflow verification, previous-version updater validation, hub/device update, and live Chrome/Windows capture gates remain open. See [release validation](docs/RELEASE-VALIDATION.md).
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 
@@ -140,9 +140,9 @@ The P-series checkboxes below describe complete target modules. Initial implemen
 
 ## Current handoff
 
-v0.1.20.3 is stable. The Linux host was updated from the public package; its service remained active, the local settings page and authenticated status request returned HTTP 200, and the connected TomTom reported `link_live=true` with `mirror_active=false`. The device remains on v0.1.20.1; no device payload was deployed. The public Windows Update button upgraded v0.1.20.2 to v0.1.20.3 and preserved pairing settings. The v0.1.20.4 live Windows capture and physical display-latency check remains open.
+v0.1.20.3 is stable; v0.1.20.4 is a published prerelease. The public Windows Update button upgraded v0.1.20.3 to v0.1.20.4 and preserved pairing settings. The Linux host is on v0.1.20.4 with its service active; the local settings page and authenticated status request returned HTTP 200, and the connected TomTom reported `link_live=true` with `mirror_active=false`. The TomTom remains on v0.1.20.1; no device payload was deployed. The live Windows capture and physical display-latency check remains open, so v0.1.20.4 is not promoted.
 
-The Chrome forwarding host and unpacked extension are implemented on the separate `feature/chrome-forwarding` branch, but are not part of v0.1.20.3. Its synthetic 10m56.5s soak reached the physical device at about 10 FPS; the measured host send-loop and frame-age values are not capture-to-display latency. Interactive extension loading, real tab/video/screen capture, Windows behavior and audio remain unverified. Broader P-series roadmap items below remain open.
+The Chrome forwarding host and unpacked extension are implemented on the separate `feature/chrome-forwarding` branch, but are not part of v0.1.20.3 or v0.1.20.4. Its synthetic 10m56.5s soak reached the physical device at about 10 FPS; the measured host send-loop and frame-age values are not capture-to-display latency. Interactive extension loading, real tab/video/screen capture, Windows behavior and audio remain unverified. Broader P-series roadmap items below remain open.
 
 ## X — v0.1.11 playback, navigation and local preview
 

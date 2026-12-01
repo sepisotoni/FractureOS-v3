@@ -33,13 +33,15 @@ including commit `e147b71`.
   administrator; the unpacked extension options page returned
   `ERR_BLOCKED_BY_CLIENT`. No live capture or CPU measurement was obtained.
 
-# v0.1.20.4 patch candidate validation — 2026-12-01
+# v0.1.20.4 prerelease validation — 2026-12-01
 
-- Candidate branch `release/v0.1.20.4` contains only the bounded mirror-upload send queue fix and release metadata; the Chrome extension remains isolated on its feature branch.
+- Published tag `v0.1.20.4` contains only the bounded mirror-upload send queue fix and release metadata; the Chrome extension remains isolated on its feature branch.
 - Local checks passed: release version consistency, `gofmt -l host` (no output), `go vet ./host`, `go test -race ./host`, updater tests, Linux/Windows amd64/arm64 builds, and `sh tools/build-device.sh`. `TestMirrorUploadQueueIsBounded` passed: the non-reading peer accepted 4,140 KB with the default dialer and 268 KB with the capped dialer.
 - Windows installer, native dashboard/capture checks, shared renderer builds, Inno Setup amd64/arm64 compilation, and installer upgrade/uninstall tests passed in [run 46686843044](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46686843044). Both setup checksums in the artifact passed. `tools/package-release.py` produced all four platform archives plus both setup executables; all six entries passed `sha256sum -c build/release/SHA256SUMS`.
 - A separate 656.5-second synthetic Chrome-prototype stream on the same host send path reached the physical TomTom at about 10 FPS without a rising send-loop/frame-age trend. This was not a v0.1.20.4 release-binary test or a native Windows video capture test; its 33.339 ms average send loop and 10.867 ms average host frame age are not capture-to-display latency.
-- Live Windows screen capture to the physical TomTom and capture-to-display latency remain **NOT TESTABLE** without an interactive Windows capture session. No device payload was deployed for this candidate.
+- Live Windows screen capture to the physical TomTom and capture-to-display latency remain **NOT TESTABLE** without an interactive Windows capture session. No device payload was deployed for this prerelease.
+- After publication, all six public package assets passed `sha256sum -c SHA256SUMS`. The previous v0.1.20.3 Windows app updated to v0.1.20.4 and preserved pairing settings in [run 46688212548](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46688212548); the workflow also verified and invoked the matching portable device tools.
+- The Linux host was installed from the public v0.1.20.4 package. Its service is active; the local settings page and authenticated status request returned HTTP 200 with `link_live=true`. The TomTom remains on v0.1.20.1 with `mirror_active=false`; no device payload was installed. v0.1.20.4 remains a prerelease until live Windows-to-device capture and latency can be checked.
 
 # v0.1.20.3 stable release validation — 2026-12-01
 
