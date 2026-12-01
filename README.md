@@ -5,7 +5,7 @@
     <strong>Turns a classic TomTom ONE (v6) into a crisp, zero-bloat bedside &amp; desk companion — now with Direct USB PC hosting and a frosted glass dashboard.</strong>
   </p>
   <p>
-    <a href="https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.19"><img src="https://img.shields.io/badge/prerelease-v0.1.19-62d1f8?style=for-the-badge" alt="Prerelease v0.1.19"></a>
+    <a href="https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.20.3"><img src="https://img.shields.io/badge/stable-v0.1.20.3-62d1f8?style=for-the-badge" alt="Stable v0.1.20.3"></a>
     <img src="https://img.shields.io/badge/host-Go%201.22%20%2B%20Win32-00ADD8?style=for-the-badge" alt="Go 1.22 and Win32">
     <img src="https://img.shields.io/badge/device-C%20Framebuffer-1f2937?style=for-the-badge" alt="C Framebuffer">
     <img src="https://img.shields.io/badge/hardware-TomTom%20ONE%20v6-f28c68?style=for-the-badge" alt="TomTom ONE v6">
@@ -34,17 +34,17 @@
 Install using PowerShell (runs the verified Inno Setup `.exe` installer and creates a single **FractureOS** Start menu shortcut):
 
 ```powershell
-irm https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.2/install/install.ps1 | iex
+irm https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.3/install/install.ps1 | iex
 ```
 
-Or download `fracture-v0.1.20.2-windows-amd64-setup.exe` or the ARM64 equivalent and verify it against `SHA256SUMS`. [v0.1.20.2 release](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.20.2)
+Or download `fracture-v0.1.20.3-windows-amd64-setup.exe` or the ARM64 equivalent and verify it against `SHA256SUMS`. [v0.1.20.3 release](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.20.3)
 
 ### Linux (Host / USB Hub — x86-64 / ARM64)
 
 On the Linux machine connected to your TomTom:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.2/install/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/v0.1.20.3/install/install.sh | sh
 ```
 
 Then deploy the C clock binary to the USB-connected TomTom (requires Python 3 on the Linux host) and open Settings:
@@ -124,6 +124,10 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 
 - **Home Screen**: Short **Power** press opens **Apps** (`Home`, `Clock`, `Media`, `Weather`, `Today`, `Settings`). Tap screen opens **Quick settings** (brightness, theme, battery/charging & hub link state).
 - **Power Hold Gestures** *(acts on release)*: `< 1.5s` selects · `1.5–3s` goes back · `3–4.5s` returns Home · `4.5–7s` cancels · `7s+` requests suspend. Double Power press returns Home.
+
+### New in v0.1.20.3
+
+- **Screen forwarding** now catches up to the latest image when the TomTom is busy instead of building a backlog of older frames.
 
 ### New in v0.1.19
 

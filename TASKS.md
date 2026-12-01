@@ -1,6 +1,6 @@
 # FractureOS v3 task board
 
-Status: v0.1.11 remains the latest stable release and v0.1.14 the latest published prerelease. This branch is a v0.1.15 Beta candidate based on v0.1.14; four platform archives have been built and checksummed locally, but no v0.1.15 GitHub release is published. Windows visual and physical-device gates remain open. See [release validation](docs/RELEASE-VALIDATION.md). Updated for the v0.1.15 integration.
+Status: v0.1.20.3 is the latest stable release. Its public assets, checksums, Windows upgrade from v0.1.20.2 and Linux hub update were verified; the Linux hub dashboard and TomTom status route both responded successfully. Live Windows capture-to-TomTom latency remains unverified. The Chrome forwarding extension is still separate, unmerged prototype work on `feature/chrome-forwarding`; browser runtime and physical capture gates remain open. See [release validation](docs/RELEASE-VALIDATION.md).
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 
@@ -140,7 +140,9 @@ The P-series checkboxes below describe complete target modules. Initial implemen
 
 ## Current handoff
 
-The latest stable release is v0.1.11; v0.1.14 is the latest published prerelease and was installed on the Linux host and TomTom per its 2026-11-11 session record. This `release/v0.1.15-beta` candidate integrates the requested host/device work on the v0.1.14 base. Go/C source builds and focused tests pass; four platform archives and their SHA-256 manifest were generated locally. No v0.1.15 release, Store acceptance, Windows runtime or new TomTom deployment is claimed. The listener implementation does not establish Windows runtime acceptance. Broader P-series items remain roadmap, not completed implementation.
+v0.1.20.3 is stable. The Linux host was updated from the public package; its service remained active, the local settings page and authenticated status request returned HTTP 200, and the connected TomTom reported `link_live=true` with `mirror_active=false`. The device remains on v0.1.20.1; no device payload was deployed. The public Windows Update button upgraded v0.1.20.2 to v0.1.20.3 and preserved pairing settings. The v0.1.20.3 live Windows capture and physical display-latency check remains open.
+
+The Chrome forwarding host and unpacked extension are implemented on the separate `feature/chrome-forwarding` branch, but are not part of v0.1.20.3. Its synthetic 10m56.5s soak reached the physical device at about 10 FPS; the measured host send-loop and frame-age values are not capture-to-display latency. Interactive extension loading, real tab/video/screen capture, Windows behavior and audio remain unverified. Broader P-series roadmap items below remain open.
 
 ## X — v0.1.11 playback, navigation and local preview
 
