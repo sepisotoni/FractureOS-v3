@@ -23,6 +23,9 @@ including commit `e147b71`.
 - Real Chrome-to-device cursor rendering and PC CPU use remain unmeasured.
   Windows cursor code has cross-build coverage only; the static-tab resend path
   has unit coverage, not an interactive browser check.
+- An isolated Chrome 158 attempt showed that Developer mode is managed by the
+  administrator; the unpacked extension options page returned
+  `ERR_BLOCKED_BY_CLIENT`. No live capture or CPU measurement was obtained.
 
 # v0.1.20.4 patch candidate validation — 2026-12-01
 
