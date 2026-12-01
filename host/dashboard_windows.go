@@ -825,6 +825,23 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			button(4055, "Windows audio mixer", 635, 425, 215)
 			button(4056, "Get virtual audio cable…", 483, 469, 225)
 
+			label("Chrome and Edge extension", 42, 474)
+			extensionStatus := "Starting the local extension connection…"
+			if ready, hostErr := chromeExtensionServerState(); hostErr != "" {
+				extensionStatus = "Unavailable: " + noticeText(hostErr, 72)
+			} else if ready && chromeExtensionPaired() {
+				extensionStatus = "Windows app ready · extension paired"
+			} else if ready {
+				extensionStatus = "Windows app ready · pair the extension once"
+			}
+			control("STATIC", extensionStatus, 4060, 42, 504, 420, 26, 0x10000)
+			label("One-time pairing code · expires after 5 minutes", 42, 533)
+			edit(4061, "", 42, 559, 204, false)
+			user32.NewProc("SendMessageW").Call(fields[4061], 0xcf, 1, 0)
+			button(4062, "Generate code", 258, 557, 170)
+			button(4063, "Revoke pairing", 42, 602, 170)
+			labelWide("Keep this app running while sharing. Enter the code in the extension's Pairing page.", 42, 644, 420)
+
 		case 5:
 			labelWide("Installed app: "+version+"  ·  TomTom: "+st.Version, 42, 149, 520)
 			button(270, "Check for updates", 42, 202, 220)
@@ -1034,6 +1051,31 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				_ = openURL("ms-settings:apps-volume")
 			case 4056:
 				_ = openURL("https://vb-audio.com/Cable/")
+			case 4062:
+				ready, hostErr := chromeExtensionServerState()
+				if !ready {
+					if hostErr == "" {
+						hostErr = "The Windows extension service is starting. Try again in a moment."
+					}
+					user32.NewProc("SetWindowTextW").Call(fields[4060], uintptr(unsafe.Pointer(wide("Unavailable: "+noticeText(hostErr, 72)))))
+					user32.NewProc("SetWindowTextW").Call(fields[4061], uintptr(unsafe.Pointer(wide(""))))
+					return 0
+				}
+				code, err := issueChromePairingCode()
+				if err != nil {
+					user32.NewProc("SetWindowTextW").Call(fields[4060], uintptr(unsafe.Pointer(wide("Could not create pairing code: "+noticeText(err.Error(), 48)))))
+					user32.NewProc("SetWindowTextW").Call(fields[4061], uintptr(unsafe.Pointer(wide(""))))
+					return 0
+				}
+				user32.NewProc("SetWindowTextW").Call(fields[4060], uintptr(unsafe.Pointer(wide("Ready · code expires in 5 minutes"))))
+				user32.NewProc("SetWindowTextW").Call(fields[4061], uintptr(unsafe.Pointer(wide(formatChromePairingCode(code)))))
+			case 4063:
+				if err := revokeChromeExtensionPairing(); err != nil {
+					user32.NewProc("SetWindowTextW").Call(fields[4060], uintptr(unsafe.Pointer(wide("Could not revoke pairing: "+noticeText(err.Error(), 48)))))
+					return 0
+				}
+				user32.NewProc("SetWindowTextW").Call(fields[4060], uintptr(unsafe.Pointer(wide("Pairing revoked · existing extension access removed"))))
+				user32.NewProc("SetWindowTextW").Call(fields[4061], uintptr(unsafe.Pointer(wide(""))))
 
 			case 214:
 				exe, _ := os.Executable()

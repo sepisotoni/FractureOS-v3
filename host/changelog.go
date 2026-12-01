@@ -10,6 +10,15 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.21.1",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Pair Chrome and Edge directly from the Windows Forwarding page with a five-minute, single-use code; no terminal command or separate server is needed.",
+			"Refresh the Send to TomTom extension with FractureOS branding, clear connection and sharing errors, and simpler picture/performance settings.",
+			"Document the manual update path for the unpacked extension; automatic browser-store updates are not available.",
+		},
+	},
+	{
 		Version: "v0.1.21",
 		Status:  "Prerelease",
 		Changes: []string{

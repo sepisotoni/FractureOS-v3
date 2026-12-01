@@ -1,3 +1,49 @@
+# v0.1.21.1 release candidate validation — 2026-12-01
+
+Status: **unpublished candidate** on `release/v0.1.21.1`. No tag, release, or
+device deployment has been made.
+
+- Passed locally: `python3 tools/release.py check` (16 version sites plus
+  changelog), `gofmt -l host` (no output), `go vet ./host`,
+  `go test -race ./host`, and `go test ./host -run 'Version|Update'`.
+- CGO-disabled host builds passed for Windows amd64/arm64 and Linux
+  amd64/arm64. `sh tools/build-device.sh` passed; the generated ARMv5 device
+  binary SHA-256 is
+  `f88c6770b0c45f62edc5bf88098e77f50bcd430a9c05d44a5a71e19661bbd56d`.
+- Chrome capture-core tests passed 8/8. JavaScript syntax, manifest version
+  and icon files, and `git diff --check` passed.
+- Pairing endpoint tests cover short-code formatting/normalization, successful
+  single-use redemption, expiry, five-attempt lockout, origin restrictions,
+  and revocation. A test failure caught and fixed the generator hashing a
+  formatted code while redemption normalized it.
+- Windows installer workflow
+  [46751417249](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46751417249)
+  passed: it built both installers and renderer DLLs, installed v0.1.21 then
+  upgraded it to the candidate, exercised the native dashboard, pairing-code
+  generation/revocation, settings retention, update helper, and uninstall.
+  Windows CI idle dashboard working sets were 55,504,896 bytes (v0.1.21) and
+  55,193,600 bytes (candidate); this is not a streaming CPU or memory
+  measurement. The first two acceptance attempts exposed test-fixture issues:
+  the test reused the extension's fixed 47832 port, then tried to read a
+  cross-process edit control with `GetWindowText`. The fixture now uses 47833
+  and reads the control with `WM_GETTEXT`; the successful run covers both.
+- Interactive Chrome pairing/capture could not be completed. Isolated Chrome
+  158 did not load the unpacked extension page (`ERR_FILE_NOT_FOUND`), and a
+  pre-existing Python listener occupied `127.0.0.1:47832`; it was left
+  untouched. The Windows CI check validates app-side code generation and
+  revocation, not browser redemption or streaming. No current-candidate
+  tab/video/screen capture was measured.
+- Current-candidate FPS, send-loop duration, capture-to-display lag and PC CPU
+  use are **not measured**. Earlier v0.1.20.4 synthetic-stream figures
+  (about 10 FPS, 33.339 ms average send loop, 10.867 ms average host frame
+  age) are historical and are not measurements of this candidate or
+  capture-to-display latency. The earlier Chrome 156 mock result (746 frames,
+  11.6 FPS over one 10-second interval) also predates these UI/pairing changes.
+- The candidate-specific dashboard checklist is in
+  [`E2E-CHECKLIST.md`](E2E-CHECKLIST.md); remaining browser/runtime risks and
+  actionable failure modes are in
+  [`CHROME-EXTENSION-PLAN.md`](CHROME-EXTENSION-PLAN.md).
+
 # v0.1.21 release-candidate checks — 2026-12-01
 
 Status: **published as a prerelease**, installed on the Linux hub, not deployed

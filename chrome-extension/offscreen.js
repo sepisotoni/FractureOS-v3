@@ -52,8 +52,8 @@ async function fractureBeginCapture() {
   if (!fractureStream || !fractureConfig) return { ok: false, error: "The capture has expired." };
   const track = fractureStream.getVideoTracks()[0];
   if (!track) return { ok: false, error: "The selected source has no video track." };
-  const { endpoint, pairingCode, fps, fit } = fractureConfig;
-  const headers = { "X-Fracture-Session": pairingCode, "Content-Type": "application/octet-stream" };
+  const { endpoint, sessionToken, fps, fit } = fractureConfig;
+  const headers = { "X-Fracture-Session": sessionToken, "Content-Type": "application/octet-stream" };
   fracturePumpTask = fracturePump(
     track,
     { fps, fit },

@@ -1,13 +1,37 @@
-FractureOS Chrome extension (unpacked prerelease)
+FractureOS - Send to TomTom (unpacked prerelease)
 
-1. Extract this archive into a folder.
-2. In Chrome, open chrome://extensions, enable Developer mode, and choose
-   "Load unpacked". Select the extracted folder containing manifest.json.
-3. In the FractureOS install folder, start the paired host in a terminal:
-   fracture.exe chrome --extension
-4. In a second terminal in that folder, run fracture.exe chrome pair and enter
-   the displayed code in the extension's Options page.
+Install
+1. Extract this folder to a location you will keep.
+2. In Chrome or Edge, open the browser's Extensions page and enable Developer
+   mode. Choose "Load unpacked" and select the extracted folder containing
+   manifest.json.
+3. Keep the FractureOS Windows app running. Open its Forwarding page and choose
+   "Generate code".
+4. Open this extension's Pairing and settings page, enter the displayed
+   one-time code, and choose "Pair extension". The code expires after five
+   minutes and is used only once.
 
-The extension sends video to the FractureOS host on this computer; audio stays
-on the PC. This is a prerelease, unpacked extension, not a Chrome Web Store
-release. Some capture modes and cursor behavior still need real-device testing.
+Use
+- Select the extension toolbar button and choose "Send this tab".
+- Right-click a page to select "Send screen or window to TomTom".
+- Right-click a video to send only that element. This optional action requires
+  granting website access in Pairing and settings.
+- Stop forwarding from the extension popup. Only one screen share can run at
+  a time. Audio stays on the PC.
+
+The Windows app starts the local-only extension host itself. No terminal
+command, separate server, or manual endpoint configuration is needed. The
+extension host accepts paired requests only from this computer.
+
+Updates
+This prerelease is unpacked and does not auto-update. Download the latest
+Chrome extension ZIP from the FractureOS GitHub Releases page, extract its
+contents over the existing extension folder, then choose "Reload" for the
+extension on the browser's Extensions page. Do not remove the extension or its
+browser profile storage if you want to keep its pairing.
+
+Limitations
+- Some protected or cross-origin videos can appear blank even when capture
+  starts successfully.
+- Real Windows, browser, hub and physical TomTom streaming acceptance is
+  tracked separately in docs/CHROME-EXTENSION-PLAN.md.

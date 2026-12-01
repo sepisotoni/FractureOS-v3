@@ -22,6 +22,7 @@ SITES = [
     ('install/fracture.iss',           r'#define AppVersion "(%s)"' % VER, 'plain'),
     ('install/install.ps1',            r"'v(%s)' }" % VER, 'plain'),
     ('install/install.sh',             r'FRACTURE_VERSION:-v(%s)' % VER, 'plain'),
+    ('chrome-extension/manifest.json', r'"version": "(%s)"' % VER, 'plain'),
     ('tools/package-release.py',       r"VERSION='v(%s)'" % VER, 'plain'),
     ('tools/deploy-device.py',         r"VERSION = 'v(%s)'" % VER, 'plain'),
     ('tools/deploy-device.py',         r'Verified deployment of the (%s) application' % VER, 'plain'),

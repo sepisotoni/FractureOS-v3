@@ -1,5 +1,24 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## v0.1.21.1 Chrome extension candidate addendum
+
+This candidate adds a Windows Forwarding-page pairing section and extension
+status controls. It does not change the hub API, web dashboard, device protocol,
+wallpaper, preview renderer, or USB transport. Results for the applicable items:
+
+| Area | Result | Evidence / limitation |
+|---|---|---|
+| Go host/static checks | PASS | `go vet ./host`, `go test -race ./host`, updater/version tests, `gofmt -l host` (no output), and `python3 tools/release.py check` passed. |
+| Cross-platform host/device builds | PASS | Windows and Linux amd64/arm64 host builds; `sh tools/build-device.sh` ARMv5 build. |
+| Extension source/package inputs | PASS | Node syntax checks, `capture-core.test.mjs` (8/8), manifest JSON and icon-file checks, `git diff --check`. |
+| Pairing endpoints | PASS (unit tests) | Single use, normalization/display formatting, expiry, failed-attempt limit, extension-origin restrictions, and revocation tests pass. |
+| Native Windows Forwarding dashboard | PASS (Windows CI) | Installer workflow [46751417249](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46751417249) opened the candidate dashboard and verified one-time code generation and revocation. This is automated CI, not an owner's Windows session. |
+| Interactive extension options/pairing | NOT TESTABLE HERE | Isolated Chrome 158 did not load the unpacked extension; its options URL returned `ERR_FILE_NOT_FOUND`. A pre-existing process owned `127.0.0.1:47832`, so the candidate host could not bind for a browser pairing run. The listener was left untouched. |
+| Hub, USB, device, wallpaper, preview and web-dashboard sections below | NOT RE-RUN | No code paths in these areas changed. No physical TomTom or Windows runtime test was performed. |
+
+This addendum does not turn the older environment/results below into current
+candidate evidence.
+
 Branch `agent/device-web` on `release/v0.1.18.1`. Written by AGENT-B.
 Environment of every run below: Linux x86-64 sandbox, Go 1.22.2, Node 18+ with jsdom, **no physical TomTom, no Windows machine, no ARM toolchain, no real browser, no access to api.open-meteo.com or Spotify/Windows APIs.**
 
