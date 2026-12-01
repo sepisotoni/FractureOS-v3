@@ -1,7 +1,7 @@
-# v0.1.21.1 release candidate validation — 2026-12-01
+# v0.1.21.1 published prerelease validation — 2026-12-01
 
-Status: **unpublished candidate** on `release/v0.1.21.1`. No tag, release, or
-device deployment has been made.
+Status: **published as a prerelease** on merge commit
+`5c0789f09306910da463d74948a5adfc5b67a062`; not promoted to stable.
 
 - Passed locally: `python3 tools/release.py check` (16 version sites plus
   changelog), `gofmt -l host` (no output), `go vet ./host`,
@@ -33,6 +33,20 @@ device deployment has been made.
   untouched. The Windows CI check validates app-side code generation and
   revocation, not browser redemption or streaming. No current-candidate
   tab/video/screen capture was measured.
+- Published
+  [v0.1.21.1](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.21.1)
+  with all nine assets. Downloaded the public release; all seven package files
+  listed in `SHA256SUMS`, including both setup EXEs and the extension ZIP,
+  passed `sha256sum -c`.
+- The public v0.1.21 Windows Update app upgraded to v0.1.21.1, reopened the
+  unified dashboard/tray, and preserved connection settings in
+  [workflow run 46752807744](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46752807744).
+- Updated the Linux hub from v0.1.21 using the public checksum-verifying
+  installer. The v0.1.21.1 user service is active, the settings page returned
+  HTTP 200, and the authenticated status reported `link_live=true` and
+  `mirror_active=false`. The saved hub/device addresses, certificate
+  fingerprint, and enabled integrations were preserved. The TomTom remains
+  on v0.1.20.1; no device payload was deployed.
 - Current-candidate FPS, send-loop duration, capture-to-display lag and PC CPU
   use are **not measured**. Earlier v0.1.20.4 synthetic-stream figures
   (about 10 FPS, 33.339 ms average send loop, 10.867 ms average host frame
