@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FractureOS · Chrome tab forwarding (prototype)</title>
+<style>
+:root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --text:#16181d; --muted:#626a78; --line:#dde1e8; --accent:#0f8f8a; --warn:#b45309; --bad:#b91c1c; --good:#15803d; }
+@media (prefers-color-scheme: dark) { :root { --bg:#101215; --card:#181b20; --text:#eceff4; --muted:#9aa3b2; --line:#2a2f38; --accent:#2dd4bf; --warn:#fbbf24; --bad:#f87171; --good:#4ade80; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:760px; margin:0 auto; padding:28px 18px 60px; }
+h1 { margin:0 0 4px; font-size:24px; }
+h1 small { font-size:12px; font-weight:600; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:1px 8px; vertical-align:middle; }
+.lede { color:var(--muted); margin:0 0 20px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin:14px 0; }
+h2 { margin:0 0 10px; font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+label.row { display:flex; gap:10px; align-items:center; margin:8px 0; }
+label.row span.grow { flex:1; }
+select, input[type=range] { font:inherit; }
+select { padding:4px 8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+input[type=range] { width:200px; accent-color:var(--accent); }
+.hint { color:var(--muted); font-size:13px; margin:2px 0 0 26px; }
+.buttons { display:flex; gap:10px; margin-top:6px; flex-wrap:wrap; }
+button, a.button { font:inherit; font-weight:600; border-radius:10px; border:1px solid var(--line); padding:9px 18px; cursor:pointer; background:var(--bg); color:var(--text); text-decoration:none; }
+button.primary { background:var(--accent); border-color:var(--accent); color:#06201f; }
+button:disabled { opacity:.45; cursor:default; }
+#notice { display:none; border-radius:10px; padding:10px 12px; margin:14px 0 0; font-size:14px; }
+#notice.warn { display:block; border:1px solid var(--warn); color:var(--warn); }
+#notice.bad { display:block; border:1px solid var(--bad); color:var(--bad); }
+#notice.good { display:block; border:1px solid var(--good); color:var(--good); }
+dl { display:grid; grid-template-columns:230px 1fr; gap:4px 12px; margin:0; font-variant-numeric:tabular-nums; }
+dt { color:var(--muted); }
+dd { margin:0; }
+.small { color:var(--muted); font-size:13px; }
+#stage { position:relative; line-height:0; max-width:520px; touch-action:none; cursor:crosshair; border-radius:8px; overflow:hidden; background:#000; user-select:none; }
+#preview { width:100%; display:block; }
+#cropBox { position:absolute; border:2px solid var(--accent); background:rgba(45,212,191,.18); pointer-events:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chrome tab forwarding <small>prototype</small></h1>
+  <p class="lede">Share one browser tab with your TomTom. The tab's audio keeps playing on this PC. Uses the same hub and receiver as screen forwarding; nothing is saved to disk.</p>
+
+  <section>
+    <h2>Options</h2>
+    <label class="row"><input type="checkbox" id="audio" checked><span class="grow">Capture tab audio</span></label>
+    <div class="hint">Tick “Also share tab audio” in Chrome's picker too. Needs Chrome or Edge.</div>
+    <label class="row"><input type="checkbox" id="route"><span class="grow">Play the audio through this page with a delay</span></label>
+    <div class="hint">Off: the tab plays normally with no delay. On: the tab is muted locally and this page plays it back so you can delay it to match the TomTom's video lag.</div>
+    <label class="row"><span class="grow">Audio delay</span><input type="range" id="delay" min="0" max="1500" step="10" value="0"><span id="delayLabel" style="width:64px;text-align:right">0 ms</span></label>
+    <label class="row"><span class="grow">Frame rate</span>
+      <select id="fps"><option value="15" selected>15 FPS</option><option value="24">24 FPS</option><option value="30">30 FPS</option></select></label>
+    <div class="hint">Capture is capped at 640×480 and this frame rate to avoid processing extra pixels and frames for the 320×240 TomTom.</div>
+    <label class="row"><span class="grow">Detail</span>
+      <select id="detail"><option value="exact">Exact (most data, can lag)</option><option value="balanced" selected>Balanced (hides video noise)</option><option value="fast">Fast (smoothest, lowest lag)</option></select></label>
+    <label class="row"><span class="grow">Picture</span>
+      <select id="fit"><option value="fit" selected>Fit (black bars if needed)</option><option value="fill">Fill the screen (crops the edges)</option></select></label>
+    <div class="buttons">
+      <button class="primary" id="start">Choose a tab and start</button>
+      <button id="stop" disabled>Stop</button>
+      <a class="button" id="clock" href="/clock" target="_blank" rel="noopener">Open latency test tab</a>
+    </div>
+    <div id="notice"></div>
+  </section>
+
+  <section id="previewBox" hidden>
+    <h2>What the TomTom shows</h2>
+    <label class="row"><input type="checkbox" id="showPreview"><span class="grow">Show a preview to choose a region (uses extra CPU)</span></label>
+    <div id="stageWrap" hidden><div id="stage"><video id="preview" muted playsinline></video><div id="cropBox" hidden></div></div></div>
+    <div class="buttons"><button id="resetCrop">Show everything</button><span class="small" id="cropInfo" style="align-self:center">Whole picture</span></div>
+    <p class="small">Drag a box on the picture to show only that part, for example just a video player. Tip: press F on the site first so its video goes fullscreen.</p>
+  </section>
+
+  <section>
+    <h2>Live numbers</h2>
+    <dl>
+      <dt>Status</dt><dd id="status">Idle</dd>
+      <dt>Capture method</dt><dd id="mode">—</dd>
+      <dt>Frames from the tab</dt><dd id="framesIn">—</dd>
+      <dt>Page posts / dropped (busy)</dt><dd id="worker">—</dd>
+      <dt>Page → host post time</dt><dd id="post">—</dd>
+      <dt>Host frame age when sent</dt><dd id="age">—</dd>
+      <dt>Send loop to hub (target 33 ms)</dt><dd id="loop">—</dd>
+      <dt>Hub → TomTom</dt><dd id="hub">—</dd>
+    </dl>
+    <p class="small">True capture-to-display latency needs the TomTom in view: open the latency test tab, share that tab, and photograph the PC and TomTom side by side. The difference between the two clocks is the lag. The beeps in that tab help you set the audio delay.</p>
+  </section>
+</main>
+<script>
+function computeRects(sw, sh, crop, fill) {
+  const W = 320, H = 240;
+  let sx = crop.x * sw, sy = crop.y * sh;
+  let cw = Math.max(1, crop.w * sw), ch = Math.max(1, crop.h * sh);
+  let dx = 0, dy = 0, dw = W, dh = H;
+  if (fill) {
+    const scale = Math.max(W / cw, H / ch);
+    const vw = W / scale, vh = H / scale;
+    sx += (cw - vw) / 2; sy += (ch - vh) / 2; cw = vw; ch = vh;
+  } else {
+    const scale = Math.min(W / cw, H / ch);
+    dw = Math.max(1, Math.round(cw * scale)); dh = Math.max(1, Math.round(ch * scale));
+    dx = (W - dw) >> 1; dy = (H - dh) >> 1;
+  }
+  return { sx, sy, sw: cw, sh: ch, dx, dy, dw, dh };
+}
+
+function toRGB565(rgba, out) {
+  for (let i = 0, j = 0; i < out.length; i++, j += 4) out[i] = ((rgba[j] >> 3) << 11) | ((rgba[j + 1] >> 2) << 5) | (rgba[j + 2] >> 3);
+  return out;
+}
+
+function workerMain() {
+  const W = 320, H = 240;
+  let stopped = false, reader = null, crop = { x: 0, y: 0, w: 1, h: 1 }, fill = false;
+  self.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'view') { crop = m.crop; fill = m.fill; return; }
+    if (m.type === 'stop') { stopped = true; if (reader) reader.cancel().catch(() => {}); return; }
+    if (m.type === 'start') { crop = m.crop; fill = m.fill; run(m).catch((err) => self.postMessage({ type: 'error', message: String((err && err.message) || err) })); }
+  };
+  async function run(m) {
+    reader = m.readable.getReader();
+    const canvas = new OffscreenCanvas(W, H);
+    const g = canvas.getContext('2d', { willReadFrequently: true, alpha: false });
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'medium';
+    const minGap = 1000 / m.fps - 3;
+    const headers = { 'X-Fracture-Session': m.token, 'Content-Type': 'application/octet-stream' };
+    const out565 = new Uint16Array(W * H);
+    let busy = false, lastSend = -1e9, sent = 0, dropped = 0, postMs = 0, postN = 0, lastReport = 0;
+    while (!stopped) {
+      const { value: frame, done } = await reader.read();
+      if (done || !frame) break;
+      const now = performance.now();
+      if (now - lastSend < minGap) { frame.close(); continue; }
+      if (busy) { frame.close(); dropped++; continue; }
+      const r = computeRects(frame.displayWidth, frame.displayHeight, crop, fill);
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, W, H);
+      g.drawImage(frame, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
+      frame.close();
+      const pixels = toRGB565(g.getImageData(0, 0, W, H).data, out565);
+      lastSend = now;
+      busy = true;
+      const began = performance.now();
+      fetch(m.url, { method: 'POST', headers, body: pixels, cache: 'no-store' })
+        .then((res) => {
+          postMs += performance.now() - began; postN++; sent++;
+          if (res.status === 409) { stopped = true; self.postMessage({ type: 'ended' }); }
+          else if (res.status !== 204) { self.postMessage({ type: 'error', message: 'The host rejected a frame (HTTP ' + res.status + ')' }); }
+        })
+        .catch((err) => { stopped = true; self.postMessage({ type: 'error', message: 'Could not reach FractureOS: ' + err }); })
+        .finally(() => { busy = false; });
+      if (now - lastReport > 500) {
+        lastReport = now;
+        self.postMessage({ type: 'stats', sent, dropped, avgPostMs: postN ? postMs / postN : 0 });
+      }
+    }
+    try { await reader.cancel(); } catch (e) { /* already closed */ }
+    self.postMessage({ type: 'done' });
+  }
+}
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const token = decodeURIComponent(location.hash.slice(1));
+  let stream = null, worker = null, fallbackTimer = null, audioCtx = null, delayNode = null;
+  let running = false, starting = false, workerStats = null;
+  const FULL = { x: 0, y: 0, w: 1, h: 1 };
+  let crop = FULL;
+  const isFill = () => $('fit').value === 'fill';
+  function pushView() { if (worker) worker.postMessage({ type: 'view', crop, fill: isFill() }); }
+  function drawBox(r) {
+    const b = $('cropBox');
+    if (!r || (r.w >= 0.999 && r.h >= 0.999)) { b.hidden = true; return; }
+    b.hidden = false;
+    b.style.left = (r.x * 100) + '%'; b.style.top = (r.y * 100) + '%';
+    b.style.width = (r.w * 100) + '%'; b.style.height = (r.h * 100) + '%';
+  }
+  function applyView() {
+    drawBox(crop);
+    const whole = crop.w >= 0.999 && crop.h >= 0.999;
+    $('cropInfo').textContent = whole ? 'Whole picture' : Math.round(crop.w * 100) + '% × ' + Math.round(crop.h * 100) + '% of the picture';
+    pushView();
+  }
+  let currentTrack = null;
+  function syncPreview() {
+    const on = running && currentTrack && $('showPreview').checked;
+    $('stageWrap').hidden = !on;
+    const v = $('preview');
+    if (on && !v.srcObject) { v.srcObject = new MediaStream([currentTrack]); v.play().catch(() => {}); }
+    if (!on) v.srcObject = null;
+  }
+  $('showPreview').addEventListener('change', syncPreview);
+  $('fit').addEventListener('change', pushView);
+  $('resetCrop').addEventListener('click', () => { crop = FULL; applyView(); });
+  (() => {
+    const stage = $('stage');
+    let from = null;
+    const at = (e) => {
+      const r = stage.getBoundingClientRect();
+      return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+    };
+    const span = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+    stage.addEventListener('pointerdown', (e) => { if (!running || $('stageWrap').hidden) return; stage.setPointerCapture(e.pointerId); from = at(e); });
+    stage.addEventListener('pointermove', (e) => { if (from) drawBox(span(from, at(e))); });
+    stage.addEventListener('pointerup', (e) => {
+      if (!from) return;
+      const r = span(from, at(e));
+      from = null;
+      if (r.w >= 0.08 && r.h >= 0.08) crop = r;
+      applyView();
+    });
+    stage.addEventListener('pointercancel', () => { from = null; applyView(); });
+  })();
+
+  function notice(kind, text) {
+    const n = $('notice');
+    n.className = text ? kind : '';
+    n.textContent = text || '';
+  }
+  async function api(path, method) {
+    const res = await fetch(path, { method: method || 'GET', headers: { 'X-Fracture-Session': token }, cache: 'no-store' });
+    if (res.status !== 204 && !res.ok) throw new Error((await res.text()).trim() || res.statusText);
+    return res;
+  }
+  function syncButtons() {
+    $('start').disabled = running || starting;
+    $('stop').disabled = !running;
+    for (const id of ['audio', 'route', 'fps', 'detail']) $(id).disabled = running || starting;
+  }
+
+  if (!token) notice('bad', 'Open the link printed by “fracture chrome”; it carries the session key.');
+  else if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) notice('bad', 'This browser cannot capture tabs. Use Chrome or Edge.');
+  $('clock').href = '/clock';
+
+  $('delay').addEventListener('input', () => {
+    const ms = Number($('delay').value);
+    $('delayLabel').textContent = ms + ' ms';
+    if (delayNode) delayNode.delayTime.value = ms / 1000;
+  });
+
+  function setupAudio(wantAudio, routed) {
+    const tracks = stream.getAudioTracks();
+    if (wantAudio && !tracks.length) {
+      notice('warn', 'No audio was shared. In the Chrome picker choose a tab and tick “Also share tab audio”. Video forwarding continues.');
+      return;
+    }
+    if (!tracks.length || !routed) return;
+    audioCtx = new AudioContext({ latencyHint: 'interactive' });
+    const source = audioCtx.createMediaStreamSource(new MediaStream(tracks));
+    delayNode = audioCtx.createDelay(2);
+    delayNode.delayTime.value = Number($('delay').value) / 1000;
+    source.connect(delayNode);
+    delayNode.connect(audioCtx.destination);
+    audioCtx.resume().catch(() => {});
+  }
+
+  function onWorker(e) {
+    const m = e.data;
+    if (m.type === 'stats') workerStats = m;
+    else if (m.type === 'error') stop(m.message, 'bad');
+    else if (m.type === 'ended') stop('The host stopped forwarding. See the status line.', 'warn');
+  }
+
+  function startFallback(track, fps) {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.srcObject = new MediaStream([track]);
+    video.play().catch(() => {});
+    const canvas = document.createElement('canvas');
+    canvas.width = 320; canvas.height = 240;
+    const g = canvas.getContext('2d', { willReadFrequently: true, alpha: false });
+    const headers = { 'X-Fracture-Session': token, 'Content-Type': 'application/octet-stream' };
+    const out565 = new Uint16Array(320 * 240);
+    let busy = false, sent = 0, dropped = 0;
+    fallbackTimer = setInterval(async () => {
+      if (!video.videoWidth) return;
+      if (busy) { dropped++; return; }
+      const r = computeRects(video.videoWidth, video.videoHeight, crop, isFill());
+      g.fillStyle = '#000'; g.fillRect(0, 0, 320, 240);
+      g.drawImage(video, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
+      busy = true;
+      try {
+        const res = await fetch('/frame', { method: 'POST', headers, body: toRGB565(g.getImageData(0, 0, 320, 240).data, out565), cache: 'no-store' });
+        sent++;
+        workerStats = { sent, dropped, avgPostMs: 0 };
+        if (res.status === 409) stop('The host stopped forwarding. See the status line.', 'warn');
+      } catch (err) { stop('Could not reach FractureOS: ' + err, 'bad'); }
+      busy = false;
+    }, 1000 / fps);
+  }
+
+  function startPump(track, fps) {
+    if (typeof MediaStreamTrackProcessor === 'function') {
+      try {
+        const processor = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 });
+        const src = computeRects.toString() + ';' + toRGB565.toString() + ';(' + workerMain.toString() + ')()';
+        worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+        worker.onmessage = onWorker;
+        worker.postMessage({ type: 'start', readable: processor.readable, token, url: location.origin + '/frame', fps, crop, fill: isFill() }, [processor.readable]);
+        $('mode').textContent = 'Worker (keeps running when this tab is in the background)';
+        return;
+      } catch (err) {
+        if (worker) { worker.terminate(); worker = null; }
+      }
+    }
+    startFallback(track, fps);
+    $('mode').textContent = 'Page timer (keep this tab visible; Chrome slows hidden tabs)';
+    notice('warn', 'This browser lacks MediaStreamTrackProcessor, so forwarding only runs at full speed while this tab is visible.');
+  }
+
+  async function start() {
+    if (running || starting) return;
+    starting = true; syncButtons(); notice('', '');
+    const wantAudio = $('audio').checked, routed = wantAudio && $('route').checked, fps = Number($('fps').value);
+    try {
+      const pre = await (await api('/preflight')).json();
+      if (pre.error || pre.busy) {
+        starting = false; syncButtons();
+        notice(pre.error ? 'bad' : 'warn', pre.error || 'Screen forwarding is already running (the Windows app or another page). Only one thing can share the screen at a time. Stop it first, then try again.');
+        return;
+      }
+    } catch (err) { starting = false; syncButtons(); notice('bad', 'Could not reach FractureOS: ' + (err.message || err)); return; }
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { cursor: 'always', frameRate: { ideal: fps, max: fps }, width: { max: 640 }, height: { max: 480 }, displaySurface: 'browser' },
+        audio: wantAudio ? { suppressLocalAudioPlayback: routed, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
+        preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'exclude', surfaceSwitching: 'include', monitorTypeSurfaces: 'exclude'
+      });
+    } catch (err) {
+      starting = false; syncButtons();
+      notice(err && err.name === 'NotAllowedError' ? 'warn' : 'bad', err && err.name === 'NotAllowedError' ? 'Sharing was cancelled.' : 'Could not capture the tab: ' + err);
+      return;
+    }
+    const track = stream.getVideoTracks()[0];
+    try { await api('/start?detail=' + encodeURIComponent($('detail').value), 'POST'); }
+    catch (err) { stream.getTracks().forEach((t) => t.stop()); stream = null; starting = false; syncButtons(); notice('bad', String(err.message || err)); return; }
+    track.addEventListener('ended', () => stop('The tab share was stopped.', 'warn'));
+    setupAudio(wantAudio, routed);
+    const surface = (track.getSettings() || {}).displaySurface;
+    if (surface && surface !== 'browser') notice('warn', 'That was a window or screen, not a browser tab. It works for video, but only a tab can share its audio.');
+    workerStats = null; running = true; starting = false; syncButtons();
+    crop = FULL; applyView();
+    currentTrack = track;
+    $('previewBox').hidden = false;
+    syncPreview();
+    startPump(track, fps);
+  }
+
+  async function stop(message, kind) {
+    if (!running && !stream) return;
+    running = false; starting = false;
+    if (worker) { worker.terminate(); worker = null; }
+    if (fallbackTimer) { clearInterval(fallbackTimer); fallbackTimer = null; }
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; delayNode = null; }
+    currentTrack = null;
+    syncPreview();
+    $('previewBox').hidden = true;
+    syncButtons();
+    notice(kind || 'good', message || 'Stopped.');
+    try { await api('/stop', 'POST'); } catch (err) { /* host already gone */ }
+  }
+
+  const num = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
+  async function poll() {
+    if (!token) return;
+    try {
+      const s = await (await api('/stats')).json();
+      $('status').textContent = s.message || (s.running ? 'Running' : 'Idle');
+      $('framesIn').textContent = s.frames_in + ' total  ·  ' + num(s.in_fps, 1) + ' FPS';
+      $('age').textContent = s.frames_in ? 'avg ' + num(s.age_avg_ms, 1) + ' ms  ·  max ' + num(s.age_max_ms, 1) + ' ms' : '—';
+      if (workerStats) {
+        $('worker').textContent = workerStats.sent + ' / ' + workerStats.dropped;
+        $('post').textContent = workerStats.avgPostMs ? num(workerStats.avgPostMs, 1) + ' ms avg' : '—';
+      }
+      $('loop').textContent = s.loop_avg_ms ? 'avg ' + num(s.loop_avg_ms, 1) + ' ms  ·  max ' + num(s.loop_max_ms, 1) + ' ms' : '—';
+      const m = s.mirror || {};
+      $('hub').textContent = s.running && m.active ? num(m.fps, 1) + ' FPS  ·  ' + m.rendered + (m.confirmed ? ' frames displayed' : ' frames sent') + '  ·  ' + num(m.bytes / 1e6, 2) + ' MB' : '—';
+      if (running && !s.running && !starting) stop(s.message || 'The host stopped forwarding.', 'warn');
+    } catch (err) {
+      $('status').textContent = 'Lost contact with FractureOS (' + (err.message || err) + ')';
+    }
+  }
+
+  $('start').addEventListener('click', start);
+  $('stop').addEventListener('click', () => stop('Stopped.', 'good'));
+  window.addEventListener('pagehide', () => {
+    if (running) fetch('/stop', { method: 'POST', headers: { 'X-Fracture-Session': token }, keepalive: true }).catch(() => {});
+  });
+  syncButtons();
+  poll();
+  setInterval(poll, 1000);
+})();
+</script>
+</body>
+</html>

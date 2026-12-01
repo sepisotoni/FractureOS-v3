@@ -230,7 +230,10 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 ## Feature backlog
 
 - [ ] Validate the v0.1.20.4 bounded screen-forwarding send queue with a live Windows capture and physical TomTom; measure capture-to-display latency.
-- [ ] Prototype Chrome tab forwarding for v0.1.21 with playback audio on the PC. Test background tab playback and measure capture-to-display latency without saving per-frame images. Reduce video lag and evaluate an adjustable local delay for the selected tab's audio if needed.
+- [ ] Prototype Chrome tab forwarding for v0.1.21 with playback audio on the PC. Prototype code is on `feature/chrome-forwarding` (`fracture chrome`, see `docs/CHROME-FORWARDING-PROTOTYPE.md`); test background playback, measure capture-to-display latency without saving per-frame images, reduce video lag, and evaluate an adjustable local audio delay.
+- [x] Implement the unpacked Chrome extension source for right-click video, tab, and screen/window forwarding, with pairing, Fit/Fill, detail and one-share controls (`chrome-extension/`; see `docs/CHROME-EXTENSION-PLAN.md`). This is development source only, not a released feature.
+- [ ] Validate the Chrome extension end-to-end on the real host and physical TomTom. Interactive Chrome 156 tab capture to a localhost mock is verified (746 frames; 11.6 FPS in one measured 10-second interval); real tab/video/screen forwarding, background playback, audio, cursor rendering, and capture-to-display latency remain open. Keep capture-to-display measurements separate from host frame-age statistics.
+- [ ] Verify cursor rendering in Chrome static-tab shares and native Windows screen/window shares; current evidence is unit coverage and a Windows cross-build only. Measure PC CPU use before claiming an efficiency improvement.
 
 - [x] Add a visual face editor for digits, the date, and three widgets. Preview changes before saving and keep layouts portable through JSON import/export (P204).
 - [x] Add an on-demand GPS page with fix age and a clear waiting state, plus optional face widgets for the last location and UTC (P306).
