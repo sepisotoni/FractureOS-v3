@@ -1,7 +1,7 @@
-# v0.1.21 local release-candidate checks — 2026-12-01
+# v0.1.21 release-candidate checks — 2026-12-01
 
-Status: release candidate; **not published or deployed to the hub/device**.
-The candidate is based on `origin/main` at `v0.1.20.4` and merges
+Status: **published as a prerelease**, installed on the Linux hub, not deployed
+to the TomTom. The release is based on `origin/main` at `v0.1.20.4` and merges
 `feature/chrome-forwarding`, including commit `e147b71`.
 
 - `python3 tools/release.py check`, `gofmt -l host`, `go vet ./host`,
@@ -28,18 +28,51 @@ The candidate is based on `origin/main` at `v0.1.20.4` and merges
   Go 1.27.3 and all seven `SHA256SUMS` entries passed. The Windows CI
   dashboard working set was 55,152,640 bytes for v0.1.19 and 54,935,552 bytes
   for the candidate; this is not a screen-capture resource measurement.
-- PR #15 is open into `main`; no tag or GitHub release has been created. The
-  published-upgrade workflow from v0.1.20.4, Linux hub update, and
-  physical-device update remain pending. GitHub operations used the active
-  `gh` CLI session; no token was printed, stored in the repository, or
-  committed. `innoextract` 1.9 cannot inspect this compiler's loader revision,
-  so that local inspection failure is not evidence of an installer failure.
+- PR #15 merged as `7f1bbc3`; the prerelease tag and GitHub release point to
+  that merge commit. The published-upgrade workflow, Linux hub update and
+  public asset checksums are recorded below. No device payload was deployed.
+  GitHub operations used the active `gh` CLI session; no token was printed,
+  stored in the repository, or committed. `innoextract` 1.9 cannot inspect
+  this compiler's loader revision, so that local inspection failure is not
+  evidence of an installer failure.
 - Real Chrome-to-device cursor rendering and PC CPU use remain unmeasured.
   Windows cursor code has cross-build coverage only; the static-tab resend path
   has unit coverage, not an interactive browser check.
 - An isolated Chrome 158 attempt showed that Developer mode is managed by the
   administrator; the unpacked extension options page returned
   `ERR_BLOCKED_BY_CLIENT`. No live capture or CPU measurement was obtained.
+
+# v0.1.21 published prerelease validation — 2026-12-01
+
+- Published [v0.1.21 as a prerelease](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.21)
+  on merge commit `7f1bbc3a0cfe8c49e9cd7855f44fd67af4c06a58`. Downloaded all
+  nine assets from GitHub; all seven package files listed in the public
+  `SHA256SUMS` passed `sha256sum -c`. The uploaded amd64 and arm64 setup
+  installers and renderer DLLs came from successful Windows workflow
+  [46736077491](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46736077491).
+- The public v0.1.20.4 Windows Update app upgraded to v0.1.21, reopened the
+  unified app, and preserved its hub/device connection settings. The workflow
+  also verified and extracted the matching portable ZIP and invoked the device
+  deployment script, stopping at its expected loopback USB connection refusal
+  on the hosted runner:
+  [run 46738423519](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46738423519).
+- The Linux hub was updated from the public checksum-verifying v0.1.21
+  installer. `fracture version` reports 0.1.21; the user service is active;
+  the settings page and favicon returned HTTP 200; and `fracture status`
+  reported `link_live=true`. The existing hub configuration was unchanged.
+  The connected TomTom still reports v0.1.20.1. No device payload was
+  deployed. At the latest status check, `mirror_active=true`; this session did
+  not start a forwarding share and left that state undisturbed.
+- Windows CI measured dashboard working set at 55,152,640 bytes for v0.1.19
+  and 54,935,552 bytes for v0.1.21, a 217,088-byte (212 KiB) reduction for the
+  dashboard process. This does not measure CPU, screen capture, or active
+  forwarding resource use.
+- Browser automation could not connect to the interactive Chrome session, and
+  a prior isolated Chrome 158 attempt was blocked by managed browser policy.
+  Real tab/video/screen capture, cursor visibility on the TomTom, audio
+  behavior, crop/Fit/Fill, 10+ minute live capture lag, and PC CPU/resource use
+  therefore remain **NOT TESTED**. Keep the release prerelease until the
+  hardware/browser acceptance gates are completed.
 
 # v0.1.20.4 prerelease validation — 2026-12-01
 
