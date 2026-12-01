@@ -203,7 +203,8 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
 
 function startDesktopCapture(tabId) {
   const streamIdPromise = new Promise((resolve) => {
-    chrome.desktopCapture.chooseDesktopMedia(["screen", "window"], tabId, resolve);
+    // The stream is consumed by the extension's offscreen page, not a tab-origin frame.
+    chrome.desktopCapture.chooseDesktopMedia(["screen", "window"], resolve);
   }).then((streamId) => {
     if (!streamId) throw new Error("Screen or window selection was cancelled.");
     return streamId;
