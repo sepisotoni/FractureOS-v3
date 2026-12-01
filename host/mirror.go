@@ -478,12 +478,28 @@ func parseMirrorCrop(args []string) (mirrorCrop, error) {
 	return mirrorCrop{n[0], n[1], n[2], n[3]}, nil
 }
 
+// mirrorSendBuffer caps the socket's send queue. When frames are produced
+// faster than the link drains them, blocking capture lets it encode newer
+// frames instead of accumulating an ever-growing delay.
+const mirrorSendBuffer = 64 * 1024
+
+func mirrorDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	conn, err := (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, network, addr)
+	if err == nil {
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			_ = tcp.SetWriteBuffer(mirrorSendBuffer)
+		}
+	}
+	return conn, err
+}
+
 func streamMirror(ctx context.Context, c Config, capture func([]byte) error, started func()) error {
 	client, transport, err := hubStreamingClient(c)
 	if err != nil {
 		return err
 	}
 	transport.ExpectContinueTimeout = 8 * time.Second
+	transport.DialContext = mirrorDialContext
 	defer transport.CloseIdleConnections()
 	reader, writer := io.Pipe()
 	defer reader.Close()

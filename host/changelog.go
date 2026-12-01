@@ -10,6 +10,13 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.20.4",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Keep screen-forwarding delay bounded on slow links during longer sharing sessions.",
+		},
+	},
+	{
 		Version: "v0.1.20.3",
 		Status:  "Release",
 		Changes: []string{
