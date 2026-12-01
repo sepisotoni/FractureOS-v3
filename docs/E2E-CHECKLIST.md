@@ -1,5 +1,19 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## v0.1.21.2 post-publication follow-up — 2026-12-02
+
+These results supplement, rather than replace, the candidate protocol checks
+below. The release is published as a prerelease, not stable.
+
+| Area | Result | Evidence / limitation |
+|---|---|---|
+| Public assets and Windows update | PASS | All eight public `SHA256SUMS` entries verified. Windows installer workflow [46768977753](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46768977753) and public v0.1.21.1-to-v0.1.21.2 updater workflow [46770038026](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46770038026) passed; updater checked settings preservation. |
+| Linux hub | PASS | Public checksum-verifying installer installed v0.1.21.2; user service active, settings UI routes HTTP 200, configuration hash preserved, authenticated status `link_live=true`. |
+| TomTom deployment and settings | PASS (install/status) | Public v0.1.21.2 payload runs in slot `v0.1.21.2`. The post-install settings hash matches pre-deployment (`7c73078a84cb839a8734aad39a4e32033ab95e85a8b8943d3aac09f904461736`). The original startup and host rollback backup were retained. |
+| Live mirror state | OBSERVED, not controlled test | The final hub query reported `link_live=true`, `mirror_active=true`; this session did not start or stop the share. No FPS or latency was measured from it. |
+| Browser capture, subtitles, cursor and PC resources | NOT TESTABLE HERE | Chrome DevTools exposed only a GitHub login page; no unpacked extension or interactive capture session was available. |
+| Post-release stream review | FOLLOW-UP REQUIRED | Static review found mirror sink write failures and acknowledgement-reader EOF can return success-shaped `nil` errors; see `docs/CHROME-EXTENSION-PLAN.md` and `TASKS.md`. |
+
 ## v0.1.21.2 compact-video protocol candidate addendum — 2026-12-02
 
 This candidate changes the hub-to-device mirror packet format. Results for the
@@ -13,7 +27,7 @@ applicable USB/device checks:
 | Old-device compatibility | PASS (physical) | The actual v0.1.20.1 device rejected the compact command with `ERR invalid command`; the new host retried RGB565 and the device acknowledged a full-color frame. |
 | Recovery/settings | PASS | Returned the device to v0.1.20.1, confirmed `link_live=true` and `mirror_active=false`, and verified the settings SHA-256 was unchanged. Stopped the branch-built test hub and restored the installed v0.1.21.1 service. |
 | Chrome/Windows capture, audio, cursor, measured latency and CPU | NOT TESTABLE HERE | The browser session exposed only a GitHub login page; no unpacked extension or interactive Windows capture session was available. No capture-to-display measurement or 10-minute compact-mode soak was run. |
-| Windows installer CI and release package checksums | PASS | Final-source Windows workflow [46768977753](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46768977753) built both installers/DLLs and passed installer, dashboard, update-helper and uninstall checks. `tools/package-release.py` produced all packages; all eight entries in `SHA256SUMS`, including `build-info.json`, passed. The published v0.1.21.1 Update-button test and Linux hub upgrade remain post-publication checks. |
+| Windows installer CI and release package checksums | PASS | Final-source Windows workflow [46768977753](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46768977753) built both installers/DLLs and passed installer, dashboard, update-helper and uninstall checks. `tools/package-release.py` produced all packages; all eight entries in `SHA256SUMS`, including `build-info.json`, passed. The public updater and Linux hub upgrade subsequently passed; see the post-publication follow-up above. |
 
 ## v0.1.21.1 Chrome extension candidate addendum
 

@@ -70,10 +70,10 @@ preview but not the cap. To cut the work per frame:
 
 ### Compact wire format for extension video shares
 
-The v0.1.21.2 candidate uses an opt-in `FRM2` RGB332 tile format for video
-elements in Balanced/Fast detail. Each changed 16x16 tile is 258 bytes instead
-of 514 bytes, so a fully changing 320x240 frame is 77,406 bytes instead of
-154,206. Exact detail, the prototype page, and older devices continue to use
+The published v0.1.21.2 prerelease uses an opt-in `FRM2` RGB332 tile format for
+video elements in Balanced/Fast detail. Each changed 16x16 tile is 258 bytes
+instead of 514 bytes, so a fully changing 320x240 frame is 77,406 bytes instead
+of 154,206. Exact detail, the prototype page, and older devices continue to use
 full-color RGB565. The hub asks the device for `rgb332` when opening a receiver;
 an unsupported older device rejects that command and the hub retries with the
 legacy acknowledged RGB565 command.
@@ -96,6 +96,12 @@ v0.1.21.1 hub was restored, and the settings SHA-256 remained unchanged. A
 PC CPU use, and interactive extension testing remain open. RGB332 can show
 visible color banding; choose Exact when color fidelity matters. Exact mode and
 older-device fallback retain the original USB bandwidth limit.
+
+After publication, the public v0.1.21.2 payload was installed in the TomTom's
+`v0.1.21.2` slot and the Linux hub was upgraded. The settings hash still matches
+the pre-deployment value. The latest status query reported a live mirror, which
+this session did not start or stop; it is not controlled capture/latency
+evidence. See `docs/RELEASE-VALIDATION.md`.
 
 ## Run it
     fracture.exe chrome            (use Chrome or Edge; prints the URL too)
