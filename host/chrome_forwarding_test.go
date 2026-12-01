@@ -122,7 +122,7 @@ func TestChromeMuxAuthAndFrameValidation(t *testing.T) {
 	if rec := chromeRequest(mux, "POST", "/start", "secret", nil); rec.Code != http.StatusConflict {
 		t.Fatalf("a second start must be refused, got %d", rec.Code)
 	}
-	for _, size := range []int{0, 10, chromeRGBABytes - 1, chromeRGBABytes + 1} {
+	for _, size := range []int{0, 10, chromeRGB565Bytes - 1, chromeRGB565Bytes + 1, chromeRGBABytes - 1, chromeRGBABytes + 1} {
 		if rec := chromeRequest(mux, "POST", "/frame", "secret", make([]byte, size)); rec.Code != http.StatusBadRequest {
 			t.Fatalf("a %d byte frame must be rejected, got %d", size, rec.Code)
 		}
@@ -173,7 +173,7 @@ func TestChromeSessionFeedsNewestFrameIntoMirrorStream(t *testing.T) {
 			}
 		}
 	})
-	if err := session.start(); err != nil {
+	if err := session.start(0); err != nil {
 		t.Fatal(err)
 	}
 	defer session.stop()
@@ -207,7 +207,7 @@ func TestChromeSessionReportsStreamErrorAndAllowsRestart(t *testing.T) {
 	session := newTestChromeSession(func(context.Context, func([]byte) error, func()) error {
 		return errors.New("mirror hub: another mirror stream is active")
 	})
-	if err := session.start(); err != nil {
+	if err := session.start(0); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -218,7 +218,7 @@ func TestChromeSessionReportsStreamErrorAndAllowsRestart(t *testing.T) {
 	if snapshot.Running || !strings.Contains(snapshot.Message, "Only one thing can share the screen") {
 		t.Fatalf("the hub error must reach the page: %+v", snapshot)
 	}
-	if err := session.start(); err != nil {
+	if err := session.start(0); err != nil {
 		t.Fatalf("a failed session must be restartable: %v", err)
 	}
 	session.stop()
@@ -263,7 +263,7 @@ func TestChromePreflightReportsBusyHubAndErrors(t *testing.T) {
 		t.Fatalf("preflight must require the session key, got %d", rec.Code)
 	}
 	session.hubStats = func(context.Context) (mirrorReport, error) { return mirrorReport{}, nil }
-	if err := session.start(); err != nil {
+	if err := session.start(0); err != nil {
 		t.Fatal(err)
 	}
 	defer session.stop()
@@ -279,5 +279,126 @@ func TestChromeFriendlyErrorExplainsOneStreamRule(t *testing.T) {
 	}
 	if got := chromeFriendlyError(errors.New("boom")); got != "boom" {
 		t.Fatalf("other errors must pass through, got %q", got)
+	}
+}
+
+func TestChromeAcceptsRGB565FramesAndMatchesRGBA(t *testing.T) {
+	rgb565 := make([]byte, chromeRGB565Bytes)
+	for i := 0; i < len(rgb565); i += 2 {
+		binary.LittleEndian.PutUint16(rgb565[i:], 0xf81f)
+	}
+	var a, b chromeFrameStore
+	a.put(rgb565)
+	b.put(chromeTestFrame(255, 0, 255))
+	x, y := make([]byte, mirrorPixelBytes), make([]byte, mirrorPixelBytes)
+	if err := a.take(context.Background(), x); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.take(context.Background(), y); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(x, y) {
+		t.Fatal("an RGB565 frame and the same colour as RGBA must produce identical pixels")
+	}
+	session := newTestChromeSession(func(ctx context.Context, capture func([]byte) error, started func()) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	mux := newChromeMux("k", session, func() {})
+	if rec := chromeRequest(mux, "POST", "/start", "k", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("start failed: %d", rec.Code)
+	}
+	defer session.stop()
+	if rec := chromeRequest(mux, "POST", "/frame", "k", rgb565); rec.Code != http.StatusNoContent {
+		t.Fatalf("an RGB565 frame must be accepted, got %d", rec.Code)
+	}
+}
+
+func TestChromeToleranceIgnoresNoiseButKeepsRealChanges(t *testing.T) {
+	frame := func(v uint16) []byte {
+		out := make([]byte, chromeRGB565Bytes)
+		for i := 0; i < len(out); i += 2 {
+			binary.LittleEndian.PutUint16(out[i:], v)
+		}
+		return out
+	}
+	read := func(s *chromeFrameStore) uint16 {
+		dest := make([]byte, mirrorPixelBytes)
+		if err := s.take(context.Background(), dest); err != nil {
+			t.Fatal(err)
+		}
+		return binary.LittleEndian.Uint16(dest)
+	}
+	base := uint16(10<<11 | 20<<5 | 10)
+	noisy := uint16(11<<11 | 22<<5 | 9) // one step in red and blue, two in green: within balanced (2)
+	moved := uint16(20<<11 | 20<<5 | 10)
+
+	var balanced chromeFrameStore
+	balanced.setTolerance(chromeTolerance("balanced"))
+	balanced.put(frame(base))
+	balanced.put(frame(noisy))
+	if got := read(&balanced); got != base {
+		t.Fatalf("noise within tolerance must not change the picture, got %#04x", got)
+	}
+	balanced.put(frame(moved))
+	if got := read(&balanced); got != moved {
+		t.Fatalf("a real change must come through, got %#04x", got)
+	}
+
+	var exact chromeFrameStore
+	exact.setTolerance(chromeTolerance("exact"))
+	exact.put(frame(base))
+	exact.put(frame(noisy))
+	if got := read(&exact); got != noisy {
+		t.Fatalf("exact detail must keep every change, got %#04x", got)
+	}
+	if chromeTolerance("") != 2 || chromeTolerance("fast") != 3 || chromeTolerance("exact") != 0 {
+		t.Fatal("detail names must map to tolerances 2 (default), 3 and 0")
+	}
+}
+
+// A synthetic clip: a block moving across a background carrying +-1 step of
+// compression-style noise. Not real video, but it measures the actual packets
+// the encoder would send for each detail level.
+func TestChromeToleranceShrinksNoisyVideoPackets(t *testing.T) {
+	rng := uint32(12345)
+	next := func() uint32 { rng = rng*1664525 + 1013904223; return rng >> 16 }
+	size := func(detail string) int {
+		var store chromeFrameStore
+		store.setTolerance(chromeTolerance(detail))
+		current, previous := make([]byte, mirrorPixelBytes), make([]byte, mirrorPixelBytes)
+		packet := make([]byte, mirrorMaxPacket)
+		total := 0
+		frame := make([]byte, chromeRGB565Bytes)
+		for n := 0; n < 30; n++ {
+			for y := 0; y < mirrorHeight; y++ {
+				for x := 0; x < mirrorWidth; x++ {
+					r, g, b := 8+x/20, 16+y/10, 8+(x+y)/40
+					if x >= n*8 && x < n*8+48 && y >= 80 && y < 160 {
+						r, g, b = 28, 50, 4
+					}
+					r, g, b = r+int(next()%3)-1, g+int(next()%3)-1, b+int(next()%3)-1
+					binary.LittleEndian.PutUint16(frame[(y*mirrorWidth+x)*2:], uint16(r<<11|g<<5|b))
+				}
+			}
+			store.put(frame)
+			if err := store.take(context.Background(), current); err != nil {
+				t.Fatal(err)
+			}
+			out := encodeMirrorFrame(packet, current, previous, n == 0)
+			if n > 0 {
+				total += len(out)
+			}
+			current, previous = previous, current
+		}
+		return total / 29
+	}
+	exact, balanced, fast := size("exact"), size("balanced"), size("fast")
+	t.Logf("average packet per frame on a noisy synthetic clip: exact %d KB, balanced %d KB, fast %d KB", exact/1024, balanced/1024, fast/1024)
+	if !(exact > balanced && balanced >= fast) {
+		t.Fatalf("a higher tolerance must not send more data: %d, %d, %d", exact, balanced, fast)
+	}
+	if balanced*3 > exact {
+		t.Fatalf("balanced detail should cut noisy-clip data to a third or less, got %d vs %d", balanced, exact)
 	}
 }

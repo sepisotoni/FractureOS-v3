@@ -36,7 +36,38 @@ var chromePage string
 //go:embed chrome_clock.html
 var chromeClockPage string
 
-const chromeRGBABytes = mirrorWidth * mirrorHeight * 4
+const (
+	chromeRGBABytes   = mirrorWidth * mirrorHeight * 4
+	chromeRGB565Bytes = mirrorPixelBytes
+)
+
+// chromeTolerance maps the page's "Detail" choice to how many RGB565 steps a
+// pixel may drift before it counts as changed. Noise that is +-1 step on each
+// frame can differ by 2 between frames, and the tile encoder resends a whole
+// 16x16 tile when any pixel in it differs, so a tolerance of 2 is the smallest
+// that hides it. Gradients then update in steps of that size.
+func chromeTolerance(detail string) int {
+	switch detail {
+	case "exact":
+		return 0
+	case "fast":
+		return 3
+	default:
+		return 2
+	}
+}
+
+func chromeNear(a, b uint16, tol int) bool {
+	abs := func(x int) int {
+		if x < 0 {
+			return -x
+		}
+		return x
+	}
+	return abs(int(a>>11)-int(b>>11)) <= tol &&
+		abs(int(a>>5&63)-int(b>>5&63)) <= 2*tol &&
+		abs(int(a&31)-int(b&31)) <= tol
+}
 
 // chromeFrameStore keeps only the newest frame. Older frames are dropped on
 // purpose: for live forwarding a stale frame is worse than a skipped one.
@@ -52,6 +83,7 @@ type chromeFrameStore struct {
 	ageMax   time.Duration
 	lastTake time.Time
 	loops    []time.Duration
+	tol      int
 }
 
 func (s *chromeFrameStore) reset() {
@@ -62,17 +94,35 @@ func (s *chromeFrameStore) reset() {
 	s.lastTake, s.loops = time.Time{}, nil
 }
 
-// put converts one RGBA frame (320x240) to the little-endian RGB565 layout the
-// mirror encoder expects and makes it the newest frame.
-func (s *chromeFrameStore) put(rgba []byte) {
+func (s *chromeFrameStore) setTolerance(tol int) {
+	s.mu.Lock()
+	s.tol = tol
+	s.mu.Unlock()
+}
+
+// put makes one 320x240 frame the newest. The frame is either RGBA or, as the
+// page sends it, little-endian RGB565 (half the bytes). Pixels that moved by no
+// more than the tolerance keep their previous value so noise does not become
+// tile updates.
+func (s *chromeFrameStore) put(frame []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pixels == nil {
+	fresh := s.pixels == nil
+	if fresh {
 		s.pixels = make([]byte, mirrorPixelBytes)
 	}
+	rgba := len(frame) == chromeRGBABytes
 	for i := 0; i < mirrorWidth*mirrorHeight; i++ {
-		r, g, b := rgba[i*4], rgba[i*4+1], rgba[i*4+2]
-		binary.LittleEndian.PutUint16(s.pixels[i*2:], uint16(r>>3)<<11|uint16(g>>2)<<5|uint16(b>>3))
+		var v uint16
+		if rgba {
+			v = uint16(frame[i*4]>>3)<<11 | uint16(frame[i*4+1]>>2)<<5 | uint16(frame[i*4+2]>>3)
+		} else {
+			v = binary.LittleEndian.Uint16(frame[i*2:])
+		}
+		if s.tol > 0 && !fresh && chromeNear(binary.LittleEndian.Uint16(s.pixels[i*2:]), v, s.tol) {
+			continue
+		}
+		binary.LittleEndian.PutUint16(s.pixels[i*2:], v)
 	}
 	now := time.Now()
 	s.seq++
@@ -231,13 +281,14 @@ func (s *chromeSession) isRunning() bool {
 	return s.running
 }
 
-func (s *chromeSession) start() error {
+func (s *chromeSession) start(tolerance int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running {
 		return errors.New("Chrome tab forwarding is already running")
 	}
 	s.store.reset()
+	s.store.setTolerance(tolerance)
 	ctx, cancel := context.WithCancel(s.ctx)
 	done := make(chan struct{})
 	s.cancel, s.done = cancel, done
@@ -329,7 +380,7 @@ func newChromeMux(token string, s *chromeSession, touch func()) *http.ServeMux {
 		if !authorized(w, r, http.MethodPost) {
 			return
 		}
-		if err := s.start(); err != nil {
+		if err := s.start(chromeTolerance(r.URL.Query().Get("detail"))); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
@@ -384,11 +435,11 @@ func newChromeMux(token string, s *chromeSession, touch func()) *http.ServeMux {
 		}
 		frame := make([]byte, chromeRGBABytes+1)
 		n, err := io.ReadFull(http.MaxBytesReader(w, r.Body, chromeRGBABytes+1), frame)
-		if n != chromeRGBABytes || (err != nil && !errors.Is(err, io.ErrUnexpectedEOF)) {
-			http.Error(w, fmt.Sprintf("a frame must be exactly %d RGBA bytes (320x240)", chromeRGBABytes), http.StatusBadRequest)
+		if (n != chromeRGBABytes && n != chromeRGB565Bytes) || (err != nil && !errors.Is(err, io.ErrUnexpectedEOF)) {
+			http.Error(w, fmt.Sprintf("a frame must be exactly %d RGB565 or %d RGBA bytes (320x240)", chromeRGB565Bytes, chromeRGBABytes), http.StatusBadRequest)
 			return
 		}
-		s.store.put(frame[:chromeRGBABytes])
+		s.store.put(frame[:n])
 		w.WriteHeader(http.StatusNoContent)
 	})
 	return mux

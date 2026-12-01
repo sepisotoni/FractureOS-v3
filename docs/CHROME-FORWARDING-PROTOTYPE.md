@@ -47,6 +47,25 @@ showed the default socket queued 3.8 MB before blocking and the capped one
 271 KB. **Not yet confirmed on Windows hardware; check that the delay now stays
 flat over a 10+ minute share.**
 
+## Data per frame (second lag fix)
+After the send-buffer cap, a heavier test (busy video, 8 FPS from the tab, about
+60 KB per displayed frame) still felt very laggy on the build that had the
+preview but not the cap. To cut the work per frame:
+- The page now posts RGB565 (153,600 bytes) instead of RGBA (307,200); the host
+  still accepts RGBA.
+- **Detail** setting (`/start?detail=`): Exact (tolerance 0), Balanced (2, the
+  default) or Fast (3). A pixel that moves by no more than the tolerance in RGB565
+  steps keeps its old value, so compression noise does not make the encoder
+  resend whole 16x16 tiles. Gradients update in steps of the tolerance.
+  Measured on a **synthetic** noisy clip (not real video): exact 150 KB per
+  frame, balanced and fast 5 KB. Real video will differ; compare the modes with
+  the latency test tab.
+- The live preview is now opt-in ("Show a preview to choose a region"), because
+  decoding and drawing it costs CPU on the same machine that is capturing.
+  A region chosen earlier stays in effect with the preview off.
+- To tell builds apart: the newest page has a "Send loop to hub" row in Live
+  numbers. If it is missing you are running an older exe.
+
 ## Run it
     fracture.exe chrome            (use Chrome or Edge; prints the URL too)
     fracture.exe chrome --no-open
