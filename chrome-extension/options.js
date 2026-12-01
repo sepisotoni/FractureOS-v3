@@ -67,36 +67,41 @@ $("test").addEventListener("click", async () => {
 
 $("videoAccess").addEventListener("change", async () => {
   const checkbox = $("videoAccess");
-  if (checkbox.checked) {
-    const granted = await chrome.permissions.request({ origins: VIDEO_PERMISSION_ORIGINS });
-    if (!granted) {
-      checkbox.checked = false;
-      $("status").textContent = "Site access was not granted; tab sharing still works.";
-      return;
-    }
-    await registerVideoCapture();
-    const tabs = await chrome.tabs.query({ url: VIDEO_PERMISSION_ORIGINS });
-    let failed = 0;
-    for (const tab of tabs) {
-      if (tab.id === undefined) continue;
-      try {
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id, allFrames: true },
-          files: ["capture-core.js", "video-content.js"]
-        });
-      } catch {
-        failed++;
+  try {
+    if (checkbox.checked) {
+      const granted = await chrome.permissions.request({ origins: VIDEO_PERMISSION_ORIGINS });
+      if (!granted) {
+        checkbox.checked = false;
+        $("status").textContent = "Site access was not granted; tab sharing still works.";
+        return;
       }
+      await registerVideoCapture();
+      const tabs = await chrome.tabs.query({ url: VIDEO_PERMISSION_ORIGINS });
+      let failed = 0;
+      for (const tab of tabs) {
+        if (tab.id === undefined) continue;
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: tab.id, allFrames: true },
+            files: ["capture-core.js", "video-content.js"]
+          });
+        } catch {
+          failed++;
+        }
+      }
+      $("status").textContent = failed
+        ? `Video capture is enabled. Reload ${failed} restricted open tab(s) before using the video menu.`
+        : "Right-click video capture is enabled.";
+    } else {
+      await chrome.runtime.sendMessage({ type: "STOP_VIDEO" });
+      const registered = await chrome.scripting.getRegisteredContentScripts({ ids: ["fracture-video-capture"] });
+      if (registered.length) await chrome.scripting.unregisterContentScripts({ ids: ["fracture-video-capture"] });
+      await chrome.permissions.remove({ origins: VIDEO_PERMISSION_ORIGINS });
+      $("status").textContent = "Video capture is disabled.";
     }
-    $("status").textContent = failed
-      ? `Video capture is enabled. Reload ${failed} restricted open tab(s) before using the video menu.`
-      : "Right-click video capture is enabled.";
-  } else {
-    await chrome.runtime.sendMessage({ type: "STOP_VIDEO" });
-    const registered = await chrome.scripting.getRegisteredContentScripts({ ids: ["fracture-video-capture"] });
-    if (registered.length) await chrome.scripting.unregisterContentScripts({ ids: ["fracture-video-capture"] });
-    await chrome.permissions.remove({ origins: VIDEO_PERMISSION_ORIGINS });
-    $("status").textContent = "Video capture is disabled.";
+  } catch (error) {
+    await refreshPermission();
+    $("status").textContent = `Could not update video access: ${error.message || error}`;
   }
 });
 
