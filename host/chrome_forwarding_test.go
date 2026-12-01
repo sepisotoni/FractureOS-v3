@@ -8,6 +8,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +86,85 @@ func chromeRequest(mux *http.ServeMux, method, path, token string, body []byte) 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestChromeExtensionPairingKeyPersistsPrivately(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private", "chrome-extension.key")
+	first, err := loadOrCreateChromeExtensionKey(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := loadOrCreateChromeExtensionKey(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second || !validChromeExtensionKey(first) {
+		t.Fatal("pairing key must be a stable random 256-bit hex value")
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Fatalf("pairing key permissions = %o, want 600", info.Mode().Perm())
+		}
+	}
+	if err := os.WriteFile(path, []byte("not-a-key\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOrCreateChromeExtensionKey(path); err == nil {
+		t.Fatal("an invalid key file must be reported, not silently rotated")
+	}
+}
+
+func TestChromeExtensionMuxRestrictsOriginsAndHonoursRevocation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "chrome-extension.key")
+	key := strings.Repeat("a", 64)
+	if err := os.WriteFile(path, []byte(key+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	session := newTestChromeSession(func(ctx context.Context, capture func([]byte) error, started func()) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	mux := chromeExtensionMux(path, session, func() {})
+	origin := "chrome-extension://" + strings.Repeat("a", 32)
+	request := func(method, path, requestOrigin, suppliedKey string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Origin", requestOrigin)
+		if suppliedKey != "" {
+			req.Header.Set("X-Fracture-Session", suppliedKey)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	options := httptest.NewRequest(http.MethodOptions, "/frame", nil)
+	options.Header.Set("Origin", origin)
+	options.Header.Set("Access-Control-Request-Private-Network", "true")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, options)
+	if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Origin") != origin ||
+		rec.Header().Get("Access-Control-Allow-Private-Network") != "true" {
+		t.Fatalf("extension preflight was not allowed: %d %#v", rec.Code, rec.Header())
+	}
+	if rec := request(http.MethodGet, "/preflight", "https://example.com", key); rec.Code != http.StatusForbidden ||
+		rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("web origins must not receive API access: %d %#v", rec.Code, rec.Header())
+	}
+	if rec := request(http.MethodGet, "/preflight", origin, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("an unpaired extension must be rejected, got %d", rec.Code)
+	}
+	if rec := request(http.MethodGet, "/preflight", origin, key); rec.Code != http.StatusOK {
+		t.Fatalf("paired extension request failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(http.MethodGet, "/preflight", origin, key); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("removing the pairing key must revoke the running host, got %d", rec.Code)
+	}
 }
 
 func TestChromeMuxAuthAndFrameValidation(t *testing.T) {

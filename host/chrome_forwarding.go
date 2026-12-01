@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	_ "embed"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -37,9 +40,119 @@ var chromePage string
 var chromeClockPage string
 
 const (
-	chromeRGBABytes   = mirrorWidth * mirrorHeight * 4
-	chromeRGB565Bytes = mirrorPixelBytes
+	chromeRGBABytes     = mirrorWidth * mirrorHeight * 4
+	chromeRGB565Bytes   = mirrorPixelBytes
+	chromeExtensionAddr = "127.0.0.1:47832"
 )
+
+var (
+	chromeExtensionOrigin = regexp.MustCompile(`^chrome-extension://[a-p]{32}$`)
+	chromeExtensionKeyMu  sync.Mutex
+)
+
+func chromeExtensionKeyPath() string {
+	return filepath.Join(configDir(), "chrome-extension.key")
+}
+
+func validChromeExtensionKey(key string) bool {
+	if len(key) != 64 || strings.ToLower(key) != key {
+		return false
+	}
+	_, err := hex.DecodeString(key)
+	return err == nil
+}
+
+func loadOrCreateChromeExtensionKey(path string) (string, error) {
+	chromeExtensionKeyMu.Lock()
+	defer chromeExtensionKeyMu.Unlock()
+	read := func() (string, error) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		key := strings.TrimSpace(string(data))
+		if !validChromeExtensionKey(key) {
+			return "", errors.New("invalid Chrome extension key file")
+		}
+		if err := os.Chmod(path, 0600); err != nil {
+			return "", err
+		}
+		return key, nil
+	}
+	if key, err := read(); err == nil {
+		return key, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return "", err
+	}
+	key, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return read()
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err = f.WriteString(key + "\n"); err != nil {
+		f.Close()
+		os.Remove(path)
+		return "", err
+	}
+	if err = f.Sync(); err != nil {
+		f.Close()
+		os.Remove(path)
+		return "", err
+	}
+	if err = f.Close(); err != nil {
+		os.Remove(path)
+		return "", err
+	}
+	return key, nil
+}
+
+func chromeExtensionMux(keyPath string, s *chromeSession, touch func()) *http.ServeMux {
+	mux := newChromeMuxWithToken(func() (string, error) {
+		data, err := os.ReadFile(keyPath)
+		if err != nil {
+			return "", err
+		}
+		key := strings.TrimSpace(string(data))
+		if !validChromeExtensionKey(key) {
+			return "", errors.New("invalid Chrome extension key file")
+		}
+		return key, nil
+	}, s, touch)
+	inner := mux
+	wrapped := http.NewServeMux()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if !chromeExtensionOrigin.MatchString(origin) {
+			http.Error(w, "Chrome extension origin required", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Fracture-Session")
+		w.Header().Set("Access-Control-Max-Age", "600")
+		w.Header().Set("Vary", "Origin")
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
+			w.Header().Set("Access-Control-Allow-Private-Network", "true")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
+	wrapped.Handle("/", handler)
+	return wrapped
+}
 
 // chromeTolerance maps the page's "Detail" choice to how many RGB565 steps a
 // pixel may drift before it counts as changed. Noise that is +-1 step on each
@@ -347,6 +460,10 @@ func (s *chromeSession) snapshot(ctx context.Context) chromeStats {
 
 // newChromeMux serves the capture page and its session-authenticated API.
 func newChromeMux(token string, s *chromeSession, touch func()) *http.ServeMux {
+	return newChromeMuxWithToken(func() (string, error) { return token, nil }, s, touch)
+}
+
+func newChromeMuxWithToken(token func() (string, error), s *chromeSession, touch func()) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -365,7 +482,8 @@ func newChromeMux(token string, s *chromeSession, touch func()) *http.ServeMux {
 	})
 	authorized := func(w http.ResponseWriter, r *http.Request, method string) bool {
 		w.Header().Set("Cache-Control", "no-store")
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Fracture-Session")), []byte(token)) != 1 {
+		expected, err := token()
+		if err != nil || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Fracture-Session")), []byte(expected)) != 1 {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return false
 		}
@@ -446,12 +564,45 @@ func newChromeMux(token string, s *chromeSession, touch func()) *http.ServeMux {
 }
 
 func chromeForwardingCommand(args []string) error {
-	open := true
-	for _, arg := range args {
-		if arg != "--no-open" {
-			return errors.New("usage: fracture chrome [--no-open]")
+	if len(args) == 1 {
+		switch args[0] {
+		case "pair":
+			key, err := loadOrCreateChromeExtensionKey(chromeExtensionKeyPath())
+			if err != nil {
+				return err
+			}
+			fmt.Println("Chrome extension pairing code (keep private):", key)
+			fmt.Println("Enter it in the extension options page. Revoke with: fracture chrome unpair")
+			return nil
+		case "unpair":
+			err := os.Remove(chromeExtensionKeyPath())
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
 		}
-		open = false
+	}
+	open := true
+	extension := false
+	for _, arg := range args {
+		switch arg {
+		case "--no-open":
+			open = false
+		case "--extension":
+			extension = true
+		default:
+			return errors.New("usage: fracture chrome [--no-open] | chrome --extension | chrome pair|unpair")
+		}
+	}
+	if extension {
+		if len(args) != 1 {
+			return errors.New("usage: fracture chrome --extension")
+		}
+		keyPath := chromeExtensionKeyPath()
+		if _, err := loadOrCreateChromeExtensionKey(keyPath); err != nil {
+			return err
+		}
+		return chromeExtensionServer(keyPath)
 	}
 	token, err := randomToken()
 	if err != nil {
@@ -498,6 +649,57 @@ func chromeForwardingCommand(args []string) error {
 			fmt.Fprintln(os.Stderr, "Could not open the browser automatically:", err)
 		}
 	}
+	err = srv.Serve(listener)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+func chromeExtensionServer(keyPath string) error {
+	listener, err := net.Listen("tcp", chromeExtensionAddr)
+	if err != nil {
+		return fmt.Errorf("Chrome extension host cannot listen on %s: %w", chromeExtensionAddr, err)
+	}
+	key, err := loadOrCreateChromeExtensionKey(keyPath)
+	if err != nil {
+		listener.Close()
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	session := newChromeSession(ctx)
+	defer session.stop()
+	mux := chromeExtensionMux(keyPath, session, func() {})
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		expectedKey := key
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				data, readErr := os.ReadFile(keyPath)
+				currentKey := strings.TrimSpace(string(data))
+				if readErr == nil && !validChromeExtensionKey(currentKey) {
+					readErr = errors.New("invalid pairing key")
+				}
+				if readErr != nil || currentKey != expectedKey {
+					session.stop()
+					expectedKey = currentKey
+				}
+			}
+		}
+	}()
+	fmt.Println("FractureOS Chrome extension host listening on", chromeExtensionAddr)
+	fmt.Println("Pair once with: fracture chrome pair")
+	fmt.Println("Press Ctrl+C to stop.")
 	err = srv.Serve(listener)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
