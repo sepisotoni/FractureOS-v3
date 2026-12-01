@@ -39,10 +39,17 @@ published.** This record applies only to `release/v0.1.21.2`.
   compact mode. The earlier 10m56.5s
   synthetic soak in this document's Chrome prototype history predates FRM2 and
   does not establish compact-mode stability.
-- **Not yet run:** Windows installer workflow, candidate installer/DLL
-  downloads, release package/checksum verification, PR/merge, tag/publication,
-  public updater validation, and the Linux hub upgrade. Do not treat this
-  candidate as released until those protocol steps pass.
+- **Passed after the initial candidate tests:** final-source Windows installer
+  workflow [46768977753](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46768977753)
+  built both setup executables and renderer DLLs, passed Windows capture,
+  dashboard, renderer, installer, update-helper and uninstall checks, and
+  uploaded the artifacts. The downloaded installers matched the CI hashes.
+  `python3 tools/package-release.py` generated the six platform packages plus
+  the extension ZIP; all eight `SHA256SUMS` entries, including
+  `build-info.json`, passed `sha256sum -c`.
+- **Not yet run:** PR/merge, tag/publication, public update from v0.1.21.1,
+  and the Linux hub upgrade. Do not treat this candidate as released until
+  those protocol steps pass.
 
 # v0.1.21.1 published prerelease validation — 2026-12-01
 

@@ -13,7 +13,7 @@ applicable USB/device checks:
 | Old-device compatibility | PASS (physical) | The actual v0.1.20.1 device rejected the compact command with `ERR invalid command`; the new host retried RGB565 and the device acknowledged a full-color frame. |
 | Recovery/settings | PASS | Returned the device to v0.1.20.1, confirmed `link_live=true` and `mirror_active=false`, and verified the settings SHA-256 was unchanged. Stopped the branch-built test hub and restored the installed v0.1.21.1 service. |
 | Chrome/Windows capture, audio, cursor, measured latency and CPU | NOT TESTABLE HERE | The browser session exposed only a GitHub login page; no unpacked extension or interactive Windows capture session was available. No capture-to-display measurement or 10-minute compact-mode soak was run. |
-| Upgrade from v0.1.21.1 and package/installer acceptance | NOT YET RUN | Release-protocol checks still pending; this candidate is not published. |
+| Windows installer CI and release package checksums | PASS | Final-source Windows workflow [46768977753](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46768977753) built both installers/DLLs and passed installer, dashboard, update-helper and uninstall checks. `tools/package-release.py` produced all packages; all eight entries in `SHA256SUMS`, including `build-info.json`, passed. The published v0.1.21.1 Update-button test and Linux hub upgrade remain post-publication checks. |
 
 ## v0.1.21.1 Chrome extension candidate addendum
 
