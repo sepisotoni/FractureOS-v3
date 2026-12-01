@@ -159,6 +159,18 @@ func TestChromeExtensionMuxRestrictsOriginsAndHonoursRevocation(t *testing.T) {
 	if rec := request(http.MethodGet, "/preflight", origin, key); rec.Code != http.StatusOK {
 		t.Fatalf("paired extension request failed: %d %s", rec.Code, rec.Body.String())
 	}
+	if rec := request(http.MethodGet, "/preflight", "", key); rec.Code != http.StatusOK {
+		t.Fatalf("paired service-worker request without Origin failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(http.MethodGet, "/preflight", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("originless API request without pairing must be rejected, got %d", rec.Code)
+	}
+	if rec := request(http.MethodGet, "/", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("originless page request without pairing must be rejected, got %d", rec.Code)
+	}
+	if rec := request(http.MethodOptions, "/frame", "", key); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("originless preflight must be rejected, got %d", rec.Code)
+	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}

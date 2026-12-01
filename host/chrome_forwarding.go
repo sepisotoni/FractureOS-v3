@@ -116,7 +116,7 @@ func loadOrCreateChromeExtensionKey(path string) (string, error) {
 }
 
 func chromeExtensionMux(keyPath string, s *chromeSession, touch func()) *http.ServeMux {
-	mux := newChromeMuxWithToken(func() (string, error) {
+	token := func() (string, error) {
 		data, err := os.ReadFile(keyPath)
 		if err != nil {
 			return "", err
@@ -126,23 +126,38 @@ func chromeExtensionMux(keyPath string, s *chromeSession, touch func()) *http.Se
 			return "", errors.New("invalid Chrome extension key file")
 		}
 		return key, nil
-	}, s, touch)
+	}
+	mux := newChromeMuxWithToken(token, s, touch)
 	inner := mux
 	wrapped := http.NewServeMux()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if !chromeExtensionOrigin.MatchString(origin) {
+		w.Header().Set("Cache-Control", "no-store")
+		if origin == "" {
+			// Chrome MV3 service-worker fetches omit Origin; the pairing key is
+			// the authentication boundary for those requests.
+			if r.Method == http.MethodOptions {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			expected, err := token()
+			if err != nil ||
+				subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Fracture-Session")), []byte(expected)) != 1 {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		} else if !chromeExtensionOrigin.MatchString(origin) {
 			http.Error(w, "Chrome extension origin required", http.StatusForbidden)
 			return
-		}
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Fracture-Session")
-		w.Header().Set("Access-Control-Max-Age", "600")
-		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
-			w.Header().Set("Access-Control-Allow-Private-Network", "true")
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Fracture-Session")
+			w.Header().Set("Access-Control-Max-Age", "600")
+			w.Header().Set("Vary", "Origin")
+			if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
+				w.Header().Set("Access-Control-Allow-Private-Network", "true")
+			}
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
