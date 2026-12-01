@@ -12,17 +12,15 @@ including commit `e147b71`.
 - Chrome capture tests passed 8/8; JavaScript syntax, manifest JSON,
   `tools/package-release.py` syntax, extension-archive layout, and
   `git diff --check` passed.
-- The standalone extension archive layout was checked (13 files, including a
-  root `manifest.json`). The full release package and `SHA256SUMS` were not
-  generated because the required Windows setup installers and renderer DLLs
-  have not been produced by the Windows workflow.
-- For local build preparation, the published v0.1.20.4 Windows ZIP checksums
-  were verified; its renderer DLLs were reused because `device/src/preview.c`
-  is unchanged since that tag, and v0.1.21 Windows host executables were
-  cross-built. No v0.1.21 Inno Setup installers were generated: the prior
-  installers embed the v0.1.20.4 app, and this environment has neither Wine nor
-  Inno Setup. This local preparation does not replace the required Windows
-  installer workflow.
+- Cross-built the v0.1.21 Windows host executables and reused renderer DLLs
+  from the published v0.1.20.4 Windows ZIPs after verifying their checksums and
+  confirming `device/src/preview.c` is unchanged since that tag.
+- Both v0.1.21 setup EXEs compiled from `install/fracture.iss` with Inno Setup
+  6.7.4 under Wine. `tools/package-release.py` generated the release archives
+  and `SHA256SUMS`; all seven checksum entries passed. These are local outputs,
+  not artifacts from the required Windows installer workflow. `innoextract`
+  1.9 cannot inspect this compiler's loader revision, so native Windows
+  installer/runtime acceptance remains unverified.
 - The `windows-installer` workflow, previous-version in-app updater, Windows
   runtime, Linux hub update, and physical-device update remain unverified. No
   GitHub workflow, PR, tag, or release was created; no GitHub credential was

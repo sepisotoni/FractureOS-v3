@@ -1,6 +1,6 @@
 # FractureOS v3 task board
 
-Status: v0.1.20.4 is the latest published release. v0.1.21 is a local release candidate that includes the Chrome-forwarding host and unpacked extension from `feature/chrome-forwarding`; it is not published. Windows setup artifacts, previous-version updater validation, hub/device update, and live Chrome/Windows capture gates remain open. See [release validation](docs/RELEASE-VALIDATION.md).
+Status: v0.1.20.4 is the latest published release. v0.1.21 is a local release candidate that includes the Chrome-forwarding host and unpacked extension from `feature/chrome-forwarding`; it is not published. Windows installer workflow verification, previous-version updater validation, hub/device update, and live Chrome/Windows capture gates remain open. See [release validation](docs/RELEASE-VALIDATION.md).
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 
