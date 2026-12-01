@@ -1,3 +1,29 @@
+# v0.1.21 local release-candidate checks — 2026-12-01
+
+Status: local candidate only; **not published or installed**. The candidate is
+based on `origin/main` at `v0.1.20.4` and merges `feature/chrome-forwarding`,
+including commit `e147b71`.
+
+- `python3 tools/release.py check`, `gofmt -l host`, `go vet ./host`,
+  `go test -race -count=1 ./host`, and `go test ./host -run 'Version|Update'`
+  passed.
+- CGO-disabled host builds passed for Windows amd64/arm64 and Linux amd64/arm64.
+- `sh tools/build-device.sh` passed.
+- Chrome capture tests passed 8/8; JavaScript syntax, manifest JSON,
+  `tools/package-release.py` syntax, extension-archive layout, and
+  `git diff --check` passed.
+- The standalone extension archive layout was checked (13 files, including a
+  root `manifest.json`). The full release package and `SHA256SUMS` were not
+  generated because the required Windows setup installers and renderer DLLs
+  have not been produced by the Windows workflow.
+- The `windows-installer` workflow, previous-version in-app updater, Windows
+  runtime, Linux hub update, and physical-device update remain unverified. No
+  GitHub workflow, PR, tag, or release was created; no GitHub credential was
+  supplied or used.
+- Real Chrome-to-device cursor rendering and PC CPU use remain unmeasured.
+  Windows cursor code has cross-build coverage only; the static-tab resend path
+  has unit coverage, not an interactive browser check.
+
 # v0.1.20.4 patch candidate validation — 2026-12-01
 
 - Candidate branch `release/v0.1.20.4` contains only the bounded mirror-upload send queue fix and release metadata; the Chrome extension remains isolated on its feature branch.

@@ -10,6 +10,14 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.21",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Windows screen and window sharing now includes the mouse pointer.",
+			"Chrome capture is capped at 640x480 before scaling to the TomTom display; the optional unpacked extension is available as a separate release download.",
+		},
+	},
+	{
 		Version: "v0.1.20.4",
 		Status:  "Prerelease",
 		Changes: []string{
