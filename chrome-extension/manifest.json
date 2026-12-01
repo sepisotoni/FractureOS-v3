@@ -1,9 +1,14 @@
 {
   "manifest_version": 3,
   "name": "FractureOS - Send to TomTom",
-  "version": "0.1.0",
+  "version": "0.1.21.1",
   "description": "Send a Chrome screen, tab, or video to a paired FractureOS TomTom.",
   "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/fracture-16.png",
+    "48": "icons/fracture-48.png",
+    "128": "icons/fracture-128.png"
+  },
   "permissions": [
     "activeTab",
     "contextMenus",
@@ -25,6 +30,10 @@
   },
   "action": {
     "default_title": "Send to TomTom",
+    "default_icon": {
+      "16": "icons/fracture-16.png",
+      "48": "icons/fracture-48.png"
+    },
     "default_popup": "popup.html"
   },
   "options_page": "options.html"

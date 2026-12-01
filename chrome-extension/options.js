@@ -2,24 +2,23 @@ const HOST = "http://127.0.0.1:47832";
 const VIDEO_PERMISSION_ORIGINS = ["http://*/*", "https://*/*"];
 const $ = (id) => document.getElementById(id);
 
-async function refreshPermission() {
-  $("videoAccess").checked = await chrome.permissions.contains({ origins: VIDEO_PERMISSION_ORIGINS });
+function showStatus(text, state) {
+  $("status").textContent = text;
+  if (state) $("connection").dataset.state = state;
 }
 
-async function loadOptions() {
-  const saved = await chrome.storage.local.get({
-    endpoint: HOST,
-    pairingCode: "",
-    fit: "fit",
-    detail: "balanced",
-    fps: 15
-  });
-  $("endpoint").value = saved.endpoint;
-  $("pairingCode").value = saved.pairingCode;
-  $("fit").value = saved.fit;
-  $("detail").value = saved.detail;
-  $("fps").value = String(saved.fps);
-  await refreshPermission();
+function pairError(error, status = 0) {
+  if (status === 401) return "That code is incorrect, expired, or already used. Generate a fresh code in FractureOS > Forwarding.";
+  if (status === 403) return "Chrome blocked the pairing request. Reload the extension from chrome://extensions and try again.";
+  if (/failed to fetch|networkerror|load failed|connection refused/i.test(error?.message || "")) {
+    return "Could not reach the local FractureOS service. Keep the Windows app open and allow local-network access if your browser asks.";
+  }
+  if (status) return `The local service did not complete pairing (HTTP ${status}). ${error?.message?.slice(0, 180) || "Retry from FractureOS > Forwarding."}`;
+  return error?.message || "Could not pair with FractureOS.";
+}
+
+async function refreshPermission() {
+  $("videoAccess").checked = await chrome.permissions.contains({ origins: VIDEO_PERMISSION_ORIGINS });
 }
 
 async function registerVideoCapture() {
@@ -36,33 +35,123 @@ async function registerVideoCapture() {
   }
 }
 
-$("save").addEventListener("click", async () => {
-  const endpoint = $("endpoint").value.trim().replace(/\/+$/, "");
-  const pairingCode = $("pairingCode").value.trim();
-  if (endpoint !== HOST) {
-    $("status").textContent = "Host must be the local FractureOS extension endpoint.";
+async function refreshConnection() {
+  $("connection").textContent = "Checking FractureOS…";
+  $("connection").dataset.state = "checking";
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "GET_STATUS" });
+    const states = {
+      ready: "Connected · ready to share",
+      sharing: "Connected · currently forwarding",
+      busy: "Connected · another screen share is active",
+      unpaired: result?.error || "FractureOS is running · pair this extension",
+      offline: result?.error || "Could not reach the FractureOS app",
+      error: `Last sharing error · ${result?.message || "see the extension popup for details"}`
+    };
+    $("connection").textContent = states[result?.state] || result?.error || "Could not check the connection.";
+    $("connection").dataset.state = result?.state || "offline";
+  } catch (error) {
+    $("connection").textContent = pairError(error);
+    $("connection").dataset.state = "offline";
+  }
+}
+
+async function loadOptions() {
+  try {
+    const saved = await chrome.storage.local.get({ fit: "fit", detail: "balanced", fps: 15 });
+    $("fit").value = saved.fit;
+    $("detail").value = saved.detail;
+    $("fps").value = String(saved.fps);
+    await Promise.all([refreshPermission(), refreshConnection()]);
+  } catch (error) {
+    showStatus(`Could not load extension settings: ${error.message || error}`);
+  }
+}
+
+$("pair").addEventListener("click", async () => {
+  const code = $("pairingCode").value.trim().toUpperCase().replace(/[-\s]/g, "");
+  if (!/^[A-HJ-NP-Z2-9]{10}$/.test(code)) {
+    showStatus("Enter the 10-character code from FractureOS > Forwarding.");
+    $("pairingCode").focus();
     return;
   }
-  if (!/^[0-9a-f]{64}$/.test(pairingCode)) {
-    $("status").textContent = "Pairing code must be the 64-character code printed by `fracture chrome pair`.";
-    return;
+  const button = $("pair");
+  button.disabled = true;
+  showStatus("Pairing securely with the Windows app…", "checking");
+  try {
+    const response = await fetch(`${HOST}/pair`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      const message = (await response.text()).trim().slice(0, 180);
+      throw Object.assign(new Error(message || `FractureOS returned HTTP ${response.status}.`), { status: response.status });
+    }
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error("The local FractureOS host returned an invalid pairing response. Confirm the Windows app is running and retry.");
+    }
+    if (!/^[0-9a-f]{64}$/.test(result.token || "")) throw new Error("FractureOS returned an invalid pairing response.");
+    await chrome.storage.local.set({ sessionToken: result.token });
+    await chrome.storage.local.remove("pairingCode");
+    $("pairingCode").value = "";
+    showStatus("Paired successfully. The one-time code has been discarded.", "ready");
+    await refreshConnection();
+  } catch (error) {
+    showStatus(pairError(error, error.status), error.status === 401 ? "unpaired" : "offline");
+  } finally {
+    button.disabled = false;
   }
-  await chrome.storage.local.set({
-    endpoint,
-    pairingCode,
-    fit: $("fit").value,
-    detail: $("detail").value,
-    fps: Number($("fps").value)
-  });
-  $("status").textContent = "Options saved.";
 });
 
 $("test").addEventListener("click", async () => {
-  $("status").textContent = "Checking the local host…";
-  const result = await chrome.runtime.sendMessage({ type: "TEST_CONNECTION" });
-  $("status").textContent = result?.ok
-    ? "Paired. The hub is reachable and no other screen share is active."
-    : result?.error || "Could not reach the FractureOS host.";
+  const button = $("test");
+  button.disabled = true;
+  showStatus("Testing the Windows app and hub…", "checking");
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "TEST_CONNECTION" });
+    showStatus(result?.ok
+      ? result.state === "busy" ? "Connected, but another screen share is active." : "Connection works. The hub is reachable."
+      : result?.error || "Could not connect to FractureOS.", result?.state || "offline");
+    await refreshConnection();
+  } catch (error) {
+    showStatus(pairError(error));
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("disconnect").addEventListener("click", async () => {
+  const button = $("disconnect");
+  button.disabled = true;
+  showStatus("Revoking this extension's access…", "checking");
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "DISCONNECT" });
+    if (!result?.ok) throw new Error(result?.error || "Could not revoke pairing.");
+    showStatus(result.message || "Extension disconnected.", "unpaired");
+    await refreshConnection();
+  } catch (error) {
+    showStatus(pairError(error), "offline");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("save").addEventListener("click", async () => {
+  try {
+    await chrome.storage.local.set({
+      fit: $("fit").value,
+      detail: $("detail").value,
+      fps: Number($("fps").value)
+    });
+    showStatus("Picture settings saved.");
+  } catch (error) {
+    showStatus(`Could not save settings: ${error.message || error}`);
+  }
 });
 
 $("videoAccess").addEventListener("change", async () => {
@@ -72,7 +161,7 @@ $("videoAccess").addEventListener("change", async () => {
       const granted = await chrome.permissions.request({ origins: VIDEO_PERMISSION_ORIGINS });
       if (!granted) {
         checkbox.checked = false;
-        $("status").textContent = "Site access was not granted; tab sharing still works.";
+        showStatus("Site access was not granted; tab and screen sharing still work.");
         return;
       }
       await registerVideoCapture();
@@ -89,19 +178,19 @@ $("videoAccess").addEventListener("change", async () => {
           failed++;
         }
       }
-      $("status").textContent = failed
+      showStatus(failed
         ? `Video capture is enabled. Reload ${failed} restricted open tab(s) before using the video menu.`
-        : "Right-click video capture is enabled.";
+        : "Right-click video capture is enabled.");
     } else {
       await chrome.runtime.sendMessage({ type: "STOP_VIDEO" });
       const registered = await chrome.scripting.getRegisteredContentScripts({ ids: ["fracture-video-capture"] });
       if (registered.length) await chrome.scripting.unregisterContentScripts({ ids: ["fracture-video-capture"] });
       await chrome.permissions.remove({ origins: VIDEO_PERMISSION_ORIGINS });
-      $("status").textContent = "Video capture is disabled.";
+      showStatus("Video capture is disabled.");
     }
   } catch (error) {
     await refreshPermission();
-    $("status").textContent = `Could not update video access: ${error.message || error}`;
+    showStatus(`Could not update video access: ${error.message || error}`);
   }
 });
 

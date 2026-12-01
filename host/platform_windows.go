@@ -305,6 +305,7 @@ func runTray(openDashboard bool) error {
 	notificationDone := make(chan struct{})
 	hubDone := make(chan struct{})
 	wallpaperDone := make(chan struct{})
+	chromeExtensionDone := make(chan struct{})
 	defer func() {
 		stopMedia()
 		<-mediaDone
@@ -313,6 +314,7 @@ func runTray(openDashboard bool) error {
 		<-notificationDone
 		<-hubDone
 		<-wallpaperDone
+		<-chromeExtensionDone
 	}()
 	go func() { defer close(mediaDone); localMediaSupervisor(mediaContext) }()
 	// The tray owns the only Windows audio supervisor. In Direct USB mode the
@@ -323,6 +325,12 @@ func runTray(openDashboard bool) error {
 	go func() { defer close(notificationDone); windowsNotificationSupervisor(mediaContext) }()
 	go func() { defer close(hubDone); directHubSupervisor(mediaContext) }()
 	go func() { defer close(wallpaperDone); remotePCWallpaperSupervisor(mediaContext) }()
+	go func() {
+		defer close(chromeExtensionDone)
+		if err := chromeExtensionServerContext(mediaContext); err != nil && mediaContext.Err() == nil {
+			log.Printf("Chrome extension host: %v", err)
+		}
+	}()
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 	icon := appIcon(instance)
 	var data notify

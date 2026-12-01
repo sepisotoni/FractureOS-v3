@@ -24,6 +24,14 @@ func chromeTestFrame(r, g, b byte) []byte {
 	return frame
 }
 
+func wrongChromePairingCode(code string) string {
+	code = normalizeChromePairingCode(code)
+	if code[0] == 'A' {
+		return "B" + code[1:]
+	}
+	return "A" + code[1:]
+}
+
 func TestChromeFrameStoreConvertsToRGB565(t *testing.T) {
 	var store chromeFrameStore
 	store.put(chromeTestFrame(255, 0, 255))
@@ -118,6 +126,58 @@ func TestChromeExtensionPairingKeyPersistsPrivately(t *testing.T) {
 	}
 }
 
+func TestChromeExtensionPairingCodeIsSingleUseAndExpires(t *testing.T) {
+	dir := t.TempDir()
+	ticketPath := filepath.Join(dir, "pairing")
+	keyPath := filepath.Join(dir, "chrome-extension.key")
+	code, err := issueChromePairingCodeAt(ticketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(normalizeChromePairingCode(code)) != 10 || strings.ContainsAny(code, "IO01") {
+		t.Fatalf("pairing code is not short and easy to type: %q", code)
+	}
+	formatted := formatChromePairingCode(code)
+	if len(formatted) != 11 || formatted[5] != '-' || normalizeChromePairingCode(formatted) != code {
+		t.Fatalf("displayed pairing code must preserve all ten characters: code=%q formatted=%q", code, formatted)
+	}
+	key, err := consumeChromePairingCodeAt(ticketPath, keyPath, strings.ToLower(code))
+	if err != nil || !validChromeExtensionKey(key) {
+		t.Fatalf("valid pairing code rejected: key valid=%v, error=%v", validChromeExtensionKey(key), err)
+	}
+	if _, err := consumeChromePairingCodeAt(ticketPath, keyPath, code); err == nil {
+		t.Fatal("pairing code must not be reusable")
+	}
+
+	expiredPath := filepath.Join(dir, "expired")
+	if err := writeChromePairingTicket(expiredPath, chromePairingTicket{
+		Digest:  strings.Repeat("a", 64),
+		Expires: time.Now().Add(-time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := consumeChromePairingCodeAt(expiredPath, keyPath, "AAAAAAAAAA"); err == nil {
+		t.Fatal("expired pairing code must be rejected")
+	}
+}
+
+func TestChromeExtensionPairingCodeLimitsAttempts(t *testing.T) {
+	ticketPath := filepath.Join(t.TempDir(), "pairing")
+	keyPath := filepath.Join(t.TempDir(), "chrome-extension.key")
+	code, err := issueChromePairingCodeAt(ticketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < chromePairingTries; i++ {
+		if _, err := consumeChromePairingCodeAt(ticketPath, keyPath, wrongChromePairingCode(code)); err == nil {
+			t.Fatal("incorrect pairing code was accepted")
+		}
+	}
+	if _, err := consumeChromePairingCodeAt(ticketPath, keyPath, code); err == nil {
+		t.Fatal("pairing code must be invalidated after too many guesses")
+	}
+}
+
 func TestChromeExtensionMuxRestrictsOriginsAndHonoursRevocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "chrome-extension.key")
 	key := strings.Repeat("a", 64)
@@ -176,6 +236,72 @@ func TestChromeExtensionMuxRestrictsOriginsAndHonoursRevocation(t *testing.T) {
 	}
 	if rec := request(http.MethodGet, "/preflight", origin, key); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("removing the pairing key must revoke the running host, got %d", rec.Code)
+	}
+}
+
+func TestChromeExtensionMuxPairsAndRevokesWithOneTimeCode(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "chrome-extension.key")
+	pairingPath := filepath.Join(dir, "pairing")
+	code, err := issueChromePairingCodeAt(pairingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := newTestChromeSession(func(ctx context.Context, capture func([]byte) error, started func()) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	mux := chromeExtensionMuxWithPairing(keyPath, pairingPath, session, func() {})
+	origin := "chrome-extension://" + strings.Repeat("a", 32)
+	request := func(method, path, requestOrigin, suppliedKey string, body []byte) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		if requestOrigin != "" {
+			req.Header.Set("Origin", requestOrigin)
+		}
+		if suppliedKey != "" {
+			req.Header.Set("X-Fracture-Session", suppliedKey)
+		}
+		if len(body) != 0 {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := request(http.MethodGet, "/health", origin, "", nil); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"ready":true`) ||
+		!strings.Contains(rec.Body.String(), `"paired":false`) {
+		t.Fatalf("health should be available before pairing: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(http.MethodGet, "/health", "https://example.com", "", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("web pages must not inspect extension host state: %d", rec.Code)
+	}
+	badBody, _ := json.Marshal(map[string]string{"code": wrongChromePairingCode(code)})
+	if rec := request(http.MethodPost, "/pair", origin, "", badBody); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong pairing code must be rejected: %d %s", rec.Code, rec.Body.String())
+	}
+	goodBody, _ := json.Marshal(map[string]string{"code": strings.ToLower(code)})
+	paired := request(http.MethodPost, "/pair", origin, "", goodBody)
+	if paired.Code != http.StatusOK || !strings.Contains(paired.Body.String(), `"token"`) {
+		t.Fatalf("valid code should pair the extension: %d %s", paired.Code, paired.Body.String())
+	}
+	var response struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(paired.Body.Bytes(), &response); err != nil || !validChromeExtensionKey(response.Token) {
+		t.Fatalf("pairing returned an invalid token: %v", err)
+	}
+	if rec := request(http.MethodGet, "/preflight", origin, response.Token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("paired extension could not reach API: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(http.MethodPost, "/unpair", origin, response.Token, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("paired extension could not revoke itself: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(keyPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("revocation left the token file behind: %v", err)
+	}
+	if rec := request(http.MethodGet, "/preflight", origin, response.Token, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked extension token was accepted: %d", rec.Code)
 	}
 }
 
