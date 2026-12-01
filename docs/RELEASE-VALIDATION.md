@@ -24,7 +24,8 @@ The candidate is based on `origin/main` at `v0.1.20.4` and merges
   dashboard, update-helper, settings-retention, and uninstall behavior. The
   workflow used v0.1.19 as its previous-installer baseline, not v0.1.20.4.
   Workflow-built installers and renderer DLLs were used to regenerate the
-  release package; all seven `SHA256SUMS` entries passed. The Windows CI
+  release package with Go 1.27.3; all four packaged host binaries report
+  Go 1.27.3 and all seven `SHA256SUMS` entries passed. The Windows CI
   dashboard working set was 55,152,640 bytes for v0.1.19 and 54,935,552 bytes
   for the candidate; this is not a screen-capture resource measurement.
 - PR #15 is open into `main`; no tag or GitHub release has been created. The
