@@ -47,7 +47,8 @@ function extensionSettings() {
     pairingCode: "",
     fit: "fit",
     detail: "balanced",
-    fps: 15
+    fps: 15,
+    includeCaptions: false
   }).then(async (saved) => {
     if (!saved.sessionToken && /^[0-9a-f]{64}$/.test(saved.pairingCode)) {
       saved.sessionToken = saved.pairingCode;
@@ -267,6 +268,32 @@ async function startVideo(tabId, frameId, srcUrl) {
   }
 }
 
+function getTabCaptureStreamId(tabId) {
+  try {
+    return Promise.resolve(chrome.tabCapture.getMediaStreamId({ targetTabId: tabId })).then(
+      (streamId) => ({ streamId }),
+      (error) => ({ error })
+    );
+  } catch (error) {
+    return Promise.resolve({ error });
+  }
+}
+
+async function startVideoFromMenu(tabId, frameId, srcUrl) {
+  const streamIdResult = getTabCaptureStreamId(tabId);
+  const settings = await extensionSettings();
+  if (settings.includeCaptions !== true) return startVideo(tabId, frameId, srcUrl);
+
+  const result = await streamIdResult;
+  if (result.error) {
+    throw new Error(`Could not prepare whole-tab capture for subtitles: ${extensionError(result.error)}`);
+  }
+  if (typeof result.streamId !== "string" || !result.streamId) {
+    throw new Error("Chrome did not provide a tab capture ID. Check tab-capture permissions and retry.");
+  }
+  return startCapture(tabId, Promise.resolve(result.streamId), "tab");
+}
+
 async function stopShare() {
   const share = await restoreActiveShare();
   await setActiveShare(null);
@@ -372,7 +399,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         start = startCapture(tab.id, chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }));
         break;
       case VIDEO_MENU:
-        start = startVideo(tab.id, info.frameId || 0, info.srcUrl);
+        start = startVideoFromMenu(tab.id, info.frameId || 0, info.srcUrl);
         break;
       case DESKTOP_MENU:
         start = startDesktopCapture(tab.id);

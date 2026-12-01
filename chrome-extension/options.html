@@ -66,6 +66,8 @@ a { color:#8db6ff; }
   <label for="fps">Capture frame rate</label>
   <select id="fps"><option value="10">10 FPS · lower load</option><option value="15">15 FPS · recommended</option><option value="24">24 FPS</option><option value="30">30 FPS · higher load</option></select>
   <p class="hint">Video-element sharing uses compact 8-bit color in Balanced/Fast to reduce USB load; Exact keeps full RGB565 color. Screens and tabs use full color. Capture input is capped at 640×480 before scaling to 320×240.</p>
+  <label class="check"><input id="includeCaptions" type="checkbox"><span>Include website subtitles and overlays when sharing a video</span></label>
+  <p class="hint">When enabled, video sharing captures the whole tab so page-rendered subtitles are included. The page and player controls may also appear, and whole-tab capture can use more resources. Leave this off for video-only capture.</p>
   <button id="save">Save picture settings</button>
 </section>
 <section aria-labelledby="video-title">
