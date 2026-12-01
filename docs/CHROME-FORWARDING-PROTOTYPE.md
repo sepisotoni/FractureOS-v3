@@ -1,8 +1,9 @@
 # Chrome tab forwarding (v0.1.21 prototype)
 
-Status: **prototype, not released, not validated on hardware.** Nothing here is
-evidence of working behaviour until the checklist below has been run on a real
-Windows PC and TomTom.
+Status: **prototype, not released.** A synthetic frame stream has reached the
+real hub and TomTom, but Windows capture, visual quality, audio behavior and
+capture-to-display latency are not validated. The checklist below remains open
+until its real-PC/device steps have been performed.
 
 ## What it does
 `fracture chrome` starts a local web server on `127.0.0.1` (random port, session
@@ -73,10 +74,18 @@ preview but not the cap. To cut the work per frame:
 Uses the normal FractureOS config (hub address and token). Stop the native
 screen forwarding first; the hub allows one mirror stream at a time.
 
+For the unpacked extension development host:
+
+    fracture.exe chrome pair
+    fracture.exe chrome --extension
+    fracture.exe chrome unpair
+
 ## Files
 - `host/chrome_forwarding.go`: frame store, session, local API, `chrome` command
 - `host/chrome.html`: capture page; `host/chrome_clock.html`: latency/beep test tab
 - `host/chrome_forwarding_test.go`: conversion, auth, frame validation, session flow
+- `chrome-extension/`: unpacked Manifest V3 source (see
+  `docs/CHROME-EXTENSION-PLAN.md`); it is not part of a release package
 
 ## Validation checklist (all open)
 
@@ -103,5 +112,31 @@ screen forwarding first; the hub allows one mirror stream at a time.
 - Chrome and Edge only (tab audio capture).
 - Browser frame delivery, the worker, the loopback POST and the hub all add
   latency; the page reports the parts it can see, not the device-side display time.
-- Adding a tray or dashboard entry, persisted options and a release version bump
-  are not done.
+- The browser-page prototype has no tray/dashboard entry or persisted options.
+  The separate extension has local options but remains unreleased; no version
+  bump or release was made.
+
+## Unreleased development follow-up — 2026-12-01
+
+- On `feature/chrome-forwarding`, `gofmt -l host` printed no files; `go vet
+  ./host`, `go test -race ./host`, Linux and Windows amd64 host builds, and
+  `sh tools/build-device.sh` passed. The extension's four Node tests, JavaScript
+  syntax checks and manifest parse passed.
+- A Canvas-generated source (mocked `getDisplayMedia`, 100 ms draw interval)
+  was forwarded through the prototype worker to the real hub and TomTom for
+  **656.5 seconds (10m56.5s)**. It was not a real tab or video. The host received
+  6,604 frames at about 10 FPS; device-confirmed display rate stayed at 9.5–10
+  FPS. At stop, the hub reported 6,455 displayed frames and 35,525,118 bytes.
+  The host send loop averaged 33.34 ms (last sample 35.61 ms maximum; one
+  sampled maximum was 40.03 ms). Host frame age averaged 10.87 ms and peaked at
+  46.49 ms. Those age values are not capture-to-display latency. The device
+  receiver released after stream stop; its link remained live.
+- One earlier synthetic attempt ended after about 331 seconds with only the
+  generic forwarding-ended message. The cause was not established. A repeat
+  stayed live for over ten minutes with no rising send-loop or frame-age trend.
+- The available headless Chrome did not register the unpacked extension, so its
+  popup, pairing, Chrome pickers, actual tab/video capture, and extension-driven
+  stop behavior were not runtime-tested. No interactive Windows session,
+  photo-based PC-to-TomTom lag measurement, audio check, CPU sample, or visual
+  crop/Fit/Fill check was performed. No frame images were saved; all physical
+  and browser checklist items remain open.
