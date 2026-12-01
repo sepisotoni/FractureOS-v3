@@ -166,7 +166,7 @@ interactive Chrome/Edge, a Windows capture session, or the physical TomTom.
   or physical capture; the known capture-generation race above remains open.
 
 The source checks passed:
-`node --test tests/chrome-extension-background.test.mjs chrome-extension/capture-core.test.mjs` (12/12),
+`node --test tests/chrome-extension-background.test.mjs tests/chrome-extension-video-content.test.mjs chrome-extension/capture-core.test.mjs` (17/17),
 `go test ./host -run 'Chrome|Mirror|Forwarding' -count=1`, and
 `go test -race -count=1 ./host -run 'Chrome|Mirror|Forwarding'`.
 No real capture, active streaming, physical-device FPS/lag, or PC resource
@@ -183,6 +183,25 @@ Focused Node tests cover the default video-only route, the opt-in tab route,
 tab-capture permission errors and an empty stream ID. Chrome/Edge behavior,
 subtitle visibility, crop quality, device rendering and resource use have not
 been tested. This is unreleased and does not change v0.1.21.2.
+
+## Reported picker and video-port errors — unreleased follow-up
+
+The v0.1.21.2 screen/window picker passed a numeric tab ID to
+`desktopCapture.chooseDesktopMedia`, whose optional target is a `tabs.Tab`
+object. The picker stream is consumed by the extension-origin offscreen page,
+so the follow-up uses the callback overload without a target tab. The video
+content script now settles pending frame sends when its runtime port disconnects,
+stops the local stream, and does not post a second error to a closed port.
+Mocked regression tests cover the overload, picker cancellation, port
+disconnect, and synchronous disconnected-port exception. These fixes are not
+released and have not received interactive Chrome validation.
+
+`Extension context invalidated` usually means the unpacked extension was
+reloaded, disabled, or replaced while old content scripts or promises were
+still active. Once Chrome invalidates that context, it cannot send cleanup
+messages; reload only after stopping capture when possible. If this appears
+without an extension reload/disable, that remains an interactive-browser
+diagnostic to reproduce.
 
 ## Why not Cast
 Chrome only sends to receivers whose identity it can verify against Google's

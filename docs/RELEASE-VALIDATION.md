@@ -40,13 +40,23 @@ Status: **published as a prerelease**, not promoted to stable. PR #19 merged as
   present during the final device status check; no share was interrupted to
   force a test.
 
+After the user reported the screen/window picker exception, the call was traced
+to passing a numeric tab ID where `desktopCapture.chooseDesktopMedia` expects
+an optional `tabs.Tab` or the callback overload. The unreleased feature branch
+now uses the callback overload, appropriate for its extension-origin offscreen
+consumer. It also rejects pending video-frame sends on port disconnect and
+avoids posting a second error to a closed port. The `Extension context
+invalidated` message remains expected if an unpacked extension is reloaded or
+disabled while a capture is active; old contexts cannot recover after unload.
+The fixes pass mocked API/port tests but have not been exercised in Chrome.
+
 An unreleased optional-subtitles follow-up is being developed on
 `feature/optional-video-captions`. It preserves video-element capture as the
 default and uses the existing whole-tab capture pipeline only when enabled.
-Four focused Node tests plus the eight existing capture-core tests pass
-(12/12); JavaScript syntax checks and `git diff --check` pass. This does not
-prove Chrome API behavior or that a site's rendered subtitles appear on the
-TomTom, and it is not part of v0.1.21.2.
+Six background-routing tests, three video-port tests and the eight existing
+capture-core tests pass (17/17); JavaScript syntax checks and `git diff --check`
+pass. This does not prove Chrome API behavior or that a site's rendered
+subtitles appear on the TomTom, and it is not part of v0.1.21.2.
 
 The candidate test details below preserve the pre-publication test state.
 

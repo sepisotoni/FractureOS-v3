@@ -11,7 +11,7 @@ below. The release is published as a prerelease, not stable.
 | Linux hub | PASS | Public checksum-verifying installer installed v0.1.21.2; user service active, settings UI routes HTTP 200, configuration hash preserved, authenticated status `link_live=true`. |
 | TomTom deployment and settings | PASS (install/status) | Public v0.1.21.2 payload runs in slot `v0.1.21.2`. The post-install settings hash matches pre-deployment (`7c73078a84cb839a8734aad39a4e32033ab95e85a8b8943d3aac09f904461736`). The original startup and host rollback backup were retained. |
 | Live mirror state | OBSERVED, not controlled test | The final hub query reported `link_live=true`, `mirror_active=true`; this session did not start or stop the share. No FPS or latency was measured from it. |
-| Browser capture, subtitles, cursor and PC resources | NOT TESTABLE HERE | Chrome DevTools exposed only a GitHub login page; no unpacked extension or interactive capture session was available. |
+| Browser capture, subtitles, cursor and PC resources | NOT TESTABLE HERE | Chrome DevTools exposed only a GitHub login page; no unpacked extension or interactive capture session was available. The released screen/window picker has a known `chooseDesktopMedia` argument mismatch; its source fix is not released. |
 | Post-release stream review | FOLLOW-UP REQUIRED | Static review found mirror sink write failures and acknowledgement-reader EOF can return success-shaped `nil` errors; see `docs/CHROME-EXTENSION-PLAN.md` and `TASKS.md`. |
 
 ## v0.1.21.2 compact-video protocol candidate addendum — 2026-12-02
