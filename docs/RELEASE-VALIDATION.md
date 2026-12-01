@@ -16,6 +16,13 @@ including commit `e147b71`.
   root `manifest.json`). The full release package and `SHA256SUMS` were not
   generated because the required Windows setup installers and renderer DLLs
   have not been produced by the Windows workflow.
+- For local build preparation, the published v0.1.20.4 Windows ZIP checksums
+  were verified; its renderer DLLs were reused because `device/src/preview.c`
+  is unchanged since that tag, and v0.1.21 Windows host executables were
+  cross-built. No v0.1.21 Inno Setup installers were generated: the prior
+  installers embed the v0.1.20.4 app, and this environment has neither Wine nor
+  Inno Setup. This local preparation does not replace the required Windows
+  installer workflow.
 - The `windows-installer` workflow, previous-version in-app updater, Windows
   runtime, Linux hub update, and physical-device update remain unverified. No
   GitHub workflow, PR, tag, or release was created; no GitHub credential was
