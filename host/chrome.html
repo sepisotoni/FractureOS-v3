@@ -316,12 +316,21 @@ function workerMain() {
     if (running || starting) return;
     starting = true; syncButtons(); notice('', '');
     const wantAudio = $('audio').checked, routed = wantAudio && $('route').checked, fps = Number($('fps').value);
+    let override = false;
     try {
       const pre = await (await api('/preflight')).json();
-      if (pre.error || pre.busy) {
+      if (pre.error) {
         starting = false; syncButtons();
-        notice(pre.error ? 'bad' : 'warn', pre.error || 'Screen forwarding is already running (the Windows app or another page). Only one thing can share the screen at a time. Stop it first, then try again.');
+        notice('bad', pre.error);
         return;
+      }
+      if (pre.busy) {
+        override = window.confirm('The TomTom is already showing another stream. If you continue, that share will stop and this one will replace it. Do you want to switch?');
+        if (!override) {
+          starting = false; syncButtons();
+          notice('warn', 'The current TomTom share was left running.');
+          return;
+        }
       }
     } catch (err) { starting = false; syncButtons(); notice('bad', 'Could not reach FractureOS: ' + (err.message || err)); return; }
     try {
@@ -336,7 +345,7 @@ function workerMain() {
       return;
     }
     const track = stream.getVideoTracks()[0];
-    try { await api('/start?detail=' + encodeURIComponent($('detail').value), 'POST'); }
+    try { await api('/start?detail=' + encodeURIComponent($('detail').value) + (override ? '&override=true' : ''), 'POST'); }
     catch (err) { stream.getTracks().forEach((t) => t.stop()); stream = null; starting = false; syncButtons(); notice('bad', String(err.message || err)); return; }
     track.addEventListener('ended', () => stop('The tab share was stopped.', 'warn'));
     setupAudio(wantAudio, routed);

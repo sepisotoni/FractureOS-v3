@@ -8,17 +8,33 @@ const source = fs.readFileSync(new URL("../chrome-extension/background.js", impo
 function createBackground(
   includeCaptions,
   getStreamId = () => Promise.resolve("tab-stream-id"),
-  chooseDesktopMedia = (_sources, callback) => callback("desktop-stream-id")
+  chooseDesktopMedia = (_sources, callback) => callback("desktop-stream-id"),
+  options = {}
 ) {
   const streamRequests = [];
   const desktopRequests = [];
+  const fetchRequests = [];
+  const tabsCreated = [];
+  const sessionValues = {};
   const cleanup = { runtimeMessages: [], tabMessages: [], closeDocumentCalls: 0 };
+  let runtimeMessageListener;
   const context = vm.createContext({
+    URLSearchParams,
+    fetch: async (url, init) => {
+      fetchRequests.push({ url: String(url), init });
+      return options.fetch ? options.fetch(String(url), init) : {
+        ok: false,
+        status: 503,
+        async text() { return "No fake API response configured."; },
+        async json() { return {}; }
+      };
+    },
     chrome: {
       runtime: {
         id: "test-extension",
+        getURL(path) { return `chrome-extension://test-extension/${path}`; },
         onInstalled: { addListener() {} },
-        onMessage: { addListener() {} },
+        onMessage: { addListener(listener) { runtimeMessageListener = listener; } },
         onConnect: { addListener() {} },
         async sendMessage(message) {
           cleanup.runtimeMessages.push(message);
@@ -38,6 +54,7 @@ function createBackground(
         async closeDocument() { cleanup.closeDocumentCalls++; }
       },
       tabs: {
+        async create(options) { tabsCreated.push(options); return { id: tabsCreated.length }; },
         async sendMessage(tabId, message, options) {
           cleanup.tabMessages.push({ tabId, message, options });
           return { ok: true };
@@ -45,16 +62,22 @@ function createBackground(
       },
       storage: {
         local: {
-          async get(defaults) { return { ...defaults, includeCaptions }; },
+          async get(defaults) { return { ...defaults, includeCaptions, sessionToken: options.sessionToken || "" }; },
           async set() {},
           async remove() {}
         },
         session: {
-          async get() { return {}; },
-          async set() {},
-          async remove() {}
+          async get(key) {
+            if (typeof key === "string") return { [key]: sessionValues[key] };
+            return { ...sessionValues };
+          },
+          async set(values) { Object.assign(sessionValues, values); },
+          async remove(key) {
+            for (const item of Array.isArray(key) ? key : [key]) delete sessionValues[item];
+          }
         }
       },
+      scripting: { async executeScript() {} },
       tabCapture: {
         getMediaStreamId(options) {
           streamRequests.push(options);
@@ -79,6 +102,7 @@ function createBackground(
       startDesktopCapture,
       startCapture,
       startVideo,
+      runStartCapture: startCapture,
       setActiveShare(share) { activeShare = share; },
       getActiveShare() { return activeShare; },
       isStartingShare() { return startingShare; },
@@ -87,7 +111,14 @@ function createBackground(
     };`,
     context
   );
-  return { hooks: context.testHooks, streamRequests, desktopRequests, cleanup };
+  return { hooks: context.testHooks, streamRequests, desktopRequests, fetchRequests, tabsCreated, cleanup, sessionValues,
+    dispatchMessage(message, sender) {
+      return new Promise((resolve) => {
+        const keepOpen = runtimeMessageListener(message, sender, resolve);
+        if (!keepOpen) resolve(undefined);
+      });
+    }
+  };
 }
 
 test("video menu keeps video-only capture as the default", async () => {
@@ -143,8 +174,8 @@ test("caption-enabled video menu rejects an empty tab capture ID", async () => {
 test("screen and window picker uses the callback overload without a target tab", async () => {
   const { hooks, desktopRequests } = createBackground(false);
   const starts = [];
-  hooks.setStartCapture(async (tabId, streamIdPromise, source) => {
-    starts.push([tabId, await streamIdPromise, source]);
+  hooks.setStartCapture(async (tabId, streamIdProvider, source) => {
+    starts.push([tabId, await (typeof streamIdProvider === "function" ? streamIdProvider() : streamIdProvider), source]);
   });
 
   await hooks.startDesktopCapture(42);
@@ -159,40 +190,117 @@ test("screen and window picker uses the callback overload without a target tab",
 
 test("cancelling the screen and window picker returns an actionable error", async () => {
   const { hooks } = createBackground(false, undefined, (_sources, callback) => callback(""));
-  hooks.setStartCapture(async (_tabId, streamIdPromise) => streamIdPromise);
+  hooks.setStartCapture(async (_tabId, streamIdProvider) =>
+    typeof streamIdProvider === "function" ? streamIdProvider() : streamIdProvider
+  );
 
   await assert.rejects(hooks.startDesktopCapture(42), /Screen or window selection was cancelled/);
 });
 
-test("rejected tab capture leaves an existing desktop share running", async () => {
-  const { hooks, cleanup } = createBackground(false);
+test("a new tab request warns without stopping an existing desktop share", async () => {
+  const { hooks, cleanup, tabsCreated } = createBackground(false);
   const activeShare = { mode: "desktop", tabId: 7 };
   hooks.setActiveShare(activeShare);
 
-  await assert.rejects(
-    hooks.startCapture(42, Promise.resolve("new-tab-stream"), "tab"),
-    /A Chrome share is already active/
-  );
+  await hooks.startCapture(42, Promise.resolve("new-tab-stream"), "tab");
 
   assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), activeShare);
   assert.equal(hooks.isStartingShare(), false);
+  assert.equal(tabsCreated.length, 1);
   assert.deepEqual(cleanup.runtimeMessages, []);
   assert.deepEqual(cleanup.tabMessages, []);
   assert.equal(cleanup.closeDocumentCalls, 0);
 });
 
-test("rejected video capture does not stop the existing video share", async () => {
-  const { hooks, cleanup } = createBackground(false);
+test("a new video request warns without stopping an existing video share", async () => {
+  const { hooks, cleanup, tabsCreated } = createBackground(false);
   const activeShare = { mode: "video", tabId: 42, frameId: 3 };
   hooks.setActiveShare(activeShare);
 
-  await assert.rejects(
-    hooks.startVideo(42, 3, "https://example.test/video.mp4"),
-    /A Chrome share is already active/
-  );
+  await hooks.startVideo(42, 3, "https://example.test/video.mp4");
 
   assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), activeShare);
   assert.equal(hooks.isStartingShare(), false);
+  assert.equal(tabsCreated.length, 1);
   assert.deepEqual(cleanup.tabMessages, []);
   assert.equal(cleanup.closeDocumentCalls, 0);
+});
+
+test("busy TomTom opens a warning before capture and only starts after confirmation", async () => {
+  const { hooks, fetchRequests, tabsCreated, sessionValues, dispatchMessage } = createBackground(
+    false,
+    undefined,
+    undefined,
+    {
+      sessionToken: "paired-token",
+      async fetch(url) {
+        if (url.includes("/preflight")) {
+          return { ok: true, status: 200, async json() { return { busy: true }; } };
+        }
+        return { ok: true, status: 204, async json() { return null; } };
+      }
+    }
+  );
+  await hooks.runStartCapture(42, () => Promise.resolve("stream-id"), "tab");
+
+  assert.equal(tabsCreated.length, 1);
+  assert.match(tabsCreated[0].url, /override\.html\?id=/);
+  assert.equal(fetchRequests.some(({ url }) => url.includes("/start")), false);
+  const id = new URL(tabsCreated[0].url).searchParams.get("id");
+  const sender = { id: "test-extension", url: `chrome-extension://test-extension/override.html?id=${id}` };
+  const prompt = await dispatchMessage({ type: "GET_OVERRIDE_PROMPT", id }, sender);
+  assert.deepEqual(JSON.parse(JSON.stringify(prompt)), { ok: true, mode: "tab" });
+
+  const confirmed = await dispatchMessage({ type: "CONFIRM_OVERRIDE", id }, sender);
+  assert.deepEqual(JSON.parse(JSON.stringify(confirmed)), { ok: true });
+  assert.equal(fetchRequests.some(({ url }) => /\/start\?.*override=true/.test(url)), true);
+  assert.equal(sessionValues[`overridePrompt:${id}`], undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), { mode: "tab", tabId: 42 });
+});
+
+test("screen/window selection waits until after the occupied-stream warning", async () => {
+  const { hooks, desktopRequests, tabsCreated, fetchRequests, dispatchMessage, sessionValues } = createBackground(
+    false,
+    undefined,
+    undefined,
+    {
+      sessionToken: "paired-token",
+      async fetch() {
+        return { ok: true, status: 200, async json() { return { busy: true }; } };
+      }
+    }
+  );
+  await hooks.startDesktopCapture(42);
+
+  assert.equal(desktopRequests.length, 0, "the native source picker must wait for the user's confirmation");
+  assert.equal(tabsCreated.length, 1);
+  const id = new URL(tabsCreated[0].url).searchParams.get("id");
+  const sender = { id: "test-extension", url: `chrome-extension://test-extension/override.html?id=${id}` };
+  const cancelled = await dispatchMessage({ type: "CANCEL_OVERRIDE", id }, sender);
+  assert.deepEqual(JSON.parse(JSON.stringify(cancelled)), { ok: true });
+  assert.equal(sessionValues[`overridePrompt:${id}`], undefined);
+  assert.equal(fetchRequests.some(({ url }) => url.includes("/start") || url.includes("/stop")), false);
+  assert.equal(desktopRequests.length, 0);
+});
+
+test("confirming a local-share replacement stops it before starting the new source", async () => {
+  const { hooks, fetchRequests, tabsCreated, dispatchMessage } = createBackground(
+    false,
+    undefined,
+    undefined,
+    {
+      sessionToken: "paired-token",
+      async fetch() { return { ok: true, status: 204, async json() { return null; } }; }
+    }
+  );
+  hooks.setActiveShare({ mode: "desktop", tabId: 7 });
+  await hooks.startCapture(42, () => Promise.resolve("new-stream"), "tab");
+  const id = new URL(tabsCreated[0].url).searchParams.get("id");
+  const sender = { id: "test-extension", url: `chrome-extension://test-extension/override.html?id=${id}` };
+
+  const result = await dispatchMessage({ type: "CONFIRM_OVERRIDE", id }, sender);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), { ok: true });
+  assert.equal(fetchRequests.some(({ url }) => url.endsWith("/stop")), true);
+  assert.equal(fetchRequests.some(({ url }) => /\/start\?.*override=true/.test(url)), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), { mode: "tab", tabId: 42 });
 });

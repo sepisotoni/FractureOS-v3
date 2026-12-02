@@ -91,9 +91,12 @@ Fit/Fill choice. Only one share can run at a time.
   update channel. Users update by replacing the extracted extension files and
   using Reload on the browser Extensions page; pairing remains in profile
   storage if the extension is not removed.
-- **One share at a time:** call the host's `/preflight` first and show the
-  hub's "already running" message instead of starting. The hub's own lock is the
-  final guard.
+- **One active share:** call `/preflight` before capture. If another source is
+  using the TomTom, show a clear warning and require an explicit Replace
+  current share action; Cancel leaves the existing stream alone. A confirmed
+  request uses the authenticated `override=true` mirror option, which cancels
+  the old hub stream before accepting the new one. The hub's session lock stays
+  the final guard against unconfirmed or racing requests.
 - **Audio:** stays on the PC (not forwarded), as in the prototype.
 
 ## Known risks to validate before release

@@ -233,6 +233,8 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 
 ## Feature backlog
 
+- [x] Add an explicit warning/confirmation before replacing an active TomTom stream from the Windows forwarding page, Chrome extension, or Chrome prototype; Cancel preserves the current source. Implemented on `feature/confirmed-stream-override`, not in a published release.
+- [ ] Live-check replacement and cancellation across sources on Windows and the physical TomTom.
 - [ ] Validate the v0.1.20.4 bounded screen-forwarding send queue with a live Windows capture and physical TomTom; measure capture-to-display latency.
 - [ ] Validate the v0.1.21 Chrome tab-forwarding prototype with playback audio on the PC (`fracture chrome`, see `docs/CHROME-FORWARDING-PROTOTYPE.md`); test background playback, measure capture-to-display latency without saving per-frame images, reduce video lag, and evaluate an adjustable local audio delay.
 - [x] Implement the unpacked Chrome extension source for right-click video, tab, and screen/window forwarding, with one-time Windows-app pairing, FractureOS branding, actionable status/errors, Fit/Fill, performance settings and one-share controls (`chrome-extension/`; see `docs/CHROME-EXTENSION-PLAN.md`). Published in the v0.1.21.2 prerelease; Windows CI verified native code generation/revocation, but interactive browser pairing remains open.

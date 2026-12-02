@@ -621,6 +621,12 @@ func hubTransport(c Config) (*http.Transport, error) {
 	return transport, nil
 }
 
+type mirrorSession struct {
+	cancel   context.CancelFunc
+	done     chan struct{}
+	replaced atomic.Bool
+}
+
 type Broker struct {
 	ctx                context.Context
 	mu                 sync.Mutex
@@ -629,7 +635,8 @@ type Broker struct {
 	device             string
 	noticePush         atomic.Bool
 	noticeIconCache    atomic.Bool
-	mirrorMu           sync.Mutex
+	mirrorSessionMu    sync.Mutex
+	mirrorSession      *mirrorSession
 	mirrorStats        mirrorMeter
 	cached             string
 	cachedAt           time.Time
@@ -638,6 +645,49 @@ type Broker struct {
 	mediaLatest        lyricsSession
 	mediaReceived      time.Time
 	providedLyrics     *lyricsRecord
+}
+
+func (b *Broker) beginMirror(parent context.Context, override bool) (context.Context, *mirrorSession, func(), error) {
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		b.mirrorSessionMu.Lock()
+		active := b.mirrorSession
+		if active == nil {
+			ctx, cancel := context.WithCancel(parent)
+			session := &mirrorSession{cancel: cancel, done: make(chan struct{})}
+			b.mirrorSession = session
+			b.mirrorSessionMu.Unlock()
+			var once sync.Once
+			release := func() {
+				once.Do(func() {
+					cancel()
+					b.mirrorSessionMu.Lock()
+					if b.mirrorSession == session {
+						b.mirrorSession = nil
+						close(session.done)
+					}
+					b.mirrorSessionMu.Unlock()
+				})
+			}
+			return ctx, session, release, nil
+		}
+		if !override {
+			b.mirrorSessionMu.Unlock()
+			return nil, nil, nil, errors.New("another mirror stream is active")
+		}
+		active.replaced.Store(true)
+		active.cancel()
+		done := active.done
+		b.mirrorSessionMu.Unlock()
+		select {
+		case <-done:
+		case <-parent.Done():
+			return nil, nil, nil, parent.Err()
+		case <-timer.C:
+			return nil, nil, nil, errors.New("the active screen share did not stop in time")
+		}
+	}
 }
 
 func (b *Broker) context() context.Context {

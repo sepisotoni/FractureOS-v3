@@ -323,6 +323,10 @@ func (c *windowsMirrorFrames) frame(source windowsMirrorSource, dest []byte) err
 }
 
 func mirrorSourceStream(ctx context.Context, conf Config, source windowsMirrorSource, recorder *mirrorRecording, started func()) error {
+	return mirrorSourceStreamWithOverride(ctx, conf, source, recorder, started, false)
+}
+
+func mirrorSourceStreamWithOverride(ctx context.Context, conf Config, source windowsMirrorSource, recorder *mirrorRecording, started func(), override bool) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	dpi := user32.NewProc("SetThreadDpiAwarenessContext")
@@ -334,7 +338,7 @@ func mirrorSourceStream(ctx context.Context, conf Config, source windowsMirrorSo
 	var capture windowsMirrorFrames
 	defer capture.output.close()
 	defer capture.window.close()
-	return streamMirror(ctx, conf, func(dest []byte) error {
+	return streamMirrorWithFormatOverride(ctx, conf, func(dest []byte) error {
 		if err := capture.frame(source, dest); err != nil {
 			return err
 		}
@@ -342,7 +346,7 @@ func mirrorSourceStream(ctx context.Context, conf Config, source windowsMirrorSo
 			recorder.frame(dest)
 		}
 		return nil
-	}, started)
+	}, started, false, override)
 }
 
 func platformMirror(ctx context.Context, crop mirrorCrop, started func()) error {
