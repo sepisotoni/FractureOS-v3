@@ -34,6 +34,19 @@ as `8fec8e6ea527b90a0f44615061c55e727ce353e2`.
 - Stable promotion is deferred until the hub/dashboard and physical
   replacement checks are complete.
 
+## Read-only live-state follow-up — 2026-12-02
+
+- The user service `fracture-v3.service` is active. Its process is running
+  `/home/sepisotoni/.local/share/fracture-v3/releases/v0.1.21.2/bin/fracture`.
+- A read-only Telnet `control.sh status` query reports TomTom version
+  `0.1.21.2`, `link_live=true`, and `mirror_active=true`.
+- No hub upgrade/restart, device deployment, or stream replacement was
+  attempted: any of these could interrupt the active share.
+- The hub API listener's `/` path returned HTTP 404. This listener does not
+  serve the web dashboard; `fracture web` starts a separate loopback UI. The
+  actual web UI was not launched, so this response is not a dashboard failure
+  result and the protocol's no-hub-404 dashboard check remains outstanding.
+
 # v0.1.21.3 release-candidate validation — 2026-12-02
 
 Status: **local verification, Windows installer workflow and release packaging
