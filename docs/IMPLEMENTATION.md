@@ -1,3 +1,12 @@
+# v0.1.21.3 release candidate — 2026-12-02
+
+Candidate `release/v0.1.21.3` includes the Chrome desktop picker signature
+correction, cleanup for video-frame sends when the runtime port disconnects,
+and an opt-in whole-tab capture route for website subtitles and overlays.
+Video-element capture remains the default. Local release checks and mock
+regression tests pass; Windows installer/packaging and interactive Chrome
+validation are still pending. See [release validation](RELEASE-VALIDATION.md).
+
 # Screen and audio forwarding for planned v0.1.20.1
 
 - The paired Windows app starts a single authenticated mirror session without a TomTom menu entry. The TomTom keeps the current screen underneath and returns to it when the stream disconnects or Power stops sharing. Alarms preempt the session.

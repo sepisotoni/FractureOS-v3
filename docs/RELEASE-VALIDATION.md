@@ -1,3 +1,32 @@
+# v0.1.21.3 release-candidate validation — 2026-12-02
+
+Status: **local verification passed; Windows installer workflow and release
+packaging are pending. Not published.**
+
+- Passed: `python3 tools/release.py check` (0.1.21.3 consistent in 16 places
+  plus changelog), `gofmt -l host` (no output), `go vet ./host`,
+  `go test -race ./host`, and `go test ./host -run 'Version|Update'`.
+- Passed: Linux and Windows host cross-builds for amd64 and arm64,
+  `sh tools/build-device.sh` (ARMv5 device payload), and the 17 Chrome
+  extension/capture-core Node tests. JavaScript syntax checks and
+  `git diff --check` also pass.
+- Pending: Windows installer workflow must build both Inno Setup installers
+  and renderer DLLs; downloaded artifacts still need packaging and
+  `sha256sum -c SHA256SUMS`.
+- Not tested: interactive Chrome capture, screen/window picker behavior in
+  Chrome, subtitle visibility, protected-video behavior, cursor display,
+  capture-to-TomTom latency, or extension reload lifecycle. The available
+  Chrome DevTools page is GitHub login, not an interactive browser session.
+  The `Extension context invalidated` message remains expected after extension
+  reload/disable; the original report does not establish why the context was
+  invalidated.
+
+The candidate includes the corrected desktop-capture picker overload,
+video-frame cleanup when its runtime port disconnects, and an opt-in
+whole-tab route for video sharing to include website subtitles and overlays.
+Video-element capture remains the default. These fixes have mock/regression
+coverage but no live Chrome validation.
+
 # v0.1.21.2 published prerelease follow-up — 2026-12-02
 
 Status: **published as a prerelease**, not promoted to stable. PR #19 merged as
