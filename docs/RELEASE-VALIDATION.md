@@ -1,3 +1,102 @@
+# v0.1.21.3 release-candidate validation — 2026-12-02
+
+Status: **local verification, Windows installer workflow and release packaging
+passed. PR/merge and publication are pending.**
+
+- Passed: `python3 tools/release.py check` (0.1.21.3 consistent in 16 places
+  plus changelog), `gofmt -l host` (no output), `go vet ./host`,
+  `go test -race ./host`, and `go test ./host -run 'Version|Update'`.
+- Passed: Linux and Windows host cross-builds for amd64 and arm64,
+  `sh tools/build-device.sh` (ARMv5 device payload), and the 19 Chrome
+  extension/capture-core Node tests. JavaScript syntax checks and
+  `git diff --check` also pass.
+- Passed: [Windows installer workflow 46785705976](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46785705976)
+  built amd64/arm64 installers and renderer DLLs, exercised the installer,
+  dashboards, settings retention, update helper and uninstaller. The two
+  setup artifact checksums passed. `tools/package-release.py` generated the
+  four platform packages, both setup executables, extension ZIP and
+  `build-info.json`; all eight entries in `build/release/SHA256SUMS` passed.
+- Pending after publication: the public previous-app **Update FractureOS**
+  workflow, re-download and verification of public setup hashes, and the Linux
+  hub update/dashboard check. These cannot be completed before the candidate
+  tag and assets are published.
+- Not tested: interactive Chrome capture, screen/window picker behavior in
+  Chrome, subtitle visibility, protected-video behavior, cursor display,
+  capture-to-TomTom latency, or extension reload lifecycle. The available
+  Chrome DevTools page is GitHub login, not an interactive browser session.
+  The `Extension context invalidated` message remains expected after extension
+  reload/disable; the original report does not establish why the context was
+  invalidated.
+
+The candidate includes the corrected desktop-capture picker overload,
+video-frame cleanup when its runtime port disconnects, and guards so a
+rejected second share attempt cannot tear down an active capture. It also adds
+an opt-in whole-tab route for video sharing to include website subtitles and
+overlays. Video-element capture remains the default. These fixes have
+mock/regression coverage but no live Chrome validation.
+
+# v0.1.21.2 published prerelease follow-up — 2026-12-02
+
+Status: **published as a prerelease**, not promoted to stable. PR #19 merged as
+`e3d640549f3890e423768b3ba1064e1ae3675d91`.
+
+- The final-source Windows installer workflow
+  [46768977753](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46768977753)
+  passed. The public v0.1.21.1-to-v0.1.21.2 Windows updater workflow
+  [46770038026](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46770038026)
+  passed and checked settings retention. All eight public `SHA256SUMS` entries,
+  including `build-info.json`, matched the downloaded release assets.
+- The Linux hub was upgraded using the public checksum-verifying installer.
+  `fracture version` reports 0.1.21.2, `fracture-v3.service` is active, the
+  settings UI routes returned HTTP 200, the hub configuration hash is
+  unchanged, and the authenticated status route reported `link_live=true`.
+- The public v0.1.21.2 device build was installed in TomTom slot
+  `v0.1.21.2`. The deployment report confirmed version 0.1.21.2 and saved the
+  original startup at `/mnt/sdcard/fracture-v3/stock-start.sh`; the host-side
+  rollback evidence is under
+  `~/.local/share/fracture-v3/backups/20261201T233229Z-c13f59`. The settings
+  file SHA-256 after deployment is
+  `7c73078a84cb839a8734aad39a4e32033ab95e85a8b8943d3aac09f904461736`,
+  identical to the pre-deployment value. A later hub status read reported
+  `link_live=true` and `mirror_active=true`. This session did not start or stop
+  that share; it is not controlled video-stream evidence.
+- The requested read-only post-release reviews completed. The extension
+  lifecycle reviewer found no additional significant issue in the source it
+  inspected and noted that interactive browser validation was not performed.
+  The compact-stream reviewer identified a medium-severity issue:
+  `host/mirror.go` turns sink write failure and acknowledgement-reader EOF into
+  `nil` returns in the relay path. A dropped TomTom connection can therefore
+  appear to end the HTTP mirror stream successfully. This was a static review
+  finding, not a live disconnect reproduction, and is not fixed in v0.1.21.2.
+  Track the fix in `TASKS.md`.
+- **Still unverified:** interactive unpacked-extension loading and pairing,
+  actual video/tab/screen capture, visible subtitle rendering, cursor display,
+  Windows streaming, PC CPU use, compact-mode send-loop timing, controlled
+  capture-to-display lag, and a 10-minute compact-mode soak. The connected
+  Chrome page exposed only GitHub login, and an active mirror session was
+  present during the final device status check; no share was interrupted to
+  force a test.
+
+After the user reported the screen/window picker exception, the call was traced
+to passing a numeric tab ID where `desktopCapture.chooseDesktopMedia` expects
+an optional `tabs.Tab` or the callback overload. The unreleased feature branch
+now uses the callback overload, appropriate for its extension-origin offscreen
+consumer. It also rejects pending video-frame sends on port disconnect and
+avoids posting a second error to a closed port. The `Extension context
+invalidated` message remains expected if an unpacked extension is reloaded or
+disabled while a capture is active; old contexts cannot recover after unload.
+The fixes pass mocked API/port tests but have not been exercised in Chrome.
+
+An unreleased optional-subtitles follow-up is being developed on
+`feature/optional-video-captions`. It preserves video-element capture as the
+default and uses the existing whole-tab capture pipeline only when enabled.
+Six background-routing tests, three video-port tests and the eight existing
+capture-core tests pass (17/17); JavaScript syntax checks and `git diff --check`
+pass. This does not prove Chrome API behavior or that a site's rendered
+subtitles appear on the TomTom, and it is not part of v0.1.21.2.
+
+The candidate test details below preserve the pre-publication test state.
+
 # v0.1.21.2 release-candidate validation — 2026-12-02
 
 Status: **implementation and physical protocol test complete; release not yet
@@ -20,9 +119,9 @@ published.** This record applies only to `release/v0.1.21.2`.
 - For the compact path, a branch-built v0.1.21.2 hub and ARMv5 app ran in
   suffixed slot `v0.1.21.2-rgb332-test`. At a 15 FPS synthetic full-screen
   change interval, each mode ran for 20.05 seconds: RGB565 delivered 106
-  device-acknowledged frames at 6.18 FPS and 16,345,836 bytes total
-  (154,206 bytes/frame); RGB332 delivered 164 frames at 10.58 FPS and
-  12,694,584 bytes total (77,406 bytes/frame). This is a 71% measured FPS
+  device-acknowledged frames at 5.29 FPS and 16,345,836 bytes total
+  (154,206 bytes/frame); RGB332 delivered 164 frames at 8.18 FPS and
+  12,694,584 bytes total (77,406 bytes/frame). This is a 55% full-interval FPS
   increase and approximately half the per-frame payload, but still below the
   15 FPS target. The test image was a full-screen changing solid color, not
   real video.
@@ -47,9 +146,9 @@ published.** This record applies only to `release/v0.1.21.2`.
   `python3 tools/package-release.py` generated the six platform packages plus
   the extension ZIP; all eight `SHA256SUMS` entries, including
   `build-info.json`, passed `sha256sum -c`.
-- **Not yet run:** PR/merge, tag/publication, public update from v0.1.21.1,
-  and the Linux hub upgrade. Do not treat this candidate as released until
-  those protocol steps pass.
+- At the time this candidate record was written, PR/merge, tag/publication,
+  public update from v0.1.21.1, and the Linux hub upgrade had not yet run. See
+  the published-prerelease follow-up above for their results.
 
 # v0.1.21.1 published prerelease validation — 2026-12-01
 

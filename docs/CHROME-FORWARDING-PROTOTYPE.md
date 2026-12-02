@@ -70,23 +70,23 @@ preview but not the cap. To cut the work per frame:
 
 ### Compact wire format for extension video shares
 
-The v0.1.21.2 candidate uses an opt-in `FRM2` RGB332 tile format for video
-elements in Balanced/Fast detail. Each changed 16x16 tile is 258 bytes instead
-of 514 bytes, so a fully changing 320x240 frame is 77,406 bytes instead of
-154,206. Exact detail, the prototype page, and older devices continue to use
+The published v0.1.21.2 prerelease uses an opt-in `FRM2` RGB332 tile format for
+video elements in Balanced/Fast detail. Each changed 16x16 tile is 258 bytes
+instead of 514 bytes, so a fully changing 320x240 frame is 77,406 bytes instead
+of 154,206. Exact detail, the prototype page, and older devices continue to use
 full-color RGB565. The hub asks the device for `rgb332` when opening a receiver;
 an unsupported older device rejects that command and the hub retries with the
 legacy acknowledged RGB565 command.
 
 On 2026-12-02, a branch-built v0.1.21.2 hub and the physical TomTom were tested
 with a synthetic full-screen color change at a 15 FPS capture interval. Over
-20.05 seconds per mode, the device acknowledged 106 RGB565 frames at 6.18 FPS
-(154,206 bytes/frame) and 164 RGB332 frames at 10.58 FPS (77,406 bytes/frame).
-The compact path improved device-confirmed FPS by 71% and halved payload size,
-but did not reach 15 FPS. This was not a real video, browser, or Windows capture
-test. No "Send loop to hub" timing was recorded in this short protocol test, so
-these FPS counts do not provide a compact-mode send-loop or capture-to-display
-latency measurement. The real v0.1.20.1 device also rejected the compact
+20.05 seconds per mode, the device acknowledged 106 RGB565 frames at 5.29 FPS
+(154,206 bytes/frame) and 164 RGB332 frames at 8.18 FPS (77,406 bytes/frame).
+The compact path improved full-interval device-confirmed FPS by 55% and halved
+payload size, but did not reach 15 FPS. This was not a real video, browser, or Windows
+capture test. No "Send loop to hub" timing was recorded in this short protocol
+test, so these FPS counts do not provide a compact-mode send-loop or
+capture-to-display latency measurement. The real v0.1.20.1 device also rejected the compact
 negotiation and successfully displayed an acknowledged RGB565 fallback frame.
 
 The compact decoder and temporary deployment were tested in slot
@@ -96,6 +96,12 @@ v0.1.21.1 hub was restored, and the settings SHA-256 remained unchanged. A
 PC CPU use, and interactive extension testing remain open. RGB332 can show
 visible color banding; choose Exact when color fidelity matters. Exact mode and
 older-device fallback retain the original USB bandwidth limit.
+
+After publication, the public v0.1.21.2 payload was installed in the TomTom's
+`v0.1.21.2` slot and the Linux hub was upgraded. The settings hash still matches
+the pre-deployment value. The latest status query reported a live mirror, which
+this session did not start or stop; it is not controlled capture/latency
+evidence. See `docs/RELEASE-VALIDATION.md`.
 
 ## Run it
     fracture.exe chrome            (use Chrome or Edge; prints the URL too)

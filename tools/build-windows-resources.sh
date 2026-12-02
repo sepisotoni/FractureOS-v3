@@ -7,4 +7,4 @@ if test ! -x "$project_dir/build/tools/go-winres"; then
  GOBIN="$project_dir/build/tools" go install github.com/tc-hib/go-winres@v0.3.3
 fi
 cd "$project_dir/host"
-"$project_dir/build/tools/go-winres" make --arch amd64,arm64 --file-version 0.1.21.2 --product-version 0.1.21.2
+"$project_dir/build/tools/go-winres" make --arch amd64,arm64 --file-version 0.1.21.3 --product-version 0.1.21.3

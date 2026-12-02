@@ -47,7 +47,8 @@ function extensionSettings() {
     pairingCode: "",
     fit: "fit",
     detail: "balanced",
-    fps: 15
+    fps: 15,
+    includeCaptions: false
   }).then(async (saved) => {
     if (!saved.sessionToken && /^[0-9a-f]{64}$/.test(saved.pairingCode)) {
       saved.sessionToken = saved.pairingCode;
@@ -150,8 +151,12 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
   if (startingShare) throw new Error("A Chrome share is already starting.");
   startingShare = true;
   let hostStarted = false;
+  let alreadyActive = false;
   try {
-    if (await restoreActiveShare()) throw new Error("A Chrome share is already active.");
+    if (await restoreActiveShare()) {
+      alreadyActive = true;
+      throw new Error("A Chrome share is already active.");
+    }
     const streamId = await streamIdPromise;
     const settings = await extensionSettings();
     await sharePreflight();
@@ -182,16 +187,18 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
     const started = await sendOffscreen({ type: "BEGIN_CAPTURE" });
     if (!started?.ok) throw new Error(started?.error || "Could not start sending capture frames.");
   } catch (error) {
-    await sendOffscreen({ type: "STOP" }).catch(() => {});
-    if (captureSource === "tab") {
-      await chrome.tabs.sendMessage(tabId, { type: "STOP_CURSOR" }).catch(() => {});
-    }
-    if (await chrome.offscreen.hasDocument()) {
-      await chrome.offscreen.closeDocument().catch(() => {});
-    }
-    if (hostStarted) {
-      await api("/stop", "POST").catch(() => {});
-      await setActiveShare(null);
+    if (!alreadyActive) {
+      await sendOffscreen({ type: "STOP" }).catch(() => {});
+      if (captureSource === "tab") {
+        await chrome.tabs.sendMessage(tabId, { type: "STOP_CURSOR" }).catch(() => {});
+      }
+      if (await chrome.offscreen.hasDocument()) {
+        await chrome.offscreen.closeDocument().catch(() => {});
+      }
+      if (hostStarted) {
+        await api("/stop", "POST").catch(() => {});
+        await setActiveShare(null);
+      }
     }
     await setShareError(error);
     throw error;
@@ -202,7 +209,8 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
 
 function startDesktopCapture(tabId) {
   const streamIdPromise = new Promise((resolve) => {
-    chrome.desktopCapture.chooseDesktopMedia(["screen", "window"], tabId, resolve);
+    // The stream is consumed by the extension's offscreen page, not a tab-origin frame.
+    chrome.desktopCapture.chooseDesktopMedia(["screen", "window"], resolve);
   }).then((streamId) => {
     if (!streamId) throw new Error("Screen or window selection was cancelled.");
     return streamId;
@@ -232,8 +240,12 @@ async function startVideo(tabId, frameId, srcUrl) {
   if (startingShare) throw new Error("A Chrome share is already starting.");
   startingShare = true;
   let hostStarted = false;
+  let alreadyActive = false;
   try {
-    if (await restoreActiveShare()) throw new Error("A Chrome share is already active.");
+    if (await restoreActiveShare()) {
+      alreadyActive = true;
+      throw new Error("A Chrome share is already active.");
+    }
     await installVideoCapture();
     await chrome.scripting.executeScript({
       target: { tabId, frameIds: [frameId] },
@@ -255,16 +267,44 @@ async function startVideo(tabId, frameId, srcUrl) {
     }, { frameId });
     if (!started?.ok) throw new Error(started?.error || "Could not start capturing the video.");
   } catch (error) {
-    await chrome.tabs.sendMessage(tabId, { type: "STOP_VIDEO" }, { frameId }).catch(() => {});
-    if (hostStarted) {
-      await api("/stop", "POST").catch(() => {});
-      await setActiveShare(null);
+    if (!alreadyActive) {
+      await chrome.tabs.sendMessage(tabId, { type: "STOP_VIDEO" }, { frameId }).catch(() => {});
+      if (hostStarted) {
+        await api("/stop", "POST").catch(() => {});
+        await setActiveShare(null);
+      }
     }
     await setShareError(error);
     throw error;
   } finally {
     startingShare = false;
   }
+}
+
+function getTabCaptureStreamId(tabId) {
+  try {
+    return Promise.resolve(chrome.tabCapture.getMediaStreamId({ targetTabId: tabId })).then(
+      (streamId) => ({ streamId }),
+      (error) => ({ error })
+    );
+  } catch (error) {
+    return Promise.resolve({ error });
+  }
+}
+
+async function startVideoFromMenu(tabId, frameId, srcUrl) {
+  const streamIdResult = getTabCaptureStreamId(tabId);
+  const settings = await extensionSettings();
+  if (settings.includeCaptions !== true) return startVideo(tabId, frameId, srcUrl);
+
+  const result = await streamIdResult;
+  if (result.error) {
+    throw new Error(`Could not prepare whole-tab capture for subtitles: ${extensionError(result.error)}`);
+  }
+  if (typeof result.streamId !== "string" || !result.streamId) {
+    throw new Error("Chrome did not provide a tab capture ID. Check tab-capture permissions and retry.");
+  }
+  return startCapture(tabId, Promise.resolve(result.streamId), "tab");
 }
 
 async function stopShare() {
@@ -372,7 +412,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         start = startCapture(tab.id, chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }));
         break;
       case VIDEO_MENU:
-        start = startVideo(tab.id, info.frameId || 0, info.srcUrl);
+        start = startVideoFromMenu(tab.id, info.frameId || 0, info.srcUrl);
         break;
       case DESKTOP_MENU:
         start = startDesktopCapture(tab.id);

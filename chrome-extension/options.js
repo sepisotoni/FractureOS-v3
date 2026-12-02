@@ -58,10 +58,11 @@ async function refreshConnection() {
 
 async function loadOptions() {
   try {
-    const saved = await chrome.storage.local.get({ fit: "fit", detail: "balanced", fps: 15 });
+    const saved = await chrome.storage.local.get({ fit: "fit", detail: "balanced", fps: 15, includeCaptions: false });
     $("fit").value = saved.fit;
     $("detail").value = saved.detail;
     $("fps").value = String(saved.fps);
+    $("includeCaptions").checked = saved.includeCaptions === true;
     await Promise.all([refreshPermission(), refreshConnection()]);
   } catch (error) {
     showStatus(`Could not load extension settings: ${error.message || error}`);
@@ -146,7 +147,8 @@ $("save").addEventListener("click", async () => {
     await chrome.storage.local.set({
       fit: $("fit").value,
       detail: $("detail").value,
-      fps: Number($("fps").value)
+      fps: Number($("fps").value),
+      includeCaptions: $("includeCaptions").checked
     });
     showStatus("Picture settings saved.");
   } catch (error) {

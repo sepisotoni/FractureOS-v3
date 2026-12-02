@@ -1,14 +1,14 @@
 # Chrome extension: "Send to TomTom"
 
-## v0.1.21.2 compact-video candidate — 2026-12-02
+## v0.1.21.2 compact-video prerelease — 2026-12-02
 
 The release candidate adds negotiated RGB332 output for video-element shares in
 Balanced/Fast detail; Exact and unsupported devices stay on RGB565. A
 branch-built v0.1.21.2 hub and a suffixed device test slot sent synthetic
-full-screen changes through the physical TomTom: 106 RGB565 frames at 6.18 FPS
-and 154,206 bytes/frame, versus 164 RGB332 frames at 10.58 FPS and 77,406
-bytes/frame over 20.05 seconds per mode. The 71% throughput gain is useful but
-still below the 15 FPS input target. A real v0.1.20.1 device rejected the
+full-screen changes through the physical TomTom: 106 RGB565 frames at 5.29 FPS
+and 154,206 bytes/frame, versus 164 RGB332 frames at 8.18 FPS and 77,406
+bytes/frame over 20.05 seconds per mode. The 55% full-interval throughput gain
+is useful but still below the 15 FPS input target. A real v0.1.20.1 device rejected the
 compact command and displayed an acknowledged RGB565 fallback frame.
 
 The test slot was removed from the active path, v0.1.20.1 restored, and its
@@ -17,6 +17,10 @@ restarted after the branch-built hub test. The browser session still exposes
 only GitHub, so the unpacked extension itself, Windows capture, video quality,
 cursor, audio, CPU and capture-to-display latency were not tested. No
 10-minute compact-mode soak was run.
+
+After the candidate tests, v0.1.21.2 was published as a prerelease and installed
+on the TomTom and Linux hub; current deployment evidence is recorded in
+`docs/RELEASE-VALIDATION.md`. This release remains prerelease, not stable.
 
 **Remaining possible errors and limitations:** RGB332 may cause visible color
 banding; Exact mode and old-device fallback retain the original USB bandwidth
@@ -27,9 +31,8 @@ wording/recovery in the extension UI remains unverified. Protected video,
 CORS-blocked `captureStream()`, restrictive CSP/iframes, browser policy, and
 stale capture-end messages remain separate browser risks below.
 
-The released base is **v0.1.21.1 published prerelease**, which includes an
-updated extension UI and Windows-managed pairing host. The v0.1.21.2 candidate
-above is not published yet. Earlier source was
+The published base is **v0.1.21.2 prerelease**, which includes the compact
+video format request. Earlier source was
 loaded in interactive Chrome 156 and exercised against a localhost-only mock:
 the mock received 746 frames of 153,600 bytes each, with 11.6 FPS during one
 measured 10-second interval, and popup Stop ended that mock stream. Those
@@ -152,13 +155,53 @@ interactive Chrome/Edge, a Windows capture session, or the physical TomTom.
   iterations) measured 11.781 ms/frame for encode/decode/copy, with a
   204,800-character base64 representation, about 18% of a 15 FPS frame
   interval. This is not a Chrome, Windows, or PC capture measurement.
+- **P2, mirror disconnect can look successful:** the compact-stream review
+  found that `host/mirror.go` returns `nil` on sink write failure and
+  acknowledgement-reader EOF in the relay path. A dropped TomTom connection
+  may therefore end the HTTP stream without a transport error. This was a
+  static review finding, not a live disconnect reproduction, and remains
+  unfixed in the published prerelease.
+- **Extension lifecycle review:** no additional significant issue was found
+  in the reviewed source. The review did not exercise an interactive browser
+  or physical capture; the known capture-generation race above remains open.
 
-The local checks passed:
-`node --test chrome-extension/capture-core.test.mjs` (8/8),
+The source checks passed:
+`node --test tests/chrome-extension-background.test.mjs tests/chrome-extension-video-content.test.mjs chrome-extension/capture-core.test.mjs` (17/17),
 `go test ./host -run 'Chrome|Mirror|Forwarding' -count=1`, and
 `go test -race -count=1 ./host -run 'Chrome|Mirror|Forwarding'`.
 No real capture, active streaming, physical-device FPS/lag, or PC resource
 measurement was obtained. Follow-up tasks are listed in `TASKS.md`.
+
+## Unreleased optional subtitle capture
+
+The `feature/optional-video-captions` follow-up adds an unchecked-by-default
+**Include website subtitles and overlays when sharing a video** preference.
+When enabled, right-click video shares use the existing whole-tab capture
+path; otherwise they continue capturing only the video element. Whole-tab
+capture can include page content/player controls and use more resources.
+Focused Node tests cover the default video-only route, the opt-in tab route,
+tab-capture permission errors and an empty stream ID. Chrome/Edge behavior,
+subtitle visibility, crop quality, device rendering and resource use have not
+been tested. This is unreleased and does not change v0.1.21.2.
+
+## Reported picker and video-port errors — unreleased follow-up
+
+The v0.1.21.2 screen/window picker passed a numeric tab ID to
+`desktopCapture.chooseDesktopMedia`, whose optional target is a `tabs.Tab`
+object. The picker stream is consumed by the extension-origin offscreen page,
+so the follow-up uses the callback overload without a target tab. The video
+content script now settles pending frame sends when its runtime port disconnects,
+stops the local stream, and does not post a second error to a closed port.
+Mocked regression tests cover the overload, picker cancellation, port
+disconnect, and synchronous disconnected-port exception. These fixes are not
+released and have not received interactive Chrome validation.
+
+`Extension context invalidated` usually means the unpacked extension was
+reloaded, disabled, or replaced while old content scripts or promises were
+still active. Once Chrome invalidates that context, it cannot send cleanup
+messages; reload only after stopping capture when possible. If this appears
+without an extension reload/disable, that remains an interactive-browser
+diagnostic to reproduce.
 
 ## Why not Cast
 Chrome only sends to receivers whose identity it can verify against Google's
@@ -197,7 +240,7 @@ a media player and still failing on protected video.
   normalization, expiry, guess lockout, origin restrictions, and revocation.
 - [x] Windows installer workflow verifies native Forwarding-page code
   generation/revocation ([run 46751417249](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46751417249)).
-- [ ] Load and exercise the v0.1.21.1 extension UI in interactive Chrome/Edge;
+- [ ] Load and exercise the v0.1.21.2 extension UI in interactive Chrome/Edge;
   this environment's isolated Chrome launch returned `ERR_FILE_NOT_FOUND`.
 
 Source validation so far: `go vet ./host`, `go test -race ./host`, Node's

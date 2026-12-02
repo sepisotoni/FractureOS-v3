@@ -10,6 +10,14 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.21.3",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Fix Chrome screen/window capture selection and prevent duplicate or disconnected video shares from interrupting active capture.",
+			"Add an optional setting to include website subtitles and overlays when sharing a video.",
+		},
+	},
+	{
 		Version: "v0.1.21.2",
 		Status:  "Prerelease",
 		Changes: []string{
