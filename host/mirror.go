@@ -215,6 +215,31 @@ func openMirrorSink(ctx context.Context, b *Broker, ack, rgb332 bool) (net.Conn,
 	return conn, false, err
 }
 
+func openMirrorSinkForSession(ctx context.Context, b *Broker, ack, rgb332, override bool) (net.Conn, bool, error) {
+	open := func() (net.Conn, bool, error) { return openMirrorSink(ctx, b, ack, rgb332) }
+	if !override {
+		return open()
+	}
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	for {
+		conn, compact, err := open()
+		if err == nil || !strings.Contains(err.Error(), "ERR mirror unavailable") {
+			return conn, compact, err
+		}
+		timer := time.NewTimer(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, false, ctx.Err()
+		case <-deadline.C:
+			timer.Stop()
+			return nil, false, err
+		case <-timer.C:
+		}
+	}
+}
+
 func openMirrorSinkFormat(ctx context.Context, b *Broker, ack, rgb332 bool) (net.Conn, error) {
 	var key [16]byte
 	if _, err := rand.Read(key[:]); err != nil {
@@ -305,11 +330,18 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 			http.Error(w, "POST with a binary mirror stream required", http.StatusUnsupportedMediaType)
 			return
 		}
-		if !b.mirrorMu.TryLock() {
-			http.Error(w, "another mirror stream is active", http.StatusConflict)
+		overrideValue := r.URL.Query().Get("override")
+		if overrideValue != "" && overrideValue != "true" && overrideValue != "false" {
+			http.Error(w, "override must be true or false", http.StatusBadRequest)
 			return
 		}
-		defer b.mirrorMu.Unlock()
+		override := overrideValue == "true"
+		ctx, session, release, err := b.beginMirror(r.Context(), override)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		defer release()
 
 		status, err := b.call("status")
 		var device struct {
@@ -328,21 +360,23 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 			http.Error(w, "update the TomTom for PC-side activation, or open Apps → Mirror on the older build", http.StatusConflict)
 			return
 		}
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-		stop := context.AfterFunc(b.context(), cancel)
+		b.mirrorStats.start(device.Remote)
+		defer b.mirrorStats.stop()
+		stop := context.AfterFunc(b.context(), session.cancel)
 		defer stop()
 
-		sink, compact, err := openMirrorSink(ctx, b, device.Remote, format == "rgb332")
+		sink, compact, err := openMirrorSinkForSession(ctx, b, device.Remote, format == "rgb332", override)
 		if err != nil {
 			http.Error(w, "TomTom mirror receiver could not start: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 		defer sink.Close()
-		b.mirrorStats.start(device.Remote)
-		defer b.mirrorStats.stop()
 		if err = relayMirror(ctx, w, r.Body, sink, device.Remote, compact, &b.mirrorStats); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if session.replaced.Load() {
+			http.Error(w, "screen share replaced by another source", http.StatusConflict)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -575,10 +609,14 @@ func mirrorDialContext(ctx context.Context, network, addr string) (net.Conn, err
 }
 
 func streamMirror(ctx context.Context, c Config, capture func([]byte) error, started func()) error {
-	return streamMirrorWithFormat(ctx, c, capture, started, false)
+	return streamMirrorWithFormatOverride(ctx, c, capture, started, false, false)
 }
 
 func streamMirrorWithFormat(ctx context.Context, c Config, capture func([]byte) error, started func(), rgb332 bool) error {
+	return streamMirrorWithFormatOverride(ctx, c, capture, started, rgb332, false)
+}
+
+func streamMirrorWithFormatOverride(ctx context.Context, c Config, capture func([]byte) error, started func(), rgb332, override bool) error {
 	client, transport, err := hubStreamingClient(c)
 	if err != nil {
 		return err
@@ -594,7 +632,11 @@ func streamMirrorWithFormat(ctx context.Context, c Config, capture func([]byte) 
 	requestCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	trace := &httptrace.ClientTrace{Got100Continue: func() { continueOnce.Do(func() { close(ready) }) }}
-	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(requestCtx, trace), http.MethodPost, strings.TrimRight(c.Hub, "/")+"/api/mirror", reader)
+	target := strings.TrimRight(c.Hub, "/") + "/api/mirror"
+	if override {
+		target += "?override=true"
+	}
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(requestCtx, trace), http.MethodPost, target, reader)
 	if err != nil {
 		return err
 	}

@@ -18,9 +18,10 @@ async function refresh() {
     statusElement.textContent = result.running
       ? `${result.message || "Forwarding"} · ${Number(result.mirror?.fps || 0).toFixed(1)} device FPS`
       : result.busy
-        ? "Busy · another screen share is active. Stop it in the other share first."
+        ? "The TomTom is occupied. Send this tab to review a warning before switching."
         : result.message || "Connected · ready to share";
-    sendButton.disabled = Boolean(result.running || result.busy);
+    sendButton.textContent = result.running ? "Switch to this tab" : "Send this tab";
+    sendButton.disabled = false;
     stopButton.disabled = !result.running;
   } catch (error) {
     statusElement.dataset.state = "offline";

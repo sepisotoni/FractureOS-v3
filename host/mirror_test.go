@@ -14,6 +14,51 @@ import (
 	"time"
 )
 
+func TestBrokerMirrorOverrideRequiresOptInAndReplacesActiveStream(t *testing.T) {
+	broker := &Broker{}
+	firstCtx, first, releaseFirst, err := broker.beginMirror(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err = broker.beginMirror(context.Background(), false); err == nil {
+		t.Fatal("a second stream without override must be rejected")
+	}
+
+	type result struct {
+		ctx     context.Context
+		session *mirrorSession
+		release func()
+		err     error
+	}
+	resultCh := make(chan result, 1)
+	go func() {
+		ctx, session, release, err := broker.beginMirror(context.Background(), true)
+		resultCh <- result{ctx: ctx, session: session, release: release, err: err}
+	}()
+	select {
+	case <-firstCtx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("override did not cancel the active stream")
+	}
+	if !first.replaced.Load() {
+		t.Fatal("active stream was not marked as replaced")
+	}
+	releaseFirst()
+
+	select {
+	case next := <-resultCh:
+		if next.err != nil {
+			t.Fatal(next.err)
+		}
+		if next.ctx == nil || next.session == nil || next.release == nil {
+			t.Fatal("override did not acquire a new active session")
+		}
+		next.release()
+	case <-time.After(time.Second):
+		t.Fatal("override did not wait for the previous stream to finish")
+	}
+}
+
 func TestMirrorTileEncoding(t *testing.T) {
 	dst := make([]byte, mirrorMaxPacket)
 	current := make([]byte, mirrorPixelBytes)
@@ -76,6 +121,9 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 	env.dev.mu.Unlock()
 	if code, _ := hubDo(t, env, "POST", "/api/mirror", "", "application/octet-stream", ""); code != http.StatusUnauthorized {
 		t.Fatalf("missing authentication returned %d", code)
+	}
+	if code, _ := hubDo(t, env, "POST", "/api/mirror?override=maybe", hubToken, "application/octet-stream", ""); code != http.StatusBadRequest {
+		t.Fatalf("malformed override flag must be rejected, got %d", code)
 	}
 	c, err := readConfig()
 	if err != nil {

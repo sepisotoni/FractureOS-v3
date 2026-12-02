@@ -125,12 +125,25 @@ async function setShareError(error) {
 async function sharePreflight() {
   const result = await api("/preflight");
   if (result.error) throw new Error(result.error);
-  if (result.busy) throw new Error("Screen forwarding is already active. Stop the other share first.");
+  return Boolean(result.busy);
 }
 
-async function startHost(detail, format) {
+async function openOverridePrompt(share) {
+  const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const key = `overridePrompt:${id}`;
+  await chrome.storage.session.set({ [key]: share });
+  try {
+    await chrome.tabs.create({ url: chrome.runtime.getURL(`override.html?id=${encodeURIComponent(id)}`) });
+  } catch (error) {
+    await chrome.storage.session.remove(key);
+    throw new Error(`Could not open the confirmation window: ${extensionError(error)}`);
+  }
+}
+
+async function startHost(detail, format, override) {
   const query = new URLSearchParams({ detail });
   if (format) query.set("format", format);
+  if (override) query.set("override", "true");
   await api(`/start?${query}`, "POST");
 }
 
@@ -147,19 +160,26 @@ async function sendOffscreen(message) {
   return chrome.runtime.sendMessage({ target: "offscreen", ...message });
 }
 
-async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
+async function startCapture(tabId, streamIdProvider, captureSource = "tab", override = false) {
   if (startingShare) throw new Error("A Chrome share is already starting.");
   startingShare = true;
   let hostStarted = false;
-  let alreadyActive = false;
+  let preserveExisting = false;
   try {
     if (await restoreActiveShare()) {
-      alreadyActive = true;
-      throw new Error("A Chrome share is already active.");
+      if (!override) {
+        preserveExisting = true;
+        await openOverridePrompt({ mode: captureSource, tabId });
+        return;
+      }
+      await stopShare();
     }
-    const streamId = await streamIdPromise;
+    if (!override && await sharePreflight()) {
+      await openOverridePrompt({ mode: captureSource, tabId });
+      return;
+    }
+    const streamId = await (typeof streamIdProvider === "function" ? streamIdProvider() : streamIdProvider);
     const settings = await extensionSettings();
-    await sharePreflight();
     await ensureOffscreen();
     const prepared = await sendOffscreen({
       type: "PREPARE_CAPTURE",
@@ -178,7 +198,7 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
     if (captureSource === "tab") {
       await chrome.scripting.executeScript({ target: { tabId }, files: ["cursor-content.js"] });
     }
-    await startHost(settings.detail);
+    await startHost(settings.detail, "", override);
     hostStarted = true;
     await setActiveShare({ mode: captureSource, tabId });
     await chrome.storage.session.remove("shareError");
@@ -187,7 +207,7 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
     const started = await sendOffscreen({ type: "BEGIN_CAPTURE" });
     if (!started?.ok) throw new Error(started?.error || "Could not start sending capture frames.");
   } catch (error) {
-    if (!alreadyActive) {
+    if (!preserveExisting) {
       await sendOffscreen({ type: "STOP" }).catch(() => {});
       if (captureSource === "tab") {
         await chrome.tabs.sendMessage(tabId, { type: "STOP_CURSOR" }).catch(() => {});
@@ -207,15 +227,15 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
   }
 }
 
-function startDesktopCapture(tabId) {
-  const streamIdPromise = new Promise((resolve) => {
+function startDesktopCapture(tabId, override = false) {
+  const streamIdProvider = () => new Promise((resolve) => {
     // The stream is consumed by the extension's offscreen page, not a tab-origin frame.
     chrome.desktopCapture.chooseDesktopMedia(["screen", "window"], resolve);
   }).then((streamId) => {
     if (!streamId) throw new Error("Screen or window selection was cancelled.");
     return streamId;
   });
-  return startCapture(tabId, streamIdPromise, "desktop");
+  return startCapture(tabId, streamIdProvider, "desktop", override);
 }
 
 async function installVideoCapture() {
@@ -236,15 +256,23 @@ async function installVideoCapture() {
   }
 }
 
-async function startVideo(tabId, frameId, srcUrl) {
+async function startVideo(tabId, frameId, srcUrl, override = false) {
   if (startingShare) throw new Error("A Chrome share is already starting.");
   startingShare = true;
   let hostStarted = false;
-  let alreadyActive = false;
+  let preserveExisting = false;
   try {
     if (await restoreActiveShare()) {
-      alreadyActive = true;
-      throw new Error("A Chrome share is already active.");
+      if (!override) {
+        preserveExisting = true;
+        await openOverridePrompt({ mode: "video", tabId, frameId, srcUrl });
+        return;
+      }
+      await stopShare();
+    }
+    if (!override && await sharePreflight()) {
+      await openOverridePrompt({ mode: "video", tabId, frameId, srcUrl });
+      return;
     }
     await installVideoCapture();
     await chrome.scripting.executeScript({
@@ -252,10 +280,9 @@ async function startVideo(tabId, frameId, srcUrl) {
       files: ["capture-core.js", "video-content.js"]
     });
     const settings = await extensionSettings();
-    await sharePreflight();
     const prepared = await chrome.tabs.sendMessage(tabId, { type: "PREPARE_VIDEO", srcUrl }, { frameId });
     if (!prepared?.ok) throw new Error(prepared?.error || "Right-click a video element to send it.");
-    await startHost(settings.detail, settings.detail === "exact" ? "rgb565" : "rgb332");
+    await startHost(settings.detail, settings.detail === "exact" ? "rgb565" : "rgb332", override);
     hostStarted = true;
     await setActiveShare({ mode: "video", tabId, frameId });
     await chrome.storage.session.remove("shareError");
@@ -267,7 +294,7 @@ async function startVideo(tabId, frameId, srcUrl) {
     }, { frameId });
     if (!started?.ok) throw new Error(started?.error || "Could not start capturing the video.");
   } catch (error) {
-    if (!alreadyActive) {
+    if (!preserveExisting) {
       await chrome.tabs.sendMessage(tabId, { type: "STOP_VIDEO" }, { frameId }).catch(() => {});
       if (hostStarted) {
         await api("/stop", "POST").catch(() => {});
@@ -292,10 +319,12 @@ function getTabCaptureStreamId(tabId) {
   }
 }
 
-async function startVideoFromMenu(tabId, frameId, srcUrl) {
+async function startVideoFromMenu(tabId, frameId, srcUrl, override = false) {
   const streamIdResult = getTabCaptureStreamId(tabId);
   const settings = await extensionSettings();
-  if (settings.includeCaptions !== true) return startVideo(tabId, frameId, srcUrl);
+  if (settings.includeCaptions !== true) {
+    return override ? startVideo(tabId, frameId, srcUrl, true) : startVideo(tabId, frameId, srcUrl);
+  }
 
   const result = await streamIdResult;
   if (result.error) {
@@ -304,7 +333,7 @@ async function startVideoFromMenu(tabId, frameId, srcUrl) {
   if (typeof result.streamId !== "string" || !result.streamId) {
     throw new Error("Chrome did not provide a tab capture ID. Check tab-capture permissions and retry.");
   }
-  return startCapture(tabId, Promise.resolve(result.streamId), "tab");
+  return startCapture(tabId, Promise.resolve(result.streamId), "tab", override);
 }
 
 async function stopShare() {
@@ -403,13 +432,56 @@ async function disconnectExtension() {
   };
 }
 
+function overridePromptKey(id) {
+  if (typeof id !== "string" || !/^[0-9]+-[0-9a-f]+$/.test(id)) {
+    throw new Error("This stream-switch request is invalid or has expired.");
+  }
+  return `overridePrompt:${id}`;
+}
+
+function isOverridePage(sender) {
+  return sender.id === chrome.runtime.id &&
+    typeof sender.url === "string" &&
+    sender.url.startsWith(chrome.runtime.getURL("override.html"));
+}
+
+async function handleOverridePrompt(message, sender) {
+  if (!isOverridePage(sender)) throw new Error("Only the FractureOS confirmation page can switch an active stream.");
+  const key = overridePromptKey(message.id);
+  const saved = await chrome.storage.session.get(key);
+  const share = saved[key];
+  if (!share || !["tab", "desktop", "video"].includes(share.mode) || !Number.isInteger(share.tabId)) {
+    throw new Error("This stream-switch request has expired. Start sharing again.");
+  }
+  if (message.type === "GET_OVERRIDE_PROMPT") return { ok: true, mode: share.mode };
+  if (message.type === "CANCEL_OVERRIDE") {
+    await chrome.storage.session.remove(key);
+    return { ok: true };
+  }
+  if (message.type !== "CONFIRM_OVERRIDE") throw new Error("Unknown stream-switch action.");
+  if (share.mode === "desktop") {
+    await startDesktopCapture(share.tabId, true);
+  } else if (share.mode === "video") {
+    await startVideoFromMenu(share.tabId, share.frameId, share.srcUrl, true);
+  } else {
+    await startCapture(
+      share.tabId,
+      () => chrome.tabCapture.getMediaStreamId({ targetTabId: share.tabId }),
+      "tab",
+      true
+    );
+  }
+  await chrome.storage.session.remove(key);
+  return { ok: true };
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab?.id) return;
   let start;
   try {
     switch (info.menuItemId) {
       case TAB_MENU:
-        start = startCapture(tab.id, chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }));
+        start = startCapture(tab.id, () => chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }));
         break;
       case VIDEO_MENU:
         start = startVideoFromMenu(tab.id, info.frameId || 0, info.srcUrl);
@@ -463,6 +535,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === "DISCONNECT" && sender.id === chrome.runtime.id) {
     disconnectExtension().then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
+    return true;
+  }
+  if (["GET_OVERRIDE_PROMPT", "CONFIRM_OVERRIDE", "CANCEL_OVERRIDE"].includes(message?.type)) {
+    handleOverridePrompt(message, sender).then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
     return true;
   }
   if (message?.type === "STOP_VIDEO" && sender.id === chrome.runtime.id && activeShare?.mode === "video") {

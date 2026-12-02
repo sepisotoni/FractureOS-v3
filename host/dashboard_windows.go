@@ -1002,7 +1002,38 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 						source.crop = crop
 						source.title += " region"
 					}
-					forwarding.start(c, source, checked(4033))
+					checkCtx, cancel := context.WithTimeout(windowCtx, 3*time.Second)
+					raw, checkErr := hubRequestContext(checkCtx, c, "/api/mirror/stats", struct{}{})
+					cancel()
+					if checkErr != nil {
+						mu.Lock()
+						message = "Could not check whether the TomTom is occupied: " + checkErr.Error()
+						mu.Unlock()
+						invalidate()
+						return 0
+					}
+					var report mirrorReport
+					if err := json.Unmarshal([]byte(raw), &report); err != nil {
+						mu.Lock()
+						message = "Could not check whether the TomTom is occupied: " + err.Error()
+						mu.Unlock()
+						invalidate()
+						return 0
+					}
+					override := false
+					if report.Active {
+						choice, _, _ := user32.NewProc("MessageBoxW").Call(
+							wnd,
+							uintptr(unsafe.Pointer(wide("The TomTom is already showing another stream. If you continue, that share will stop and this one will replace it.\n\nDo you want to switch?"))),
+							uintptr(unsafe.Pointer(wide("Replace current screen share?"))),
+							4|0x30|0x100,
+						)
+						if choice != 6 {
+							return 0
+						}
+						override = true
+					}
+					forwarding.start(c, source, checked(4033), override)
 					updateForwardingButtons()
 				}
 			case 4035:

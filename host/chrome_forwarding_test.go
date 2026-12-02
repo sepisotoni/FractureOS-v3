@@ -82,6 +82,7 @@ func TestChromeFrameStoreKeepsOnlyNewestFrame(t *testing.T) {
 func newTestChromeSession(stream func(context.Context, func([]byte) error, func()) error) *chromeSession {
 	s := newChromeSession(context.Background())
 	s.stream = stream
+	s.streamOverride = nil
 	s.hubStats = func(context.Context) (mirrorReport, error) { return mirrorReport{Active: true, FPS: 24}, nil }
 	return s
 }
@@ -370,6 +371,35 @@ func TestChromeMuxAuthAndFrameValidation(t *testing.T) {
 	if rec := chromeRequest(mux, "POST", "/frame", "secret", chromeTestFrame(1, 2, 3)); rec.Code != http.StatusConflict {
 		t.Fatalf("frames after stop must be refused, got %d", rec.Code)
 	}
+}
+
+func TestChromeMuxRequiresValidOverrideAndPassesConfirmedOverride(t *testing.T) {
+	session := newTestChromeSession(func(ctx context.Context, capture func([]byte) error, started func()) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	overrides := make(chan bool, 1)
+	session.streamOverride = func(ctx context.Context, capture func([]byte) error, started func(), override bool) error {
+		overrides <- override
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	mux := newChromeMux("secret", session, func() {})
+	if rec := chromeRequest(mux, "POST", "/start?override=maybe", "secret", nil); rec.Code != http.StatusBadRequest {
+		t.Fatalf("malformed override flag must be rejected, got %d", rec.Code)
+	}
+	if rec := chromeRequest(mux, "POST", "/start?override=true", "secret", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("confirmed override start failed: %d %s", rec.Code, rec.Body.String())
+	}
+	select {
+	case override := <-overrides:
+		if !override {
+			t.Fatal("confirmed override was not passed to the mirror stream")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("override stream did not start")
+	}
+	session.stop()
 }
 
 func TestChromeSessionFeedsNewestFrameIntoMirrorStream(t *testing.T) {
