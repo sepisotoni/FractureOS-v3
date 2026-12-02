@@ -10,6 +10,13 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.21.4",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Replace an active TomTom screen share from Windows or Chrome after confirming; canceling keeps the current share running.",
+		},
+	},
+	{
 		Version: "v0.1.21.3",
 		Status:  "Prerelease",
 		Changes: []string{

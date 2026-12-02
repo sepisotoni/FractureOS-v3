@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FractureOS - Send to TomTom",
-  "version": "0.1.21.3",
+  "version": "0.1.21.4",
   "description": "Send a Chrome screen, tab, or video to a paired FractureOS TomTom.",
   "minimum_chrome_version": "116",
   "icons": {
