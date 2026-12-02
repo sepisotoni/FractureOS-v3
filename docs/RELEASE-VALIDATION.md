@@ -7,7 +7,7 @@ passed. PR/merge and publication are pending.**
   plus changelog), `gofmt -l host` (no output), `go vet ./host`,
   `go test -race ./host`, and `go test ./host -run 'Version|Update'`.
 - Passed: Linux and Windows host cross-builds for amd64 and arm64,
-  `sh tools/build-device.sh` (ARMv5 device payload), and the 17 Chrome
+  `sh tools/build-device.sh` (ARMv5 device payload), and the 19 Chrome
   extension/capture-core Node tests. JavaScript syntax checks and
   `git diff --check` also pass.
 - Passed: [Windows installer workflow 46783777704](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46783777704)
@@ -29,10 +29,11 @@ passed. PR/merge and publication are pending.**
   invalidated.
 
 The candidate includes the corrected desktop-capture picker overload,
-video-frame cleanup when its runtime port disconnects, and an opt-in
-whole-tab route for video sharing to include website subtitles and overlays.
-Video-element capture remains the default. These fixes have mock/regression
-coverage but no live Chrome validation.
+video-frame cleanup when its runtime port disconnects, and guards so a
+rejected second share attempt cannot tear down an active capture. It also adds
+an opt-in whole-tab route for video sharing to include website subtitles and
+overlays. Video-element capture remains the default. These fixes have
+mock/regression coverage but no live Chrome validation.
 
 # v0.1.21.2 published prerelease follow-up — 2026-12-02
 
@@ -118,9 +119,9 @@ published.** This record applies only to `release/v0.1.21.2`.
 - For the compact path, a branch-built v0.1.21.2 hub and ARMv5 app ran in
   suffixed slot `v0.1.21.2-rgb332-test`. At a 15 FPS synthetic full-screen
   change interval, each mode ran for 20.05 seconds: RGB565 delivered 106
-  device-acknowledged frames at 6.18 FPS and 16,345,836 bytes total
-  (154,206 bytes/frame); RGB332 delivered 164 frames at 10.58 FPS and
-  12,694,584 bytes total (77,406 bytes/frame). This is a 71% measured FPS
+  device-acknowledged frames at 5.29 FPS and 16,345,836 bytes total
+  (154,206 bytes/frame); RGB332 delivered 164 frames at 8.18 FPS and
+  12,694,584 bytes total (77,406 bytes/frame). This is a 55% full-interval FPS
   increase and approximately half the per-frame payload, but still below the
   15 FPS target. The test image was a full-screen changing solid color, not
   real video.

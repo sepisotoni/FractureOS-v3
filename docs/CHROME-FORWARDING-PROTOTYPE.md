@@ -80,13 +80,13 @@ legacy acknowledged RGB565 command.
 
 On 2026-12-02, a branch-built v0.1.21.2 hub and the physical TomTom were tested
 with a synthetic full-screen color change at a 15 FPS capture interval. Over
-20.05 seconds per mode, the device acknowledged 106 RGB565 frames at 6.18 FPS
-(154,206 bytes/frame) and 164 RGB332 frames at 10.58 FPS (77,406 bytes/frame).
-The compact path improved device-confirmed FPS by 71% and halved payload size,
-but did not reach 15 FPS. This was not a real video, browser, or Windows capture
-test. No "Send loop to hub" timing was recorded in this short protocol test, so
-these FPS counts do not provide a compact-mode send-loop or capture-to-display
-latency measurement. The real v0.1.20.1 device also rejected the compact
+20.05 seconds per mode, the device acknowledged 106 RGB565 frames at 5.29 FPS
+(154,206 bytes/frame) and 164 RGB332 frames at 8.18 FPS (77,406 bytes/frame).
+The compact path improved full-interval device-confirmed FPS by 55% and halved
+payload size, but did not reach 15 FPS. This was not a real video, browser, or Windows
+capture test. No "Send loop to hub" timing was recorded in this short protocol
+test, so these FPS counts do not provide a compact-mode send-loop or
+capture-to-display latency measurement. The real v0.1.20.1 device also rejected the compact
 negotiation and successfully displayed an acknowledged RGB565 fallback frame.
 
 The compact decoder and temporary deployment were tested in slot

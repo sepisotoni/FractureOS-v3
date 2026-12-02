@@ -5,10 +5,10 @@
 The release candidate adds negotiated RGB332 output for video-element shares in
 Balanced/Fast detail; Exact and unsupported devices stay on RGB565. A
 branch-built v0.1.21.2 hub and a suffixed device test slot sent synthetic
-full-screen changes through the physical TomTom: 106 RGB565 frames at 6.18 FPS
-and 154,206 bytes/frame, versus 164 RGB332 frames at 10.58 FPS and 77,406
-bytes/frame over 20.05 seconds per mode. The 71% throughput gain is useful but
-still below the 15 FPS input target. A real v0.1.20.1 device rejected the
+full-screen changes through the physical TomTom: 106 RGB565 frames at 5.29 FPS
+and 154,206 bytes/frame, versus 164 RGB332 frames at 8.18 FPS and 77,406
+bytes/frame over 20.05 seconds per mode. The 55% full-interval throughput gain
+is useful but still below the 15 FPS input target. A real v0.1.20.1 device rejected the
 compact command and displayed an acknowledged RGB565 fallback frame.
 
 The test slot was removed from the active path, v0.1.20.1 restored, and its
