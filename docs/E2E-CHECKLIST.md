@@ -1,5 +1,19 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## v0.1.21.5 candidate — 2026-12-03
+
+| Area | Result | Evidence |
+|---|---|---|
+| Release, Go and device | Pass | Version consistency, formatting, Go vet and race tests, updater tests, four host cross-builds, six Python tests, ARMv5 build and eight native preview comparisons. |
+| Chrome extension | Pass (automated) | 29 tests, including replacement warning order, stale capture events and recovery across same-page episode transitions. |
+| Windows dashboard and Inno Setup | Pass (Windows CI) | [Run 46991320485](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46991320485) at source commit `d1da52b` built both architectures, exercised native capture and pairing, and verified installation over v0.1.21.4, the staged updater, settings preservation and uninstall. The two dashboard screenshots were inspected for the original overlap and clipped labels. |
+| Web dashboard | Pass (HTTP/API) | The candidate Linux binary served the page and returned HTTP 200 for configuration, changelog, integrations and wallpaper while connected to the installed hub. The changelog returned v0.1.21.5. |
+| Candidate packages | Pass | Both Windows installer hashes matched CI and all eight local release manifest entries passed. Both portable Windows ZIPs contain device deployment tools. |
+| Performance | Pass (local benchmark) | Host frame processing showed no slowdown compared with v0.1.21.4. See [performance details](RELEASE-VALIDATION.md). |
+| Physical TomTom and interactive Chrome | Pending | Candidate hardware deployment, visual output, and real episode changes remain to be checked. The previous live observation used the published v0.1.21.4 hub. |
+| Public update and installed hub upgrade | Pending publication | Windows CI covered a local setup upgrade. The public Update button, matching public device-tools retrieval, and installed Linux hub upgrade require published candidate assets. |
+
+
 ## v0.1.21.4 confirmed stream replacement prerelease — 2026-12-02
 
 | Area | Result | Evidence / limitation |
