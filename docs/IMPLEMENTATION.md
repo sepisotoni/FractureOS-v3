@@ -3,9 +3,10 @@
 Candidate `release/v0.1.21.3` includes the Chrome desktop picker signature
 correction, cleanup for video-frame sends when the runtime port disconnects,
 and an opt-in whole-tab capture route for website subtitles and overlays.
-Video-element capture remains the default. Local release checks and mock
-regression tests pass; Windows installer/packaging and interactive Chrome
-validation are still pending. See [release validation](RELEASE-VALIDATION.md).
+Video-element capture remains the default. Local checks, Windows installer
+workflow and package checksums pass; PR/merge and publication plus interactive
+Chrome validation are still pending. See
+[release validation](RELEASE-VALIDATION.md).
 
 # Screen and audio forwarding for planned v0.1.20.1
 

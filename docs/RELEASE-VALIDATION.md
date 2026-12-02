@@ -1,7 +1,7 @@
 # v0.1.21.3 release-candidate validation — 2026-12-02
 
-Status: **local verification passed; Windows installer workflow and release
-packaging are pending. Not published.**
+Status: **local verification, Windows installer workflow and release packaging
+passed. PR/merge and publication are pending.**
 
 - Passed: `python3 tools/release.py check` (0.1.21.3 consistent in 16 places
   plus changelog), `gofmt -l host` (no output), `go vet ./host`,
@@ -10,9 +10,16 @@ packaging are pending. Not published.**
   `sh tools/build-device.sh` (ARMv5 device payload), and the 17 Chrome
   extension/capture-core Node tests. JavaScript syntax checks and
   `git diff --check` also pass.
-- Pending: Windows installer workflow must build both Inno Setup installers
-  and renderer DLLs; downloaded artifacts still need packaging and
-  `sha256sum -c SHA256SUMS`.
+- Passed: [Windows installer workflow 46783777704](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46783777704)
+  built amd64/arm64 installers and renderer DLLs, exercised the installer,
+  dashboards, settings retention, update helper and uninstaller. The two
+  setup artifact checksums passed. `tools/package-release.py` generated the
+  four platform packages, both setup executables, extension ZIP and
+  `build-info.json`; all eight entries in `build/release/SHA256SUMS` passed.
+- Pending after publication: the public previous-app **Update FractureOS**
+  workflow, re-download and verification of public setup hashes, and the Linux
+  hub update/dashboard check. These cannot be completed before the candidate
+  tag and assets are published.
 - Not tested: interactive Chrome capture, screen/window picker behavior in
   Chrome, subtitle visibility, protected-video behavior, cursor display,
   capture-to-TomTom latency, or extension reload lifecycle. The available

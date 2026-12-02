@@ -1,6 +1,6 @@
 # FractureOS v3 task board
 
-Status: v0.1.20.3 remains the latest stable release; v0.1.21.2 is the latest published prerelease. Candidate v0.1.21.3 is on `release/v0.1.21.3` and includes the Chrome screen/window picker and video-port cleanup fixes plus optional subtitle capture. Local release checks, four host cross-builds and the ARMv5 device build pass. Windows installer artifacts, release packaging, checksums and publication remain pending. Interactive Chrome capture and display latency remain unverified. A post-release review also found a mirror sink/acknowledgement error-reporting issue to fix. See [release validation](docs/RELEASE-VALIDATION.md).
+Status: v0.1.20.3 remains the latest stable release; v0.1.21.2 is the latest published prerelease. Candidate v0.1.21.3 is on `release/v0.1.21.3` and includes the Chrome screen/window picker and video-port cleanup fixes plus optional subtitle capture. Local release checks, four host cross-builds, the ARMv5 device build, the Windows installer workflow and all eight package checksums pass. PR/merge and publication remain pending; public in-app update and Linux hub checks follow publication. Interactive Chrome capture and display latency remain unverified. A post-release review also found a mirror sink/acknowledgement error-reporting issue to fix. See [release validation](docs/RELEASE-VALIDATION.md).
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 
@@ -140,7 +140,7 @@ The P-series checkboxes below describe complete target modules. Initial implemen
 
 ## Current handoff
 
-v0.1.20.3 remains stable; v0.1.21.2 is the latest published prerelease on merge commit `e3d640549f3890e423768b3ba1064e1ae3675d91`. Candidate v0.1.21.3 is on `release/v0.1.21.3`; local release checks, extension regression tests, Linux/Windows amd64/arm64 builds and the ARMv5 device build passed. Windows installer builds, final package checksums, publication, and the post-publication updater/hub checks remain pending.
+v0.1.20.3 remains stable; v0.1.21.2 is the latest published prerelease on merge commit `e3d640549f3890e423768b3ba1064e1ae3675d91`. Candidate v0.1.21.3 is on `release/v0.1.21.3`; local checks, extension tests, four host cross-builds, the ARMv5 device build, Windows installer workflow 46783777704 and all eight package checksums passed. PR/merge, publication and post-publication updater/hub checks remain pending.
 
 The public device payload is active in TomTom slot `v0.1.21.2`. Its settings SHA-256 remains `7c73078a84cb839a8734aad39a4e32033ab95e85a8b8943d3aac09f904461736`; the deployment backup is under `~/.local/share/fracture-v3/backups/20261201T233229Z-c13f59`, with the original startup saved on-device as `/mnt/sdcard/fracture-v3/stock-start.sh`. The latest hub status query showed `link_live=true` and `mirror_active=true`; this session did not start or stop the active share, so it is not controlled capture evidence.
 
