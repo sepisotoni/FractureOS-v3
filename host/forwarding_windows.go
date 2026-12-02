@@ -52,12 +52,13 @@ func (f *windowsForwarding) stopAndWait() {
 	}
 }
 
-func (f *windowsForwarding) start(conf Config, source windowsMirrorSource, record bool) {
+func (f *windowsForwarding) start(conf Config, source windowsMirrorSource, record bool, takeOver ...bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.state.running {
 		return
 	}
+	override := len(takeOver) != 0 && takeOver[0]
 	ctx, cancel := context.WithCancel(f.ctx)
 	f.cancel = cancel
 	done := make(chan struct{})
@@ -65,11 +66,11 @@ func (f *windowsForwarding) start(conf Config, source windowsMirrorSource, recor
 	f.state = windowsForwardingState{running: true, message: "Connecting to the TomTom…"}
 	go func() {
 		defer close(done)
-		f.run(ctx, cancel, conf, source, record)
+		f.run(ctx, cancel, conf, source, record, override)
 	}()
 }
 
-func (f *windowsForwarding) run(ctx context.Context, cancel context.CancelFunc, conf Config, source windowsMirrorSource, record bool) {
+func (f *windowsForwarding) run(ctx context.Context, cancel context.CancelFunc, conf Config, source windowsMirrorSource, record, override bool) {
 	var recorder *mirrorRecording
 	if record {
 		home, err := os.UserHomeDir()
@@ -115,11 +116,11 @@ func (f *windowsForwarding) run(ctx context.Context, cancel context.CancelFunc, 
 			}
 		}
 	}()
-	err := mirrorSourceStream(ctx, conf, source, recorder, func() {
+	err := mirrorSourceStreamWithOverride(ctx, conf, source, recorder, func() {
 		f.mu.Lock()
 		f.state.message = "Sharing " + source.title
 		f.mu.Unlock()
-	})
+	}, override)
 	cancel()
 	<-done
 	reportCtx, end := context.WithTimeout(f.ctx, time.Second)

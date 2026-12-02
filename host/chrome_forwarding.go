@@ -594,11 +594,12 @@ func (s *chromeFrameStore) snapshot() (frames uint64, fps, avgMS, maxMS float64)
 }
 
 type chromeSession struct {
-	ctx      context.Context
-	store    chromeFrameStore
-	stream   func(ctx context.Context, capture func([]byte) error, started func()) error
-	hubStats func(ctx context.Context) (mirrorReport, error)
-	rgb332   bool
+	ctx            context.Context
+	store          chromeFrameStore
+	stream         func(ctx context.Context, capture func([]byte) error, started func()) error
+	streamOverride func(ctx context.Context, capture func([]byte) error, started func(), override bool) error
+	hubStats       func(ctx context.Context) (mirrorReport, error)
+	rgb332         bool
 
 	mu      sync.Mutex
 	running bool
@@ -616,6 +617,13 @@ func newChromeSession(ctx context.Context) *chromeSession {
 			return err
 		}
 		return streamMirrorWithFormat(ctx, conf, capture, started, s.rgb332)
+	}
+	s.streamOverride = func(ctx context.Context, capture func([]byte) error, started func(), override bool) error {
+		conf, err := readConfig()
+		if err != nil {
+			return err
+		}
+		return streamMirrorWithFormatOverride(ctx, conf, capture, started, s.rgb332, override)
 	}
 	s.hubStats = func(ctx context.Context) (mirrorReport, error) {
 		var report mirrorReport
@@ -648,6 +656,13 @@ func (s *chromeSession) isRunning() bool {
 }
 
 func (s *chromeSession) start(tolerance int, rgb332 bool) error {
+	return s.startWithOverride(tolerance, rgb332, false)
+}
+
+func (s *chromeSession) startWithOverride(tolerance int, rgb332, override bool) error {
+	if override {
+		s.stop()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running {
@@ -663,12 +678,19 @@ func (s *chromeSession) start(tolerance int, rgb332 bool) error {
 	s.message = "Connecting to the TomTom…"
 	go func() {
 		defer close(done)
-		err := s.stream(ctx, func(dest []byte) error { return s.store.take(ctx, dest) }, func() {
+		capture := func(dest []byte) error { return s.store.take(ctx, dest) }
+		started := func() {
 			s.mu.Lock()
 			s.live = true
 			s.message = "Forwarding the Chrome tab"
 			s.mu.Unlock()
-		})
+		}
+		var err error
+		if s.streamOverride != nil {
+			err = s.streamOverride(ctx, capture, started, override)
+		} else {
+			err = s.stream(ctx, capture, started)
+		}
 		cancel()
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -770,7 +792,12 @@ func newChromeMuxWithToken(token func() (string, error), s *chromeSession, touch
 			http.Error(w, "unsupported mirror format", http.StatusBadRequest)
 			return
 		}
-		if err := s.start(chromeTolerance(r.URL.Query().Get("detail")), format == "rgb332"); err != nil {
+		override := r.URL.Query().Get("override")
+		if override != "" && override != "true" && override != "false" {
+			http.Error(w, "override must be true or false", http.StatusBadRequest)
+			return
+		}
+		if err := s.startWithOverride(chromeTolerance(r.URL.Query().Get("detail")), format == "rgb332", override == "true"); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
