@@ -25,27 +25,40 @@ as `8fec8e6ea527b90a0f44615061c55e727ce353e2`.
   reopened the app, preserved the configured connection fields, and verified
   retrieval of the matching device-tools ZIP. The automated fixture does not
   cover every real-user preference (face, hour-only, timeout, integrations).
-- Not tested: Linux hub upgrade/dashboard. No live service restart was
-  attempted; earlier device evidence reported an active mirror share. The hub
-  check must wait until it can be done without disrupting an owner's share.
-- Not tested: real Chrome or Windows capture/confirmation, physical TomTom
-  replacement, measured FPS/latency, or a long-duration share. No share was
-  started or stopped for this release validation.
-- Stable promotion is deferred until the hub/dashboard and physical
-  replacement checks are complete.
-
-## Read-only live-state follow-up — 2026-12-02
-
-- The user service `fracture-v3.service` is active. Its process is running
-  `/home/sepisotoni/.local/share/fracture-v3/releases/v0.1.21.2/bin/fracture`.
-- A read-only Telnet `control.sh status` query reports TomTom version
-  `0.1.21.2`, `link_live=true`, and `mirror_active=true`.
-- No hub upgrade/restart, device deployment, or stream replacement was
-  attempted: any of these could interrupt the active share.
-- The hub API listener's `/` path returned HTTP 404. This listener does not
-  serve the web dashboard; `fracture web` starts a separate loopback UI. The
-  actual web UI was not launched, so this response is not a dashboard failure
-  result and the protocol's no-hub-404 dashboard check remains outstanding.
+- Passed after the owner confirmed the existing stream was idle and authorized
+  takeover testing: the published Linux v0.1.21.4 installer upgraded the
+  managed hub and restarted its service. A pre-upgrade backup of the config and
+  service unit is under
+  `~/.local/share/fracture-v3/backups/pre-v0.1.21.4-hub-upgrade-20261202T153541`.
+  The first pre-upgrade status query still reported `mirror_active=true`;
+  after the authorized service restart the device was idle before the
+  controlled test.
+  The host config SHA-256 remained
+  `99bf39e48eaa98a664dfa9b275731ca701752d56ce927393809ea8a677ebe346`.
+  The device itself was not upgraded and remains v0.1.21.2.
+- Passed: the local settings page returned HTTP 200. Its authenticated,
+  read-only `/config`, `/changelog`, `/integrations`, `/wallpaper` and
+  `/command` status routes all returned HTTP 200 through the updated hub; the
+  changelog includes v0.1.21.4. No hub 404 was observed. Browser rendering was
+  not confirmed: Chrome DevTools could not attach and the headless Chrome
+  attempt timed out. The hub API root 404 is expected and is not the dashboard.
+- Passed: a synthetic two-source replacement test ran through two independent
+  `fracture chrome --no-open` local backends to the actual TomTom. Initial
+  device check after the hub restart showed `mirror_active=false`,
+  `link_live=true`. First source: 18 synthetic RGB565 frames submitted, 12
+  device acknowledgements, 1,850,724 bytes. Second source preflight saw the
+  occupied stream; a normal, unconfirmed start was rejected while the first
+  source stayed live. Sending the explicit override stopped the first and
+  started the replacement: 25 frames submitted, 11 device acknowledgements,
+  1,696,482 bytes. The sample's rolling device FPS was 3.50 and average host
+  send loop was 33.33 ms. Stopping the replacement returned
+  `mirror_active=false`, `link_live=true`.
+- Not tested: actual browser `getDisplayMedia` capture, visual inspection of
+  frames on the TomTom, interactive confirmation in Chrome/Windows, measured
+  capture-to-display lag, real-video FPS, or a 10+ minute share. Synthetic
+  transport acknowledgements are not visual or latency evidence.
+- v0.1.21.4 remains a prerelease. Interactive browser/Windows capture,
+  visual-quality and real-video latency remain unverified.
 
 # v0.1.21.3 release-candidate validation — 2026-12-02
 
