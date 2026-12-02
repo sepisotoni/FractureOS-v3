@@ -5,8 +5,8 @@ Install
 2. In Chrome or Edge, open the browser's Extensions page and enable Developer
    mode. Choose "Load unpacked" and select the extracted folder containing
    manifest.json.
-3. Keep the FractureOS Windows app running. Open its Forwarding page and choose
-   "Generate code".
+3. Keep the FractureOS Windows app running. Open Forwarding, choose "Chrome extension
+   pairing…", and then choose "Generate code".
 4. Open this extension's Pairing and settings page, enter the displayed
    one-time code, and choose "Pair extension". The code expires after five
    minutes and is used only once.

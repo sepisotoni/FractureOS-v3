@@ -1,5 +1,7 @@
 # FractureOS v3 task board
 
+The v0.1.21.5 release candidate includes forwarding and pairing UI fixes, same-page episode recovery, rediscovery of a paired hub, and stream disconnect reporting. See the [candidate validation](docs/RELEASE-VALIDATION.md).
+
 Status: v0.1.20.3 remains the latest stable release; v0.1.21.4 is the latest published prerelease, merged in PR #21 at `8fec8e6`. Confirmed stream replacement is included. Release checks, four host cross-builds, the ARMv5 device build, Windows installer workflow, all eight public package checksums and the v0.1.21.3-to-v0.1.21.4 Windows Update workflow pass. The Linux hub now runs v0.1.21.4; the connected TomTom remains v0.1.21.2 with settings unchanged. A synthetic stream takeover reached and was acknowledged by the physical TomTom; see [release validation](docs/RELEASE-VALIDATION.md) for counts and limitations. Actual Chrome capture, visual confirmation, capture-to-display latency and a long video soak remain unverified. A post-release review also found a mirror sink/acknowledgement error-reporting issue to fix.
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
@@ -233,6 +235,8 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 
 ## Feature backlog
 
+- [ ] Complete first-time PC ↔ hub pairing and hub/PC ↔ TomTom pairing with a time-limited, user-enabled TomTom Settings flow. Paired-hub rediscovery is implemented locally for the Windows app using the saved TLS certificate pin; it does not provision credentials or authenticate the current root Telnet device transport. Do not present discovery as device authentication. Real Windows and device validation remain open.
+
 - [x] Add an explicit warning/confirmation before replacing an active TomTom stream from the Windows forwarding page, Chrome extension, or Chrome prototype; Cancel preserves the current source. Implemented on `feature/confirmed-stream-override`, not in a published release.
 - [ ] Live-check replacement and cancellation across sources on Windows and the physical TomTom.
 - [ ] Validate the v0.1.20.4 bounded screen-forwarding send queue with a live Windows capture and physical TomTom; measure capture-to-display latency.
@@ -241,10 +245,10 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [x] Add an opt-in RGB332 tile protocol for Chrome video-element shares, preserve RGB565 Exact mode, and negotiate/fallback for older devices. Host/C tests pass; the real v0.1.20.1 device rejected the new request and displayed an acknowledged RGB565 fallback frame; physical test-slot output reached 8.18 FPS versus 5.29 FPS RGB565 over the same 20.05-second synthetic full-screen interval. Included in the published v0.1.21.2 prerelease; see `docs/RELEASE-VALIDATION.md`.
 - [ ] Validate the Chrome extension end-to-end on the real browser and physical TomTom. The synthetic host/hub/device test does not exercise Chrome capture, the Windows app or video decoding. Real tab/video/screen forwarding, background playback, audio, cursor rendering, capture-to-display latency and a 10-minute compact-mode soak remain open. The current browser session exposes only GitHub; keep capture-to-display measurements separate from host frame-age statistics.
 - [ ] Verify cursor rendering in Chrome static-tab shares and native Windows screen/window shares; current evidence is unit coverage and a Windows cross-build only. Measure PC CPU use before claiming an efficiency improvement.
-- [ ] Bind capture end/error messages to a capture-generation ID so delayed events cannot stop a newer share; only a mocked message-handler reproduction exists so far.
+- [ ] Validate capture-generation IDs in Chrome: local source associates tab capture end/error events with the originating share, with a mocked regression test. The published extension is unchanged.
 - [ ] Reduce or measure the host's 307,201-byte frame scratch allocation at 15 FPS; current 4.6 MB/s estimate is source-derived, not runtime GC/CPU evidence.
 - [ ] Measure the video content-script base64 bridge in Chrome and evaluate transferable/recycled frame buffers; current ~11.8 ms/frame result is a Node microbenchmark only.
-- [ ] Fix mirror stream termination reporting: sink write failures and acknowledgement-reader EOF currently return success-shaped `nil` errors (`host/mirror.go`, reviewed after v0.1.21.2 publication). Report unexpected disconnects as errors; retain clean completion for explicit cancellation/shutdown.
+- [ ] Validate mirror stream termination reporting on a real disconnect: local source reports receiver EOF and write failures as errors while preserving cancellation; Go relay and integration tests cover disconnect behavior. Published builds remain unchanged.
 - [ ] Finish and validate optional subtitle capture on `feature/optional-video-captions`. The setting keeps video-element capture as default and switches to whole-tab capture when enabled; unit coverage passes, but Chrome behavior, visible subtitle rendering, whole-tab crop, resource use and device output remain unverified. Do not treat this as part of the published release.
 - [ ] Validate the unreleased Chrome screen/window-picker and video-port cleanup fixes in an interactive browser; mock tests pass, but the public v0.1.21.2 extension still contains the picker signature bug.
 

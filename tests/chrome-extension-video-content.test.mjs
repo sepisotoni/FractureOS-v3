@@ -14,7 +14,7 @@ function createVideoContent() {
     clearTimeout
   });
   vm.runInContext(
-    `${source}\nglobalThis.testHooks = { fractureSendVideoFrame };`,
+    `${source}\nglobalThis.testHooks = { fractureSendVideoFrame, fractureFindEpisodeVideo };`,
     context
   );
   return context.testHooks;
@@ -70,4 +70,40 @@ test("video frame converts a synchronous disconnected-port exception into a reje
   );
   assert.equal(port.onMessage.size, 0);
   assert.equal(port.onDisconnect.size, 0);
+});
+
+test("video capture follows an unambiguous episode replacement without ending the share", async () => {
+  let listener, pumpCalls = 0, ended = 0;
+  const oldTrack = { readyState: "live", stop() { this.readyState = "ended"; } };
+  const newTrack = { readyState: "live", stop() { this.readyState = "ended"; } };
+  const video = (track) => ({ isConnected: true, ended: false, readyState: 4,
+    getBoundingClientRect: () => ({ width: 320, height: 240 }),
+    captureStream: () => ({ getVideoTracks: () => [track], getTracks: () => [track] }) });
+  const oldVideo = video(oldTrack), nextVideo = video(newTrack);
+  let currentVideo = oldVideo;
+  const port = { onDisconnect: { addListener() {} }, disconnect() {}, postMessage() {} };
+  const context = vm.createContext({
+    chrome: { runtime: { onMessage: { addListener(fn) { listener = fn; } },
+      connect: () => port, sendMessage: async () => { ended++; } } },
+    document: { addEventListener() {}, querySelectorAll: () => [currentVideo] },
+    fracturePump: async () => { pumpCalls++; if (pumpCalls === 1) { oldVideo.isConnected = false; currentVideo = nextVideo; return; } await new Promise(() => {}); },
+    setTimeout: (fn) => { queueMicrotask(fn); return 1; }, clearTimeout() {},
+    setInterval: () => 1, clearInterval() {}, Date, queueMicrotask
+  });
+  vm.runInContext(source, context);
+  const send = (message) => new Promise((resolve) => listener(message, {}, resolve));
+  assert.equal((await send({ type: "PREPARE_VIDEO" })).ok, true);
+  assert.equal((await send({ type: "BEGIN_VIDEO", captureId: "test", fps: 15, fit: "fit" })).ok, true);
+  for (let i = 0; i < 10 && pumpCalls < 2; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pumpCalls, 2);
+  assert.equal(ended, 0);
+  await send({ type: "STOP_VIDEO" });
+  assert.equal(newTrack.readyState, "ended");
+});
+
+
+test("episode recovery refuses an ambiguous replacement", () => {
+  const { fractureFindEpisodeVideo } = createVideoContent();
+  const video = () => ({ isConnected: true, ended: false, readyState: 4, captureStream() {}, getBoundingClientRect: () => ({ width: 320, height: 240 }) });
+  assert.equal(fractureFindEpisodeVideo(null, { querySelectorAll: () => [video(), video()] }), null);
 });

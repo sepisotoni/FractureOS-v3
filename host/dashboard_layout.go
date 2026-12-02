@@ -31,6 +31,7 @@ const (
 	dashboardAgendaPage
 	dashboardAudioPage
 	dashboardTimersPage
+	dashboardExtensionPage
 )
 
 var dashboardNav = [...]string{"Overview", "Device", "Appearance", "Integrations", "System", "What's new"}
@@ -42,7 +43,7 @@ func dashboardNavIndex(page int) int {
 		return 1
 	case 1:
 		return 2
-	case 3, 4, dashboardMediaPage, dashboardAgendaPage, dashboardAudioPage:
+	case 3, 4, dashboardMediaPage, dashboardAgendaPage, dashboardAudioPage, dashboardExtensionPage:
 		return 3
 	case 2, 5:
 		return 4

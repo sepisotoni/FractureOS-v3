@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -209,8 +210,8 @@ func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
 		got <- err
 	}()
 	start := time.Now()
-	if err := streamMirrorWithFormat(ctx, c, capture, nil, true); err != nil {
-		t.Fatal(err)
+	if err := streamMirrorWithFormat(ctx, c, capture, nil, true); err == nil || !strings.Contains(err.Error(), "disconnected") {
+		t.Fatalf("receiver disconnect must be reported, got %v", err)
 	}
 	if err := <-got; err != nil {
 		t.Fatal(err)
@@ -413,5 +414,47 @@ func TestMirrorRelayCoalescesDeltasWhileReceiverIsBusy(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("relay did not stop")
+	}
+}
+
+func TestMirrorRelayReportsReceiverDisconnect(t *testing.T) {
+	source, input := io.Pipe()
+	defer input.Close()
+	sink, device := net.Pipe()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- relayMirror(ctx, &relayTestWriter{header: make(http.Header)}, source, sink, true, false, &mirrorMeter{})
+	}()
+	_ = device.Close()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "disconnected") {
+			t.Fatalf("receiver disconnect: got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("relay did not report receiver disconnect")
+	}
+}
+
+func TestMirrorRelayCancellationIsClean(t *testing.T) {
+	source, input := io.Pipe()
+	defer input.Close()
+	sink, device := net.Pipe()
+	defer device.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- relayMirror(ctx, &relayTestWriter{header: make(http.Header)}, source, sink, true, false, &mirrorMeter{})
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("intentional cancellation: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("relay did not stop after cancellation")
 	}
 }

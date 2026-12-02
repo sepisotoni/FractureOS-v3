@@ -8,12 +8,12 @@ function showStatus(text, state) {
 }
 
 function pairError(error, status = 0) {
-  if (status === 401) return "That code is incorrect, expired, or already used. Generate a fresh code in FractureOS > Forwarding.";
+  if (status === 401) return "That code is incorrect, expired, or already used. Generate a fresh code in FractureOS > Forwarding > Chrome extension pairing.";
   if (status === 403) return "Chrome blocked the pairing request. Reload the extension from chrome://extensions and try again.";
   if (/failed to fetch|networkerror|load failed|connection refused/i.test(error?.message || "")) {
     return "Could not reach the local FractureOS service. Keep the Windows app open and allow local-network access if your browser asks.";
   }
-  if (status) return `The local service did not complete pairing (HTTP ${status}). ${error?.message?.slice(0, 180) || "Retry from FractureOS > Forwarding."}`;
+  if (status) return `The local service did not complete pairing (HTTP ${status}). ${error?.message?.slice(0, 180) || "Retry from FractureOS > Forwarding > Chrome extension pairing."}`;
   return error?.message || "Could not pair with FractureOS.";
 }
 
@@ -72,7 +72,7 @@ async function loadOptions() {
 $("pair").addEventListener("click", async () => {
   const code = $("pairingCode").value.trim().toUpperCase().replace(/[-\s]/g, "");
   if (!/^[A-HJ-NP-Z2-9]{10}$/.test(code)) {
-    showStatus("Enter the 10-character code from FractureOS > Forwarding.");
+    showStatus("Enter the 10-character code from FractureOS > Forwarding > Chrome extension pairing.");
     $("pairingCode").focus();
     return;
   }

@@ -398,6 +398,7 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 	w.WriteHeader(http.StatusContinue)
 
 	ended := make(chan struct{})
+	var sinkReadErr error
 	acks := make(chan byte)
 	stopRead := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() { _ = sink.Close() })
@@ -406,7 +407,12 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 		defer close(ended)
 		var value [1]byte
 		for {
-			if _, err := io.ReadFull(sink, value[:]); err != nil || !ack {
+			if _, err := io.ReadFull(sink, value[:]); err != nil {
+				sinkReadErr = err
+				return
+			}
+			if !ack {
+				sinkReadErr = errors.New("unexpected data from TomTom mirror receiver")
 				return
 			}
 			select {
@@ -423,6 +429,13 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 		_ = sink.Close()
 		<-ended
 	}()
+
+	sinkEnded := func() error {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("TomTom mirror receiver disconnected: %w", sinkReadErr)
+	}
 
 	// Always consume incoming deltas, even while the device is busy. Each delta
 	// depends on its predecessor, so reconstruct the latest image before dropping
@@ -508,7 +521,7 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 			case inputErr = <-readDone:
 				inputEnded = true
 			case <-ended:
-				return nil
+				return sinkEnded()
 			case <-ctx.Done():
 				return nil
 			}
@@ -520,7 +533,7 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 			case <-timer.C:
 			case <-ended:
 				timer.Stop()
-				return nil
+				return sinkEnded()
 			case <-ctx.Done():
 				timer.Stop()
 				return nil
@@ -538,7 +551,10 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 		_ = sink.SetWriteDeadline(time.Now().Add(3 * time.Second))
 		sent := time.Now()
 		if _, err := sink.Write(packet); err != nil {
-			return nil // Receiver left Mirror or its link ended.
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("write to TomTom mirror receiver: %w", err)
 		}
 		shown := len(packet) > mirrorHeaderSize
 		if ack {
@@ -552,7 +568,7 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 					return errors.New("invalid TomTom display acknowledgement")
 				}
 			case <-ended:
-				return nil
+				return sinkEnded()
 			case <-ctx.Done():
 				return nil
 			case <-time.After(3 * time.Second):

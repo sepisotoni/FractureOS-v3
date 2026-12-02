@@ -52,7 +52,7 @@ async function fractureBeginCapture() {
   if (!fractureStream || !fractureConfig) return { ok: false, error: "The capture has expired." };
   const track = fractureStream.getVideoTracks()[0];
   if (!track) return { ok: false, error: "The selected source has no video track." };
-  const { endpoint, sessionToken, fps, fit } = fractureConfig;
+  const { endpoint, sessionToken, fps, fit, captureId } = fractureConfig;
   const headers = { "X-Fracture-Session": sessionToken, "Content-Type": "application/octet-stream" };
   fracturePumpTask = fracturePump(
     track,
@@ -70,10 +70,10 @@ async function fractureBeginCapture() {
       }
     },
     (stats) => chrome.runtime.sendMessage({ type: "TAB_PROGRESS", stats }).catch(() => {}),
-    () => chrome.runtime.sendMessage({ type: "TAB_ENDED" }).catch(() => {}),
+    () => chrome.runtime.sendMessage({ type: "TAB_ENDED", captureId }).catch(() => {}),
     fractureCursorState
   ).catch((error) => {
-    chrome.runtime.sendMessage({ type: "TAB_ERROR", error: error.message || String(error) }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "TAB_ERROR", captureId, error: error.message || String(error) }).catch(() => {});
   });
   return { ok: true };
 }

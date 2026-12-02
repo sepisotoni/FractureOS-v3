@@ -1,5 +1,9 @@
 # Chrome extension: "Send to TomTom"
 
+## Development follow-up
+
+The unpublished development branch checks whether a stream is occupied before the popup requests a tab capture ID, so an existing capture cannot prevent the replacement warning from opening. Tab and desktop capture end/error messages carry a capture ID, preventing an older capture event from stopping its replacement. Mocked extension tests cover these paths; interactive Chrome validation remains outstanding. The unpublished Windows dashboard moves pairing to a dedicated page accessible from Forwarding, avoiding overlap with the streaming status.
+
 ## v0.1.21.2 compact-video prerelease — 2026-12-02
 
 The release candidate adds negotiated RGB332 output for video-element shares in
