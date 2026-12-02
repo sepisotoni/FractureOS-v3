@@ -1,7 +1,43 @@
+# v0.1.21.4 published prerelease validation — 2026-12-02
+
+Status: **published as a prerelease; not promoted to stable.** PR #21 merged
+as `8fec8e6ea527b90a0f44615061c55e727ce353e2`.
+
+- Passed: `python3 tools/release.py check`, `gofmt -l host` (no output),
+  `go vet ./host`, `go test -race ./host`,
+  `go test ./host -run 'Version|Update'`, four Linux/Windows amd64/arm64
+  builds, `sh tools/build-device.sh`, JavaScript syntax/manifest checks, and
+  all 14 Node tests in `tests/*.test.mjs`.
+- Passed: Windows installer workflow
+  [46800256322](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46800256322)
+  built amd64/arm64 apps, renderer DLLs and Inno installers, and passed the
+  forwarding/dashboard and installer/update-helper/uninstall checks on retry.
+  Its first attempt failed because the temporary test window was not listed;
+  the successful rerun passed the full job.
+- Passed: `tools/package-release.py` produced both Windows setup exes and ZIPs,
+  both Linux tarballs, the Chrome extension ZIP, `build-info.json`, and
+  `SHA256SUMS`. All eight manifest entries passed locally and after downloading
+  all public assets. The exact setup exe hashes also passed the Windows
+  workflow artifact manifest.
+- Passed: public updater workflow
+  [46801210555](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46801210555)
+  installed the v0.1.21.3 setup, used its Update button to install v0.1.21.4,
+  reopened the app, preserved the configured connection fields, and verified
+  retrieval of the matching device-tools ZIP. The automated fixture does not
+  cover every real-user preference (face, hour-only, timeout, integrations).
+- Not tested: Linux hub upgrade/dashboard. No live service restart was
+  attempted; earlier device evidence reported an active mirror share. The hub
+  check must wait until it can be done without disrupting an owner's share.
+- Not tested: real Chrome or Windows capture/confirmation, physical TomTom
+  replacement, measured FPS/latency, or a long-duration share. No share was
+  started or stopped for this release validation.
+- Stable promotion is deferred until the hub/dashboard and physical
+  replacement checks are complete.
+
 # v0.1.21.3 release-candidate validation — 2026-12-02
 
 Status: **local verification, Windows installer workflow and release packaging
-passed. PR/merge and publication are pending.**
+passed at that time. The candidate was superseded by v0.1.21.4.**
 
 - Passed: `python3 tools/release.py check` (0.1.21.3 consistent in 16 places
   plus changelog), `gofmt -l host` (no output), `go vet ./host`,

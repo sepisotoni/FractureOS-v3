@@ -1,17 +1,18 @@
 # End-to-end checklist: host, web dashboard and device push
 
-## v0.1.21.4 confirmed stream replacement candidate — 2026-12-02
+## v0.1.21.4 confirmed stream replacement prerelease — 2026-12-02
 
 | Area | Result | Evidence / limitation |
 |---|---|---|
 | Release, Go and device checks | PASS | `python3 tools/release.py check`, `gofmt -l host` (no output), `go vet ./host`, `go test -race ./host`, updater tests, Linux/Windows amd64/arm64 builds and `sh tools/build-device.sh` passed. |
 | Chrome extension regression coverage | PASS | `node --test tests/*.test.mjs`: 14/14 passed, including explicit confirmation, cancel-preserves-share and capture-picker ordering. |
 | Windows forwarding, dashboard and installers | PASS (Windows CI) | Workflow [46800256322](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46800256322), retry passed: native builds, screen/window test, dashboard, both renderers/installers, install/update-helper/uninstall checks. The first attempt failed to find the temporary test window; the full workflow passed on retry. |
-| Release packages and checksums | PASS | `tools/package-release.py` created both Windows setup exes and ZIPs, both Linux tarballs, the extension ZIP and `build-info.json`; all eight entries in `SHA256SUMS` verified with `sha256sum -c`. The Windows workflow manifest also verified both setup exes. |
+| Release packages and public checksums | PASS | `tools/package-release.py` created both Windows setup exes and ZIPs, both Linux tarballs, the extension ZIP and `build-info.json`; all eight entries passed local `sha256sum -c` and passed again after downloading the public v0.1.21.4 assets. The Windows workflow manifest also verified both setup exes. |
+| Public v0.1.21.3-to-v0.1.21.4 Update button | PASS (Windows CI) | Workflow [46801210555](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46801210555) installed the prior setup, used its Update button to install the public candidate, reopened the app and preserved the configured connection fields. It also obtained the matching public device-tools ZIP. This fixture does not test preservation of all real-user preferences. |
 | Occupied-stream replacement on a physical TomTom | NOT TESTABLE HERE | No live replacement was attempted; the existing hub share was not interrupted. No live FPS or latency was measured. |
 | Interactive Chrome and Windows confirmation UI | NOT TESTABLE HERE | Automated extension and Windows CI checks passed, but no owner's interactive browser/Windows session was available for a real capture-and-replace test. |
-| Public v0.1.21.3-to-v0.1.21.4 Update button | PENDING | Run the published-upgrade workflow after publishing the complete prerelease asset set. |
-| Linux hub upgrade and dashboard | PENDING | Post-publication check; preserve the active share and defer any disruptive restart until it ends or the owner authorizes it. |
+| Linux hub upgrade and dashboard | NOT TESTED | No service restart or live deployment was attempted. Earlier device evidence reported an active share; defer the hub check until it can be done without interrupting an owner's share. |
+| Stable promotion | DEFERRED | Keep v0.1.21.4 as a prerelease until the Linux hub/dashboard and physical stream-replacement checks are completed. |
 
 ## v0.1.21.2 post-publication follow-up — 2026-12-02
 
