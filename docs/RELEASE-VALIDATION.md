@@ -10,7 +10,7 @@ passed. PR/merge and publication are pending.**
   `sh tools/build-device.sh` (ARMv5 device payload), and the 19 Chrome
   extension/capture-core Node tests. JavaScript syntax checks and
   `git diff --check` also pass.
-- Passed: [Windows installer workflow 46783777704](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46783777704)
+- Passed: [Windows installer workflow 46785705976](https://github.com/sepisotoni/FractureOS-v3/actions/runs/46785705976)
   built amd64/arm64 installers and renderer DLLs, exercised the installer,
   dashboards, settings retention, update helper and uninstaller. The two
   setup artifact checksums passed. `tools/package-release.py` generated the
