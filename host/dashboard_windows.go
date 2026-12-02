@@ -789,7 +789,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			combo(4031, []string{"Loading sources…"}, "", 222, 179, 200)
 			user32.NewProc("SendMessageW").Call(fields[4031], 0x160, 460, 0)
 			button(4032, "Refresh sources", 42, 222, 165)
-			check(4033, "Record (max 100 MB)", false, 220, 224, 202)
+			check(4033, "Record (100 MB)", false, 220, 224, 202)
 			cropFields := []struct {
 				id, x        int
 				title, value string
@@ -845,8 +845,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			user32.NewProc("SendMessageW").Call(fields[4061], 0xcf, 1, 0)
 			button(4062, "Generate code", 258, 250, 170)
 			button(4063, "Revoke pairing", 42, 300, 170)
-			labelWide("Keep this app running while sharing. Enter the code in the extension's Pairing page.", 42, 350, 650)
-			button(4065, "Back to forwarding", 42, 405, 210)
+			labelWide("Enter the code in the extension’s Pairing and settings page.", 42, 350, 650)
+			labelWide("Keep this app open while sharing.", 42, 380, 650)
+			button(4065, "Back to forwarding", 42, 420, 210)
 
 		case 5:
 			labelWide("Installed app: "+version+"  ·  TomTom: "+st.Version, 42, 149, 520)
