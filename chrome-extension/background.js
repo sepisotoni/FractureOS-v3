@@ -151,8 +151,12 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
   if (startingShare) throw new Error("A Chrome share is already starting.");
   startingShare = true;
   let hostStarted = false;
+  let alreadyActive = false;
   try {
-    if (await restoreActiveShare()) throw new Error("A Chrome share is already active.");
+    if (await restoreActiveShare()) {
+      alreadyActive = true;
+      throw new Error("A Chrome share is already active.");
+    }
     const streamId = await streamIdPromise;
     const settings = await extensionSettings();
     await sharePreflight();
@@ -183,16 +187,18 @@ async function startCapture(tabId, streamIdPromise, captureSource = "tab") {
     const started = await sendOffscreen({ type: "BEGIN_CAPTURE" });
     if (!started?.ok) throw new Error(started?.error || "Could not start sending capture frames.");
   } catch (error) {
-    await sendOffscreen({ type: "STOP" }).catch(() => {});
-    if (captureSource === "tab") {
-      await chrome.tabs.sendMessage(tabId, { type: "STOP_CURSOR" }).catch(() => {});
-    }
-    if (await chrome.offscreen.hasDocument()) {
-      await chrome.offscreen.closeDocument().catch(() => {});
-    }
-    if (hostStarted) {
-      await api("/stop", "POST").catch(() => {});
-      await setActiveShare(null);
+    if (!alreadyActive) {
+      await sendOffscreen({ type: "STOP" }).catch(() => {});
+      if (captureSource === "tab") {
+        await chrome.tabs.sendMessage(tabId, { type: "STOP_CURSOR" }).catch(() => {});
+      }
+      if (await chrome.offscreen.hasDocument()) {
+        await chrome.offscreen.closeDocument().catch(() => {});
+      }
+      if (hostStarted) {
+        await api("/stop", "POST").catch(() => {});
+        await setActiveShare(null);
+      }
     }
     await setShareError(error);
     throw error;
@@ -234,8 +240,12 @@ async function startVideo(tabId, frameId, srcUrl) {
   if (startingShare) throw new Error("A Chrome share is already starting.");
   startingShare = true;
   let hostStarted = false;
+  let alreadyActive = false;
   try {
-    if (await restoreActiveShare()) throw new Error("A Chrome share is already active.");
+    if (await restoreActiveShare()) {
+      alreadyActive = true;
+      throw new Error("A Chrome share is already active.");
+    }
     await installVideoCapture();
     await chrome.scripting.executeScript({
       target: { tabId, frameIds: [frameId] },
@@ -257,10 +267,12 @@ async function startVideo(tabId, frameId, srcUrl) {
     }, { frameId });
     if (!started?.ok) throw new Error(started?.error || "Could not start capturing the video.");
   } catch (error) {
-    await chrome.tabs.sendMessage(tabId, { type: "STOP_VIDEO" }, { frameId }).catch(() => {});
-    if (hostStarted) {
-      await api("/stop", "POST").catch(() => {});
-      await setActiveShare(null);
+    if (!alreadyActive) {
+      await chrome.tabs.sendMessage(tabId, { type: "STOP_VIDEO" }, { frameId }).catch(() => {});
+      if (hostStarted) {
+        await api("/stop", "POST").catch(() => {});
+        await setActiveShare(null);
+      }
     }
     await setShareError(error);
     throw error;

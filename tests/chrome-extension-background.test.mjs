@@ -12,16 +12,36 @@ function createBackground(
 ) {
   const streamRequests = [];
   const desktopRequests = [];
+  const cleanup = { runtimeMessages: [], tabMessages: [], closeDocumentCalls: 0 };
   const context = vm.createContext({
     chrome: {
       runtime: {
         id: "test-extension",
         onInstalled: { addListener() {} },
         onMessage: { addListener() {} },
-        onConnect: { addListener() {} }
+        onConnect: { addListener() {} },
+        async sendMessage(message) {
+          cleanup.runtimeMessages.push(message);
+          return { ok: true };
+        }
       },
       contextMenus: {
         onClicked: { addListener() {} }
+      },
+      action: {
+        setBadgeText() {},
+        setTitle() {},
+        setBadgeBackgroundColor() {}
+      },
+      offscreen: {
+        async hasDocument() { return true; },
+        async closeDocument() { cleanup.closeDocumentCalls++; }
+      },
+      tabs: {
+        async sendMessage(tabId, message, options) {
+          cleanup.tabMessages.push({ tabId, message, options });
+          return { ok: true };
+        }
       },
       storage: {
         local: {
@@ -57,12 +77,17 @@ function createBackground(
     `${source}\nglobalThis.testHooks = {
       startVideoFromMenu,
       startDesktopCapture,
+      startCapture,
+      startVideo,
+      setActiveShare(share) { activeShare = share; },
+      getActiveShare() { return activeShare; },
+      isStartingShare() { return startingShare; },
       setStartVideo(fn) { startVideo = fn; },
       setStartCapture(fn) { startCapture = fn; }
     };`,
     context
   );
-  return { hooks: context.testHooks, streamRequests, desktopRequests };
+  return { hooks: context.testHooks, streamRequests, desktopRequests, cleanup };
 }
 
 test("video menu keeps video-only capture as the default", async () => {
@@ -137,4 +162,37 @@ test("cancelling the screen and window picker returns an actionable error", asyn
   hooks.setStartCapture(async (_tabId, streamIdPromise) => streamIdPromise);
 
   await assert.rejects(hooks.startDesktopCapture(42), /Screen or window selection was cancelled/);
+});
+
+test("rejected tab capture leaves an existing desktop share running", async () => {
+  const { hooks, cleanup } = createBackground(false);
+  const activeShare = { mode: "desktop", tabId: 7 };
+  hooks.setActiveShare(activeShare);
+
+  await assert.rejects(
+    hooks.startCapture(42, Promise.resolve("new-tab-stream"), "tab"),
+    /A Chrome share is already active/
+  );
+
+  assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), activeShare);
+  assert.equal(hooks.isStartingShare(), false);
+  assert.deepEqual(cleanup.runtimeMessages, []);
+  assert.deepEqual(cleanup.tabMessages, []);
+  assert.equal(cleanup.closeDocumentCalls, 0);
+});
+
+test("rejected video capture does not stop the existing video share", async () => {
+  const { hooks, cleanup } = createBackground(false);
+  const activeShare = { mode: "video", tabId: 42, frameId: 3 };
+  hooks.setActiveShare(activeShare);
+
+  await assert.rejects(
+    hooks.startVideo(42, 3, "https://example.test/video.mp4"),
+    /A Chrome share is already active/
+  );
+
+  assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), activeShare);
+  assert.equal(hooks.isStartingShare(), false);
+  assert.deepEqual(cleanup.tabMessages, []);
+  assert.equal(cleanup.closeDocumentCalls, 0);
 });

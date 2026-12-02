@@ -13,7 +13,7 @@ var releaseNotes = []releaseNote{
 		Version: "v0.1.21.3",
 		Status:  "Prerelease",
 		Changes: []string{
-			"Fix Chrome screen and window capture selection, and clean up video sharing when its connection closes.",
+			"Fix Chrome screen/window capture selection and prevent duplicate or disconnected video shares from interrupting active capture.",
 			"Add an optional setting to include website subtitles and overlays when sharing a video.",
 		},
 	},
