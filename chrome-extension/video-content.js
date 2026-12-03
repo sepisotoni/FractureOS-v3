@@ -1,3 +1,15 @@
+// Follow an existing player or exactly one visible replacement in the same page.
+function fractureFindEpisodeVideo(previous, root) {
+  const ready = (video) => {
+    if (!video || !video.isConnected || video.ended || video.readyState < 2 || typeof video.captureStream !== "function") return false;
+    const rect = video.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+  if (ready(previous)) return previous;
+  const candidates = [...root.querySelectorAll("video")].filter(ready);
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
 function fractureSendVideoFrame(port, pixels) {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -39,6 +51,7 @@ function fractureSendVideoFrame(port, pixels) {
   let fractureVideoPort = null;
   let fractureVideoPump = null;
   let fractureLastContextPoint = null;
+  let fractureSelectedVideo = null;
 
   document.addEventListener("contextmenu", (event) => {
     fractureLastContextPoint = { x: event.clientX, y: event.clientY };
@@ -74,6 +87,7 @@ function fractureSendVideoFrame(port, pixels) {
       fractureVideoStream = null;
     }
     fractureVideoPump = null;
+    fractureSelectedVideo = null;
     return { ok: true };
   }
 
@@ -97,6 +111,7 @@ function fractureSendVideoFrame(port, pixels) {
         }
         fractureStopVideo();
         fractureVideoStream = stream;
+        fractureSelectedVideo = video;
         sendResponse({ ok: true });
       } catch (error) {
         sendResponse({
@@ -111,25 +126,61 @@ function fractureSendVideoFrame(port, pixels) {
         sendResponse({ ok: false, error: "The video capture expired. Right-click the video and try again." });
         return false;
       }
-      const track = fractureVideoStream.getVideoTracks()[0];
-      fractureVideoPort = chrome.runtime.connect({ name: "video-capture" });
+      const captureId = message.captureId;
+      fractureVideoPort = chrome.runtime.connect({ name: `video-capture:${captureId}` });
       const port = fractureVideoPort;
       port.onDisconnect.addListener(() => {
         if (fractureVideoPort !== port) return;
         fractureVideoPort = null;
-        if (fractureVideoStream) {
-          fractureVideoStream.getTracks().forEach((videoTrack) => videoTrack.stop());
-          fractureVideoStream = null;
-        }
+        if (fractureVideoStream) fractureVideoStream.getTracks().forEach((item) => item.stop());
+        fractureVideoStream = null;
+        fractureSelectedVideo = null;
         fractureVideoPump = null;
       });
-      fractureVideoPump = fracturePump(
-        track,
-        { fps: message.fps, fit: message.fit },
-        (pixels) => fractureSendVideoFrame(port, pixels),
-        () => {},
-        () => chrome.runtime.sendMessage({ type: "VIDEO_ENDED" }).catch(() => {})
-      ).catch((error) => {
+      // Keep the hub session alive while the same page advances episodes.
+      // Only follow the selected element, or a single unambiguous visible
+      // replacement in the same document. Navigation still ends the share.
+      fractureVideoPump = (async () => {
+        while (fractureVideoPort === port && fractureVideoStream) {
+          const track = fractureVideoStream.getVideoTracks()[0];
+          const watch = setInterval(() => {
+            if (!fractureSelectedVideo?.isConnected || fractureSelectedVideo.ended) track.stop();
+          }, 500);
+          try {
+            await fracturePump(track, { fps: message.fps, fit: message.fit },
+              (pixels) => fractureSendVideoFrame(port, pixels), () => {}, () => {});
+          } finally {
+            clearInterval(watch);
+          }
+          if (fractureVideoPort !== port) return;
+          fractureVideoStream.getTracks().forEach((item) => item.stop());
+          fractureVideoStream = null;
+          const deadline = Date.now() + 30000;
+          while (fractureVideoPort === port && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            if (fractureVideoPort !== port) return;
+            const candidate = fractureFindEpisodeVideo(fractureSelectedVideo, document);
+            if (!candidate) continue;
+            try {
+              const stream = candidate.captureStream();
+              const nextTrack = stream.getVideoTracks()[0];
+              if (!nextTrack || nextTrack.readyState === "ended") {
+                stream.getTracks().forEach((item) => item.stop());
+                continue;
+              }
+              fractureSelectedVideo = candidate;
+              fractureVideoStream = stream;
+              break;
+            } catch {
+              // A player can temporarily reject capture while changing source.
+            }
+          }
+          if (!fractureVideoStream && fractureVideoPort === port) {
+            await chrome.runtime.sendMessage({ type: "VIDEO_ENDED", captureId }).catch(() => {});
+            return;
+          }
+        }
+      })().catch((error) => {
         if (fractureVideoPort !== port) return;
         try {
           port.postMessage({ type: "VIDEO_ERROR", error: error.message || String(error) });

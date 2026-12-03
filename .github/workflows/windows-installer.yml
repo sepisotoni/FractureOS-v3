@@ -9,7 +9,7 @@ on:
       previous_release:
         description: Previous published tag for the in-app update smoke test
         type: string
-        default: v0.1.21.3
+        default: v0.1.21.4
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,7 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.21.4 --product-version 0.1.21.4
+          go-winres make --arch amd64,arm64 --file-version 0.1.21.5 --product-version 0.1.21.5
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
       - name: Compile native Windows apps
@@ -100,9 +100,9 @@ jobs:
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'FractureOS-acceptance'
           $installer = Get-ChildItem build/inno/*-amd64-setup.exe | Select-Object -First 1
-          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0212-baseline'
-          $oldName = 'fracture-v0.1.21.3-windows-amd64-setup.exe'
-          gh release download v0.1.21.3 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
+          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0214-baseline'
+          $oldName = 'fracture-v0.1.21.4-windows-amd64-setup.exe'
+          gh release download v0.1.21.4 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
           if ($LASTEXITCODE) { throw 'Could not download the published baseline' }
           $oldManifest = @(Get-Content "$baseline/SHA256SUMS" | Where-Object { ($_ -split '\s+')[1] -eq $oldName })
           if ($oldManifest.Count -ne 1 -or ($oldManifest[0] -split '\s+')[0] -ne (Get-FileHash "$baseline/$oldName" -Algorithm SHA256).Hash) { throw 'Baseline installer checksum mismatch' }
@@ -112,7 +112,7 @@ jobs:
           Start-Sleep -Seconds 5
           $previousApp.Refresh()
           if ($previousApp.HasExited -or !$previousApp.MainWindowHandle) { throw 'Baseline dashboard did not open' }
-          "v0.1.21.3 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
+          "v0.1.21.4 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
           $p = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
           if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
           if (!$previousApp.WaitForExit(5000)) { throw 'Setup left the old dashboard running' }
@@ -242,8 +242,13 @@ jobs:
           Save-DashboardImage $dashboard 'quiet-hours'
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3011,[IntPtr]::Zero)
-          foreach ($id in @(4030,4031,4033,4034,4035,4044,4050,4052,4054,4060,4061,4062,4063)) {
+          foreach ($id in @(4030,4031,4033,4034,4035,4044,4050,4052,4054,4064)) {
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Forwarding control $id is missing" }
+          }
+          Save-DashboardImage $dashboard 'forwarding'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4064,[IntPtr]::Zero)
+          foreach ($id in @(4060,4061,4062,4063,4065)) {
+            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Extension pairing control $id is missing" }
           }
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4062,[IntPtr]::Zero)
           $pairingCode=[FractureWindow]::GetDlgItem($dashboard,4061)
@@ -255,7 +260,9 @@ jobs:
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4063,[IntPtr]::Zero)
           [void][FractureWindow]::ReadText($pairingCode,0x000d,[IntPtr]$codeText.Capacity,$codeText)
           if ($codeText.Length -ne 0) { throw 'Revoking pairing did not clear the displayed code' }
-          Save-DashboardImage $dashboard 'forwarding'
+          Save-DashboardImage $dashboard 'extension-pairing'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4065,[IntPtr]::Zero)
+          if (![FractureWindow]::GetDlgItem($dashboard,4064)) { throw 'Returning to Forwarding failed' }
           'Windows extension pairing code generation and revocation passed' | Add-Content build/inno/validation.txt
           'Native notification lists and both quiet-hours switches passed' | Add-Content build/inno/validation.txt
           # Close the window and reopen via a normal Start-menu command.

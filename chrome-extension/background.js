@@ -61,11 +61,11 @@ function extensionSettings() {
 
 function extensionError(error, status = 0) {
   const message = error?.message || String(error);
-  if (status === 401) return "This extension is not paired or its access was revoked. Open FractureOS > Forwarding to create a new code, then pair again.";
+  if (status === 401) return "This extension is not paired or its access was revoked. Open FractureOS > Forwarding > Chrome extension pairing to create a new code, then pair again.";
   if (status === 403) return "The browser blocked this extension request. Reload the extension from chrome://extensions and try again.";
   if (status === 409) return message || "Another screen share is already active. Stop it before starting a new share.";
   if (/pairing code|pairing was revoked|unauthorized/i.test(message)) {
-    return "Pairing was rejected or revoked. Open FractureOS > Forwarding, generate a fresh code, and pair again.";
+    return "Pairing was rejected or revoked. Open FractureOS > Forwarding > Chrome extension pairing, generate a fresh code, and pair again.";
   }
   if (/could not check the hub/i.test(message)) {
     return "The Windows app is running but cannot reach the TomTom hub. Check the connection on FractureOS > Settings.";
@@ -80,7 +80,7 @@ async function api(path, method = "GET", body) {
   const settings = await extensionSettings();
   const publicPath = path === "/health";
   if (!publicPath && !settings.sessionToken) {
-    throw new Error("Pair this extension in its Pairing and settings page using a code from FractureOS > Forwarding.");
+    throw new Error("Pair this extension in its Pairing and settings page using a code from FractureOS > Forwarding > Chrome extension pairing.");
   }
   let response;
   try {
@@ -180,12 +180,14 @@ async function startCapture(tabId, streamIdProvider, captureSource = "tab", over
     }
     const streamId = await (typeof streamIdProvider === "function" ? streamIdProvider() : streamIdProvider);
     const settings = await extensionSettings();
+    const captureId = crypto.randomUUID();
     await ensureOffscreen();
     const prepared = await sendOffscreen({
       type: "PREPARE_CAPTURE",
       streamId,
       tabId,
       captureSource,
+      captureId,
       endpoint: HOST,
       sessionToken: settings.sessionToken,
       fps: settings.fps,
@@ -200,7 +202,7 @@ async function startCapture(tabId, streamIdProvider, captureSource = "tab", over
     }
     await startHost(settings.detail, "", override);
     hostStarted = true;
-    await setActiveShare({ mode: captureSource, tabId });
+    await setActiveShare({ mode: captureSource, tabId, captureId });
     await chrome.storage.session.remove("shareError");
     const sourceName = captureSource === "desktop" ? "screen or window" : "Chrome tab";
     setBadge("ON", `Forwarding a ${sourceName} to the TomTom`);
@@ -282,13 +284,15 @@ async function startVideo(tabId, frameId, srcUrl, override = false) {
     const settings = await extensionSettings();
     const prepared = await chrome.tabs.sendMessage(tabId, { type: "PREPARE_VIDEO", srcUrl }, { frameId });
     if (!prepared?.ok) throw new Error(prepared?.error || "Right-click a video element to send it.");
+    const captureId = crypto.randomUUID();
     await startHost(settings.detail, settings.detail === "exact" ? "rgb565" : "rgb332", override);
     hostStarted = true;
-    await setActiveShare({ mode: "video", tabId, frameId });
+    await setActiveShare({ mode: "video", tabId, frameId, captureId });
     await chrome.storage.session.remove("shareError");
     setBadge("ON", "Forwarding a Chrome video to the TomTom");
     const started = await chrome.tabs.sendMessage(tabId, {
       type: "BEGIN_VIDEO",
+      captureId,
       fps: Math.min(15, Math.max(5, Number(settings.fps) || 15)),
       fit: settings.fit
     }, { frameId });
@@ -375,7 +379,7 @@ async function status() {
       return {
         ok: false,
         state: "unpaired",
-        error: "FractureOS is running. Open Pairing and settings, then enter a code from FractureOS > Forwarding."
+        error: "FractureOS is running. Open Pairing and settings, then enter a code from FractureOS > Forwarding > Chrome extension pairing."
       };
     }
     const result = await api("/stats");
@@ -427,8 +431,8 @@ async function disconnectExtension() {
     message: hostRevoked
       ? "Extension disconnected and access revoked in FractureOS."
       : revokeError
-        ? `Extension disconnected on this browser, but the Windows app could not be reached to revoke its saved pairing. Revoke it from FractureOS > Forwarding when the app is available. ${extensionError(revokeError)}`
-        : "Extension disconnected. If the Windows app is unavailable, revoke its pairing from FractureOS > Forwarding."
+        ? `Extension disconnected on this browser, but the Windows app could not be reached to revoke its saved pairing. Revoke it from FractureOS > Forwarding > Chrome extension pairing when the app is available. ${extensionError(revokeError)}`
+        : "Extension disconnected. If the Windows app is unavailable, revoke its pairing from FractureOS > Forwarding > Chrome extension pairing."
   };
 }
 
@@ -524,6 +528,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true;
   }
+  if (message?.type === "PREPARE_TAB_START" && sender.id === chrome.runtime.id) {
+    (async () => {
+      if (!Number.isInteger(message.tabId)) throw new Error("Could not find the active tab.");
+      if (startingShare) throw new Error("A Chrome share is already starting.");
+      if (await restoreActiveShare() || await sharePreflight()) {
+        await openOverridePrompt({ mode: "tab", tabId: message.tabId });
+        return { ok: true, confirmation: true };
+      }
+      return { ok: true, confirmation: false };
+    })().then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
+    return true;
+  }
   if (message?.type === "START_TAB" && sender.id === chrome.runtime.id) {
     startCapture(message.tabId, Promise.resolve(message.streamId))
       .then(() => sendResponse({ ok: true }), (error) => sendResponse({ ok: false, error: error.message }));
@@ -545,27 +561,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     stopShare().then(sendResponse);
     return true;
   }
-  if (message?.type === "VIDEO_ENDED" && sender.id === chrome.runtime.id &&
-      sender.tab?.id === activeShare?.tabId && activeShare.mode === "video") {
-    stopShare();
-    return false;
-  }
-  if (message?.type === "TAB_ENDED" && sender.id === chrome.runtime.id &&
-      ["tab", "desktop"].includes(activeShare?.mode)) {
-    stopShare();
-    return false;
-  }
-  if (message?.type === "TAB_ERROR" && sender.id === chrome.runtime.id &&
-      ["tab", "desktop"].includes(activeShare?.mode)) {
-    stopShare().then(() => setShareError(message.error || "Tab capture failed."));
+  if (["VIDEO_ENDED", "TAB_ENDED", "TAB_ERROR"].includes(message?.type) &&
+      sender.id === chrome.runtime.id && message.captureId) {
+    (async () => {
+      const share = await restoreActiveShare();
+      if (!share || share.captureId !== message.captureId) return;
+      if (message.type === "VIDEO_ENDED") {
+        if (share.mode !== "video" || sender.tab?.id !== share.tabId || (sender.frameId || 0) !== share.frameId) return;
+      } else if (!["tab", "desktop"].includes(share.mode)) return;
+      await stopShare();
+      if (message.type === "TAB_ERROR") await setShareError(message.error || "Tab capture failed.");
+    })();
     return false;
   }
   return false;
 });
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "video-capture" || port.sender?.id !== chrome.runtime.id) return;
+  if (!port.name.startsWith("video-capture:") || port.sender?.id !== chrome.runtime.id) return;
+  const captureId = port.name.slice("video-capture:".length);
+  const isCurrent = () => Boolean(captureId) && activeShare?.mode === "video" &&
+    activeShare.captureId === captureId && port.sender?.tab?.id === activeShare.tabId &&
+    (port.sender.frameId || 0) === activeShare.frameId;
   port.onMessage.addListener(async (message) => {
+    await restoreActiveShare();
+    if (!isCurrent()) return;
     if (message?.type === "VIDEO_ERROR" && activeShare?.mode === "video") {
       stopShare().then(() => setShareError(message.error || "Video capture failed."));
       return;
@@ -585,12 +605,13 @@ chrome.runtime.onConnect.addListener((port) => {
       port.postMessage({ type: "FRAME_RESULT", ok: true });
     } catch (error) {
       port.postMessage({ type: "FRAME_RESULT", ok: false, error: error.message });
-      stopShare().then(() => setShareError(error));
+      if (isCurrent()) stopShare().then(() => setShareError(error));
     } finally {
       framePending = false;
     }
   });
-  port.onDisconnect.addListener(() => {
-    if (activeShare?.mode === "video") stopShare();
+  port.onDisconnect.addListener(async () => {
+    await restoreActiveShare();
+    if (isCurrent()) stopShare();
   });
 });

@@ -10,6 +10,17 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.21.5",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Give Chrome and Edge pairing its own Windows settings page so forwarding controls and status stay readable.",
+			"Show the replacement warning before requesting tab capture and keep delayed capture events from stopping a newer share.",
+			"Resume video forwarding when the same page advances to another episode and the next player can be identified.",
+			"Find a previously paired Linux hub on the local network using its saved certificate fingerprint.",
+			"Report unexpected TomTom stream disconnects.",
+		},
+	},
+	{
 		Version: "v0.1.21.4",
 		Status:  "Prerelease",
 		Changes: []string{

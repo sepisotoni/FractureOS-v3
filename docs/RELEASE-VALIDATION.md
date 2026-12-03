@@ -1,3 +1,18 @@
+# v0.1.21.5 candidate performance — 2026-12-03
+
+Before the version bump, a local Go microbenchmark compared v0.1.21.4 with the candidate source on the same Linux host (Core i5-6500, Go 1.27.2, one Go CPU). It alternated two synthetic 320×240 RGB565 frames through the Chrome frame store with Balanced detail, copied the newest frame, then encoded changed tiles. Median times from five trials per format were 0.527 to 0.505 ms/frame for RGB565 and 0.668 to 0.625 ms/frame for RGB332. The store and encoders are unchanged between versions, so the differences are run variation. The benchmark excludes browser capture, HTTP, USB, and display latency. The separate live observation below used the installed v0.1.21.4 hub.
+
+# Development observation — live Chrome share, 2026-12-02
+
+Read-only samples of the installed v0.1.21.4 hub and v0.1.21.2 TomTom were taken every five seconds over 601 seconds while the owner shared video. The hub confirmed device acknowledgements. An episode transition interrupted the first share and the owner re-shared, so these are two sessions rather than a continuous ten-minute soak. The owner said the player advanced episodes; no browser-side capture metrics or visual inspection were available here.
+
+- First observed share: 435.64 seconds between first and last active samples; 1,863 changed frames acknowledged (4.28/s), 9,400 packets and 99,685,534 bytes. The two-second rolling changed-frame rate was zero in 31 of 88 samples; the episode transition and other low-motion intervals are included.
+- Second observed share: 140.30 seconds between active samples; 1,187 changed frames acknowledged (8.46/s), 2,482 packets and 79,217,152 bytes. None of its 29 rolling samples was zero. Acknowledged changed frames are not a direct measurement of capture-to-display latency or visual correctness.
+- Hub service process: 5.54% of one CPU core averaged across 600.1 seconds; sampled RSS ranged from 11,872 to 15,332 KiB. Repository builds and tests ran concurrently, so this was not an isolated performance benchmark. Windows/Chrome CPU and capture-to-display latency were not measured.
+- Raw counter and process samples are retained locally in `artifacts/stream-observation-20261202/`. The experiment did not record video or modify the installed hub/device.
+
+The unreleased development source subsequently added same-document video-element recovery across episode changes, a popup replacement preflight, capture-generation guards, a Windows layout change, paired-hub rediscovery, and receiver-disconnect error reporting. These are not part of the installed v0.1.21.4 build and require interactive Chrome and Windows validation. Full navigation to a new page still ends a video-element share; first-time device pairing remains open.
+
 # v0.1.21.4 published prerelease validation — 2026-12-02
 
 Status: **published as a prerelease; not promoted to stable.** PR #21 merged

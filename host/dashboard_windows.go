@@ -178,6 +178,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	toggles := map[int]dashboardToggle{}
 	var placeResults []weatherLocation
 	var placeSearchComplete bool
+	var discoveredHub, discoveryOriginal string
 	var displayedPlaces []weatherLocation
 	previewVisible := true
 	previewGeneration := 0
@@ -656,6 +657,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			check(292, "Collect CPU & RAM metrics while Desk mode is visible", c.HubMetrics, 42, 282, 540)
 			button(235, "Save connection", 42, 324, 210)
 			button(214, "Web dashboard", 270, 324, 210)
+			button(293, "Find paired hub", 498, 324, 210)
 		case dashboardMediaPage:
 			label("Windows media and sensors", 42, 140)
 			check(233, "Share Spotify from this PC", c.MediaEnabled, 42, 187, 812)
@@ -787,7 +789,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			combo(4031, []string{"Loading sources…"}, "", 222, 179, 200)
 			user32.NewProc("SendMessageW").Call(fields[4031], 0x160, 460, 0)
 			button(4032, "Refresh sources", 42, 222, 165)
-			check(4033, "Record (max 100 MB)", false, 220, 224, 202)
+			check(4033, "Record (100 MB)", false, 220, 224, 202)
 			cropFields := []struct {
 				id, x        int
 				title, value string
@@ -825,7 +827,10 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			button(4055, "Windows audio mixer", 635, 425, 215)
 			button(4056, "Get virtual audio cable…", 483, 469, 225)
 
-			label("Chrome and Edge extension", 42, 474)
+			button(4064, "Chrome extension pairing…", 42, 580, 260)
+
+		case dashboardExtensionPage:
+			label("Chrome and Edge extension", 42, 146)
 			extensionStatus := "Starting the local extension connection…"
 			if ready, hostErr := chromeExtensionServerState(); hostErr != "" {
 				extensionStatus = "Unavailable: " + noticeText(hostErr, 72)
@@ -834,13 +839,15 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			} else if ready {
 				extensionStatus = "Windows app ready · pair the extension once"
 			}
-			control("STATIC", extensionStatus, 4060, 42, 504, 420, 26, 0x10000)
-			label("One-time pairing code · expires after 5 minutes", 42, 533)
-			edit(4061, "", 42, 559, 204, false)
+			control("STATIC", extensionStatus, 4060, 42, 180, 650, 26, 0x10000)
+			label("One-time pairing code · expires after 5 minutes", 42, 220)
+			edit(4061, "", 42, 252, 204, false)
 			user32.NewProc("SendMessageW").Call(fields[4061], 0xcf, 1, 0)
-			button(4062, "Generate code", 258, 557, 170)
-			button(4063, "Revoke pairing", 42, 602, 170)
-			labelWide("Keep this app running while sharing. Enter the code in the extension's Pairing page.", 42, 644, 420)
+			button(4062, "Generate code", 258, 250, 170)
+			button(4063, "Revoke pairing", 42, 300, 170)
+			labelWide("Enter the code in the extension’s Pairing and settings page.", 42, 350, 650)
+			labelWide("Keep this app open while sharing.", 42, 380, 650)
+			button(4065, "Back to forwarding", 42, 420, 210)
 
 		case 5:
 			labelWide("Installed app: "+version+"  ·  TomTom: "+st.Version, 42, 149, 520)
@@ -983,6 +990,20 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case 215:
 				pageIndex = dashboardAudioPage
 				buildPage()
+			case 293:
+				fingerprint, original := strings.TrimSpace(get(231)), strings.TrimSpace(get(230))
+				async(func() (string, error) {
+					ctx, cancel := context.WithTimeout(windowCtx, 30*time.Second)
+					defer cancel()
+					found, err := discoverPairedHub(ctx, fingerprint, original)
+					if err != nil {
+						return "", err
+					}
+					mu.Lock()
+					discoveredHub, discoveryOriginal = found, original
+					mu.Unlock()
+					return "Paired hub found. Review the address and save the connection.", nil
+				})
 			case 4032:
 				loadScreenSources()
 				updateForwardingButtons()
@@ -1082,6 +1103,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				_ = openURL("ms-settings:apps-volume")
 			case 4056:
 				_ = openURL("https://vb-audio.com/Cable/")
+			case 4064:
+				pageIndex = dashboardExtensionPage
+				buildPage()
+			case 4065:
+				pageIndex = dashboardAudioPage
+				buildPage()
 			case 4062:
 				ready, hostErr := chromeExtensionServerState()
 				if !ready {
@@ -1567,8 +1594,13 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		case 0x8002:
 			mu.Lock()
 			places, searchComplete := placeResults, placeSearchComplete
+			foundHub, originalHub := discoveredHub, discoveryOriginal
 			placeResults, placeSearchComplete = nil, false
+			discoveredHub, discoveryOriginal = "", ""
 			mu.Unlock()
+			if foundHub != "" && pageIndex == 2 && strings.TrimSpace(get(230)) == originalHub {
+				user32.NewProc("SetWindowTextW").Call(fields[230], uintptr(unsafe.Pointer(wide(foundHub))))
+			}
 			if searchComplete && pageIndex == 3 {
 				displayedPlaces = places
 				list := fields[2480]
@@ -1980,9 +2012,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				}
 				bounds := dashboardFullCardBounds(clientWidth, 126, height)
 				card(bounds.x, bounds.y, bounds.width, bounds.height)
+			case dashboardExtensionPage:
+				bounds := dashboardFullCardBounds(clientWidth, 126, 345)
+				card(bounds.x, bounds.y, bounds.width, bounds.height)
 			case dashboardAudioPage:
 				left, right := dashboardCardBounds(clientWidth)
-				card(left.x, left.y, left.width, 445)
+				card(left.x, left.y, left.width, 510)
 				card(right.x, right.y, right.width, 445)
 				fwd := forwarding.snapshot()
 				draw(fwd.message, left.x+16, 470, left.width-32, 22, navFont, foreground)

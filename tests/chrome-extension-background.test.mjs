@@ -18,8 +18,10 @@ function createBackground(
   const sessionValues = {};
   const cleanup = { runtimeMessages: [], tabMessages: [], closeDocumentCalls: 0 };
   let runtimeMessageListener;
+  let runtimeConnectListener;
   const context = vm.createContext({
     URLSearchParams,
+    crypto: { randomUUID: () => "test-capture-id" },
     fetch: async (url, init) => {
       fetchRequests.push({ url: String(url), init });
       return options.fetch ? options.fetch(String(url), init) : {
@@ -35,7 +37,7 @@ function createBackground(
         getURL(path) { return `chrome-extension://test-extension/${path}`; },
         onInstalled: { addListener() {} },
         onMessage: { addListener(listener) { runtimeMessageListener = listener; } },
-        onConnect: { addListener() {} },
+        onConnect: { addListener(listener) { runtimeConnectListener = listener; } },
         async sendMessage(message) {
           cleanup.runtimeMessages.push(message);
           return { ok: true };
@@ -112,6 +114,7 @@ function createBackground(
     context
   );
   return { hooks: context.testHooks, streamRequests, desktopRequests, fetchRequests, tabsCreated, cleanup, sessionValues,
+    connect(port) { runtimeConnectListener(port); },
     dispatchMessage(message, sender) {
       return new Promise((resolve) => {
         const keepOpen = runtimeMessageListener(message, sender, resolve);
@@ -255,7 +258,7 @@ test("busy TomTom opens a warning before capture and only starts after confirmat
   assert.deepEqual(JSON.parse(JSON.stringify(confirmed)), { ok: true });
   assert.equal(fetchRequests.some(({ url }) => /\/start\?.*override=true/.test(url)), true);
   assert.equal(sessionValues[`overridePrompt:${id}`], undefined);
-  assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), { mode: "tab", tabId: 42 });
+  assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), { mode: "tab", tabId: 42, captureId: "test-capture-id" });
 });
 
 test("screen/window selection waits until after the occupied-stream warning", async () => {
@@ -302,5 +305,63 @@ test("confirming a local-share replacement stops it before starting the new sour
   assert.deepEqual(JSON.parse(JSON.stringify(result)), { ok: true });
   assert.equal(fetchRequests.some(({ url }) => url.endsWith("/stop")), true);
   assert.equal(fetchRequests.some(({ url }) => /\/start\?.*override=true/.test(url)), true);
-  assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), { mode: "tab", tabId: 42 });
+  assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), { mode: "tab", tabId: 42, captureId: "test-capture-id" });
+});
+
+
+test("stale capture events cannot stop a replacement share", async () => {
+  const { hooks, dispatchMessage, fetchRequests } = createBackground(false, undefined, undefined, { sessionToken: "a".repeat(64) });
+  hooks.setActiveShare({ mode: "tab", tabId: 42, captureId: "new" });
+  const sender = { id: "test-extension" };
+  await dispatchMessage({ type: "TAB_ENDED", captureId: "old" }, sender);
+  await dispatchMessage({ type: "TAB_ERROR", captureId: "old", error: "old failure" }, sender);
+  assert.equal(hooks.getActiveShare().captureId, "new");
+  assert.equal(fetchRequests.length, 0);
+});
+
+
+test("popup asks for replacement before requesting an already-captured tab", async () => {
+  const { hooks, dispatchMessage, tabsCreated, streamRequests } = createBackground(false);
+  hooks.setActiveShare({ mode: "tab", tabId: 7, captureId: "old" });
+  const result = await dispatchMessage({ type: "PREPARE_TAB_START", tabId: 42 }, { id: "test-extension" });
+  assert.equal(result.ok, true);
+  assert.equal(result.confirmation, true);
+  assert.equal(tabsCreated.length, 1);
+  assert.equal(streamRequests.length, 0);
+  assert.equal(hooks.getActiveShare().captureId, "old");
+});
+
+test("current capture ending still stops its share", async () => {
+  const { hooks, dispatchMessage } = createBackground(false, undefined, undefined, {
+    sessionToken: "a".repeat(64),
+    fetch: async () => ({ ok: true, status: 204 })
+  });
+  hooks.setActiveShare({ mode: "tab", tabId: 42, captureId: "current" });
+  await dispatchMessage({ type: "TAB_ENDED", captureId: "current" }, { id: "test-extension" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(hooks.getActiveShare(), null);
+});
+
+
+test("an old video port disconnect cannot stop the new video", async () => {
+  const { hooks, connect, dispatchMessage } = createBackground(false);
+  hooks.setActiveShare({ mode: "video", tabId: 42, frameId: 0, captureId: "new" });
+  let disconnected;
+  connect({ name: "video-capture:old", sender: { id: "test-extension", tab: { id: 42 }, frameId: 0 },
+    onMessage: { addListener() {} }, onDisconnect: { addListener(fn) { disconnected = fn; } } });
+  disconnected();
+  await dispatchMessage({ type: "VIDEO_ENDED", captureId: "old" }, { id: "test-extension", tab: { id: 42 } });
+  assert.equal(hooks.getActiveShare().captureId, "new");
+});
+
+test("capture end after worker restart restores the saved share", async () => {
+  const { hooks, dispatchMessage, sessionValues } = createBackground(false, undefined, undefined, {
+    sessionToken: "a".repeat(64), fetch: async () => ({ ok: true, status: 204 })
+  });
+  sessionValues.activeShare = { mode: "tab", tabId: 42, captureId: "saved" };
+  hooks.setActiveShare(null);
+  await dispatchMessage({ type: "TAB_ENDED", captureId: "saved" }, { id: "test-extension" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(hooks.getActiveShare(), null);
+  assert.equal(sessionValues.activeShare, undefined);
 });

@@ -1,5 +1,10 @@
 # Owner's TomTom LAN mapping
 
+## Unreleased paired-hub discovery
+
+The Windows Connection page has a **Find paired hub** action in development. It probes the configured hub port on local private IPv4 /24 networks, accepts only an unexpired certificate matching the already saved SHA-256 fingerprint, and places the discovered URL in the form for review and saving. It does not send the bearer token during discovery. The search is bounded to eight networks and does not discover across VPNs or routed subnets outside those /24s. A certificate fingerprint must already be saved; this is rediscovery of an existing pairing, not first-time pairing. This does not add TomTom-side pairing, replace the trusted USB/Telnet transport, or alter published builds.
+
+
 Configured on `stoni-room-serve`, 2026-10-26. These interface names and addresses are specific to this host; the generic installer does not apply them.
 
 | Role | Address |

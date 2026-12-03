@@ -44,6 +44,13 @@ sendButton.addEventListener("click", async () => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) throw new Error("Could not find the active tab.");
+    const preflight = await chrome.runtime.sendMessage({ type: "PREPARE_TAB_START", tabId: tab.id });
+    if (!preflight?.ok) throw new Error(preflight?.error || "Could not check the TomTom stream.");
+    if (preflight.confirmation) {
+      statusElement.textContent = "Review the stream replacement warning.";
+      await refresh();
+      return;
+    }
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
     const result = await chrome.runtime.sendMessage({ type: "START_TAB", tabId: tab.id, streamId });
     if (!result?.ok) throw new Error(result?.error || "Could not start tab sharing.");
