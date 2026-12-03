@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Send to TomTom</title>
+<style>
+/* B · Minimal. Reference: Chrome Cast quick toggle + Material text-button dialog. Fewest elements. */
+:root{color-scheme:dark;--bg:#1b1d21;--line:#33373d;--text:#e8eaed;--muted:#9aa0a6;--accent:#8ab4f8;--ok:#81c995;--warn:#fdd663;--err:#f28b82}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{width:300px;margin:0;color:var(--text);background:var(--bg);font:13px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit}button:focus-visible,a:focus-visible,input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;align-items:center;gap:8px;padding:14px 14px 10px}
+.state{flex:1;display:flex;align-items:center;gap:8px;margin:0;font-weight:600;overflow-wrap:anywhere}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+[data-state=ready] .dot,[data-state=sharing] .dot{background:var(--ok)}[data-state=busy] .dot{background:var(--warn)}[data-state=offline] .dot,[data-state=error] .dot,[data-state=unpaired] .dot{background:var(--err)}
+.gear{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;color:var(--muted);text-decoration:none}.gear:hover{background:#2a2d33;color:var(--text)}
+main{padding:0 14px 14px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:40px;border:0;border-radius:8px;background:#2a2d33;font-weight:600;cursor:pointer}
+.btn:hover:not(:disabled){background:#33373d}.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:var(--accent);color:#0b1b33}.btn.primary:hover:not(:disabled){background:#a5c5fa}
+#stop:disabled{display:none}#stop{margin-top:8px;background:transparent;color:var(--err)}
+.scale{display:flex;align-items:center;justify-content:space-between;margin-top:12px;color:var(--muted)}
+.seg{display:flex;background:#2a2d33;border-radius:8px;padding:2px}.seg label{position:relative;cursor:pointer}.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{display:block;padding:4px 14px;border-radius:6px;color:var(--muted)}.seg input:checked+span{background:#434850;color:var(--text)}
+.sheet{padding:18px 14px 8px}.sheet h2{margin:0 0 6px;font-size:15px;font-weight:600;line-height:1.3}.sheet p{margin:0;color:#c4c7c5;overflow-wrap:anywhere}
+.actions{display:flex;justify-content:flex-end;gap:4px;margin-top:14px}.actions .btn{width:auto;padding:0 14px;background:transparent;color:var(--accent)}
+.actions .btn:hover:not(:disabled){background:#2a2d33}.actions .danger{color:var(--err)}
+</style></head><body>
+<div id="app" data-state="checking">
+<header class="top"><p id="status" class="state" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Checking…</span></p>
+<a href="#" id="options" class="gear" aria-label="Pairing and settings" title="Pairing and settings">⚙</a></header>
+<main id="controls">
+<button id="send" class="btn primary" disabled>Send this tab</button>
+<button id="stop" class="btn" disabled>Stop sharing</button>
+<div class="scale"><span id="fit-label">Scaling</span>
+<div class="seg" role="radiogroup" aria-labelledby="fit-label"><label><input type="radio" name="fit" value="fit" checked><span>Fit</span></label><label><input type="radio" name="fit" value="fill"><span>Fill</span></label></div></div>
+</main>
+<section id="replacement" class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="replacement-title" aria-describedby="replacement-message" hidden>
+<h2 id="replacement-title"></h2><p id="replacement-message"></p>
+<div class="actions"><button id="keep" class="btn" data-label="Cancel">Cancel</button><button id="replace" class="btn danger">Replace</button></div>
+</section></div><script src="popup.js"></script></body></html>
