@@ -34,6 +34,10 @@ function showControls() {
   controls.hidden = false;
 }
 
+function focusControls() {
+  (sendButton.disabled ? document.getElementById("options") : sendButton).focus();
+}
+
 function showProblem(message) {
   statusElement.textContent = message;
   setState("error");
@@ -70,6 +74,7 @@ async function refresh() {
     sendButton.textContent = result.running || result.busy ? "Send this tab instead" : "Send this tab";
     sendButton.disabled = Boolean(pendingReplacement);
     stopButton.disabled = Boolean(pendingReplacement) || !result.running;
+    if (result.state === "error" && result.message) showProblem(result.message);
   } catch (error) {
     setState("offline");
     statusElement.textContent = error.message || "Could not check the FractureOS connection.";
@@ -101,8 +106,7 @@ async function sendTab(tabId, confirmed = false) {
     await refresh();
   } catch (error) {
     await refresh();
-    statusElement.textContent = error.message || "Could not start tab sharing.";
-    setState("offline");
+    showProblem(error.message || "Could not start tab sharing.");
   }
 }
 
@@ -113,8 +117,8 @@ sendButton.addEventListener("click", async () => {
     if (!Number.isInteger(tab?.id)) throw new Error("Could not find the active tab.");
     await sendTab(tab.id);
   } catch (error) {
-    statusElement.textContent = error.message || "Could not find the active tab.";
     sendButton.disabled = false;
+    showProblem(error.message || "Could not find the active tab.");
   }
 });
 
@@ -122,6 +126,7 @@ async function resolveReplacement(confirmed) {
   const request = pendingReplacement;
   if (!request) {
     showControls();
+    focusControls();
     return;
   }
   pendingReplacement = null;
@@ -139,27 +144,31 @@ async function resolveReplacement(confirmed) {
       if (!result?.ok) throw new Error(result?.error || "Could not switch the TomTom stream.");
     }
     await refresh();
-    if (!confirmed) sendButton.focus();
+    if (!confirmed && replacement.hidden) focusControls();
   } catch (error) {
     await refresh();
-    statusElement.textContent = error.message || "Could not switch the TomTom stream.";
-    setState("offline");
+    showProblem(error.message || "Could not switch the TomTom stream.");
   }
 }
 
 replaceButton.addEventListener("click", () => resolveReplacement(true));
 keepButton.addEventListener("click", () => resolveReplacement(false));
+replacement.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    resolveReplacement(false);
+  }
+});
 
 stopButton.addEventListener("click", async () => {
   stopButton.disabled = true;
   try {
     const result = await chrome.runtime.sendMessage({ type: "STOP" });
-    if (!result?.ok) statusElement.textContent = result?.error || "Could not stop the share.";
+    if (!result?.ok) throw new Error(result?.error || "Could not stop the share.");
     await refresh();
   } catch (error) {
-    statusElement.textContent = error.message || "Could not stop the share.";
-    setState("offline");
     stopButton.disabled = false;
+    showProblem(error.message || "Could not stop the share.");
   }
 });
 
@@ -178,5 +187,5 @@ async function loadPopup() {
 }
 
 loadPopup().catch((error) => {
-  statusElement.textContent = error.message || "Could not check the pending share.";
+  showProblem(error.message || "Could not check the pending share.");
 });
