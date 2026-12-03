@@ -1,5 +1,12 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## v0.1.21.6 candidate
+
+- The version consistency check, Go vet, Go race and updater tests, 30 extension tests, and the ARMv5 device build passed.
+- [Windows run 47018508474](https://github.com/sepisotoni/FractureOS-v3/actions/runs/47018508474) built the amd64 and arm64 installers. Native capture, dashboard and pairing controls, installation over v0.1.21.5, settings preservation, staged update and uninstall passed on the Windows runner. Both installer hashes matched the workflow manifest.
+- The candidate Linux settings page, config, changelog, integrations and wallpaper routes returned HTTP 200 against the installed hub. The changelog showed v0.1.21.6.
+- The toolbar verification below exercised the same extension code on the physical TomTom before the version bump. The owner’s unpacked-extension test and the public updater remain pending.
+
 ## Toolbar confirmation follow-up — 2026-12-03
 
 Chrome 158 opened the actual extension toolbar popup over a synthetic video tab while a separate stream was active. The replacement warning appeared inside that popup and Chrome opened no confirmation tab. Keep current share preserved the original stream, and Replace share switched to tab capture with at least 12 changed frames acknowledged by the physical TomTom. Closing the test host left the receiver idle with its link up. This development check used a temporary Chrome profile and extension host on a spare loopback port.
