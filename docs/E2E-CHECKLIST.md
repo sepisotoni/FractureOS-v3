@@ -1,5 +1,9 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## Toolbar confirmation follow-up — 2026-12-03
+
+Chrome 158 opened the actual extension toolbar popup over a synthetic video tab while a separate stream was active. The replacement warning appeared inside that popup and Chrome opened no confirmation tab. Keep current share preserved the original stream, and Replace share switched to tab capture with at least 12 changed frames acknowledged by the physical TomTom. Closing the test host left the receiver idle with its link up. This development check used a temporary Chrome profile and extension host on a spare loopback port.
+
 ## Development disconnect follow-up — 2026-12-03
 
 A temporary candidate host and Chrome 158 streamed two synthetic videos to the physical TomTom. Replacing the video element kept the same capture, with 14 to 27 changed frames acknowledged. The replacement warning preserved the share on Cancel and started an acknowledged replacement on Confirm. The TomTom’s Power action then closed the live receiver. Chrome showed the disconnect error, and a fresh share reached 12 acknowledgements. The new Disconnect dialog preserved the active stream and pairing on Keep sharing. Stop and disconnect revoked pairing and left the TomTom connected and idle. The test used an isolated Linux Chrome profile with site access configured and a spare loopback port. The new confirmation and Chrome upload error handling are development changes beyond the v0.1.21.5 tag.
