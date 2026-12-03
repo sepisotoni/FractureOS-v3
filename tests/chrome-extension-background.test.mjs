@@ -15,6 +15,7 @@ function createBackground(
   const desktopRequests = [];
   const fetchRequests = [];
   const tabsCreated = [];
+  const popupRequests = [];
   const sessionValues = {};
   const cleanup = { runtimeMessages: [], tabMessages: [], closeDocumentCalls: 0 };
   let runtimeMessageListener;
@@ -47,6 +48,10 @@ function createBackground(
         onClicked: { addListener() {} }
       },
       action: {
+        async openPopup() {
+          popupRequests.push(true);
+          await options.openPopup?.();
+        },
         setBadgeText() {},
         setTitle() {},
         setBadgeBackgroundColor() {}
@@ -113,7 +118,7 @@ function createBackground(
     };`,
     context
   );
-  return { hooks: context.testHooks, streamRequests, desktopRequests, fetchRequests, tabsCreated, cleanup, sessionValues,
+  return { hooks: context.testHooks, streamRequests, desktopRequests, fetchRequests, tabsCreated, popupRequests, cleanup, sessionValues,
     connect(port) { runtimeConnectListener(port); },
     dispatchMessage(message, sender) {
       return new Promise((resolve) => {
@@ -201,7 +206,7 @@ test("cancelling the screen and window picker returns an actionable error", asyn
 });
 
 test("a new tab request warns without stopping an existing desktop share", async () => {
-  const { hooks, cleanup, tabsCreated } = createBackground(false);
+  const { hooks, cleanup, tabsCreated, popupRequests } = createBackground(false);
   const activeShare = { mode: "desktop", tabId: 7 };
   hooks.setActiveShare(activeShare);
 
@@ -209,14 +214,15 @@ test("a new tab request warns without stopping an existing desktop share", async
 
   assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), activeShare);
   assert.equal(hooks.isStartingShare(), false);
-  assert.equal(tabsCreated.length, 1);
+  assert.equal(tabsCreated.length, 0);
+  assert.equal(popupRequests.length, 1);
   assert.deepEqual(cleanup.runtimeMessages, []);
   assert.deepEqual(cleanup.tabMessages, []);
   assert.equal(cleanup.closeDocumentCalls, 0);
 });
 
 test("a new video request warns without stopping an existing video share", async () => {
-  const { hooks, cleanup, tabsCreated } = createBackground(false);
+  const { hooks, cleanup, tabsCreated, popupRequests } = createBackground(false);
   const activeShare = { mode: "video", tabId: 42, frameId: 3 };
   hooks.setActiveShare(activeShare);
 
@@ -224,13 +230,14 @@ test("a new video request warns without stopping an existing video share", async
 
   assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), activeShare);
   assert.equal(hooks.isStartingShare(), false);
-  assert.equal(tabsCreated.length, 1);
+  assert.equal(tabsCreated.length, 0);
+  assert.equal(popupRequests.length, 1);
   assert.deepEqual(cleanup.tabMessages, []);
   assert.equal(cleanup.closeDocumentCalls, 0);
 });
 
 test("busy TomTom opens a warning before capture and only starts after confirmation", async () => {
-  const { hooks, fetchRequests, tabsCreated, sessionValues, dispatchMessage } = createBackground(
+  const { hooks, fetchRequests, tabsCreated, popupRequests, sessionValues, dispatchMessage } = createBackground(
     false,
     undefined,
     undefined,
@@ -246,23 +253,23 @@ test("busy TomTom opens a warning before capture and only starts after confirmat
   );
   await hooks.runStartCapture(42, () => Promise.resolve("stream-id"), "tab");
 
-  assert.equal(tabsCreated.length, 1);
-  assert.match(tabsCreated[0].url, /override\.html\?id=/);
+  assert.equal(tabsCreated.length, 0);
+  assert.equal(popupRequests.length, 1);
   assert.equal(fetchRequests.some(({ url }) => url.includes("/start")), false);
-  const id = new URL(tabsCreated[0].url).searchParams.get("id");
-  const sender = { id: "test-extension", url: `chrome-extension://test-extension/override.html?id=${id}` };
-  const prompt = await dispatchMessage({ type: "GET_OVERRIDE_PROMPT", id }, sender);
-  assert.deepEqual(JSON.parse(JSON.stringify(prompt)), { ok: true, mode: "tab" });
+  const { id } = sessionValues.menuReplacement;
+  const sender = { id: "test-extension", url: "chrome-extension://test-extension/popup.html" };
+  const prompt = await dispatchMessage({ type: "GET_OVERRIDE_PROMPT" }, sender);
+  assert.deepEqual(JSON.parse(JSON.stringify(prompt)), { ok: true, prompt: { id, mode: "tab" } });
 
   const confirmed = await dispatchMessage({ type: "CONFIRM_OVERRIDE", id }, sender);
   assert.deepEqual(JSON.parse(JSON.stringify(confirmed)), { ok: true });
   assert.equal(fetchRequests.some(({ url }) => /\/start\?.*override=true/.test(url)), true);
-  assert.equal(sessionValues[`overridePrompt:${id}`], undefined);
+  assert.equal(sessionValues.menuReplacement, undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(hooks.getActiveShare())), { mode: "tab", tabId: 42, captureId: "test-capture-id" });
 });
 
 test("screen/window selection waits until after the occupied-stream warning", async () => {
-  const { hooks, desktopRequests, tabsCreated, fetchRequests, dispatchMessage, sessionValues } = createBackground(
+  const { hooks, desktopRequests, tabsCreated, popupRequests, fetchRequests, dispatchMessage, sessionValues } = createBackground(
     false,
     undefined,
     undefined,
@@ -276,18 +283,37 @@ test("screen/window selection waits until after the occupied-stream warning", as
   await hooks.startDesktopCapture(42);
 
   assert.equal(desktopRequests.length, 0, "the native source picker must wait for the user's confirmation");
-  assert.equal(tabsCreated.length, 1);
-  const id = new URL(tabsCreated[0].url).searchParams.get("id");
-  const sender = { id: "test-extension", url: `chrome-extension://test-extension/override.html?id=${id}` };
+  assert.equal(tabsCreated.length, 0);
+  assert.equal(popupRequests.length, 1);
+  const { id } = sessionValues.menuReplacement;
+  const sender = { id: "test-extension", url: "chrome-extension://test-extension/popup.html" };
   const cancelled = await dispatchMessage({ type: "CANCEL_OVERRIDE", id }, sender);
   assert.deepEqual(JSON.parse(JSON.stringify(cancelled)), { ok: true });
-  assert.equal(sessionValues[`overridePrompt:${id}`], undefined);
+  assert.equal(sessionValues.menuReplacement, undefined);
   assert.equal(fetchRequests.some(({ url }) => url.includes("/start") || url.includes("/stop")), false);
   assert.equal(desktopRequests.length, 0);
 });
 
+test("a rejected toolbar popup leaves a video replacement queued without opening a tab", async () => {
+  const { hooks, popupRequests, tabsCreated, dispatchMessage, fetchRequests } = createBackground(false, undefined, undefined, {
+    openPopup: async () => { throw new Error("Popup opening is unavailable"); }
+  });
+  hooks.setActiveShare({ mode: "video", tabId: 7, captureId: "current" });
+
+  await hooks.startVideo(42, 3, "https://example.test/video.mp4");
+
+  assert.equal(popupRequests.length, 1);
+  assert.equal(tabsCreated.length, 0);
+  const sender = { id: "test-extension", url: "chrome-extension://test-extension/popup.html" };
+  const pending = await dispatchMessage({ type: "GET_OVERRIDE_PROMPT" }, sender);
+  assert.equal(pending.prompt.mode, "video");
+  await dispatchMessage({ type: "CANCEL_OVERRIDE", id: pending.prompt.id }, sender);
+  assert.equal(hooks.getActiveShare().captureId, "current");
+  assert.equal(fetchRequests.length, 0);
+});
+
 test("confirming a local-share replacement stops it before starting the new source", async () => {
-  const { hooks, fetchRequests, tabsCreated, dispatchMessage } = createBackground(
+  const { hooks, fetchRequests, tabsCreated, popupRequests, sessionValues, dispatchMessage } = createBackground(
     false,
     undefined,
     undefined,
@@ -298,8 +324,8 @@ test("confirming a local-share replacement stops it before starting the new sour
   );
   hooks.setActiveShare({ mode: "desktop", tabId: 7 });
   await hooks.startCapture(42, () => Promise.resolve("new-stream"), "tab");
-  const id = new URL(tabsCreated[0].url).searchParams.get("id");
-  const sender = { id: "test-extension", url: `chrome-extension://test-extension/override.html?id=${id}` };
+  const { id } = sessionValues.menuReplacement;
+  const sender = { id: "test-extension", url: "chrome-extension://test-extension/popup.html" };
 
   const result = await dispatchMessage({ type: "CONFIRM_OVERRIDE", id }, sender);
   assert.deepEqual(JSON.parse(JSON.stringify(result)), { ok: true });

@@ -5,7 +5,18 @@ const fitSelect = document.getElementById("fit");
 const replacement = document.getElementById("replacement");
 const replaceButton = document.getElementById("replace");
 const keepButton = document.getElementById("keep");
-let pendingTabId = null;
+const replacementMessage = document.getElementById("replacement-message");
+const sourceNames = { tab: "this tab", desktop: "a screen or window", video: "this video" };
+let pendingReplacement = null;
+
+function showReplacement(request) {
+  pendingReplacement = request;
+  replacementMessage.textContent = `The TomTom is already sharing. Replace the current share with ${sourceNames[request.mode]}?`;
+  sendButton.disabled = true;
+  stopButton.disabled = true;
+  replacement.hidden = false;
+  keepButton.focus();
+}
 
 async function refresh() {
   try {
@@ -25,8 +36,8 @@ async function refresh() {
         ? "The TomTom is occupied. Send this tab to review a warning before switching."
         : result.message || "Connected · ready to share";
     sendButton.textContent = result.running || result.busy ? "Switch to this tab" : "Send this tab";
-    sendButton.disabled = false;
-    stopButton.disabled = !result.running;
+    sendButton.disabled = Boolean(pendingReplacement);
+    stopButton.disabled = Boolean(pendingReplacement) || !result.running;
   } catch (error) {
     statusElement.dataset.state = "offline";
     statusElement.textContent = error.message || "Could not check the FractureOS connection.";
@@ -50,9 +61,7 @@ async function sendTab(tabId, confirmed = false) {
     const result = await chrome.runtime.sendMessage({ type: "START_TAB", tabId, confirmed });
     if (!result?.ok) throw new Error(result?.error || "Could not start tab sharing.");
     if (result.confirmation) {
-      pendingTabId = tabId;
-      replacement.hidden = false;
-      keepButton.focus();
+      showReplacement({ tabId, mode: "tab" });
       return;
     }
     statusElement.textContent = "Connecting to the TomTom…";
@@ -77,20 +86,34 @@ sendButton.addEventListener("click", async () => {
   }
 });
 
-replaceButton.addEventListener("click", () => {
-  const tabId = pendingTabId;
-  if (tabId === null) return;
-  pendingTabId = null;
+async function resolveReplacement(confirmed) {
+  const request = pendingReplacement;
+  if (!request) return;
+  pendingReplacement = null;
   replacement.hidden = true;
-  sendTab(tabId, true);
-});
+  if (confirmed && !request.id) {
+    await sendTab(request.tabId, true);
+    return;
+  }
+  try {
+    if (request.id) {
+      const result = await chrome.runtime.sendMessage({
+        type: confirmed ? "CONFIRM_OVERRIDE" : "CANCEL_OVERRIDE",
+        id: request.id
+      });
+      if (!result?.ok) throw new Error(result?.error || "Could not switch the TomTom stream.");
+    }
+    await refresh();
+    if (!confirmed) sendButton.focus();
+  } catch (error) {
+    await refresh();
+    statusElement.textContent = error.message || "Could not switch the TomTom stream.";
+    statusElement.dataset.state = "offline";
+  }
+}
 
-keepButton.addEventListener("click", async () => {
-  pendingTabId = null;
-  replacement.hidden = true;
-  await refresh();
-  sendButton.focus();
-});
+replaceButton.addEventListener("click", () => resolveReplacement(true));
+keepButton.addEventListener("click", () => resolveReplacement(false));
 
 stopButton.addEventListener("click", async () => {
   stopButton.disabled = true;
@@ -110,4 +133,15 @@ document.getElementById("options").addEventListener("click", (event) => {
   chrome.runtime.openOptionsPage();
 });
 
-refresh();
+async function loadPopup() {
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "GET_OVERRIDE_PROMPT" });
+    if (result?.prompt) showReplacement(result.prompt);
+  } finally {
+    await refresh();
+  }
+}
+
+loadPopup().catch((error) => {
+  statusElement.textContent = error.message || "Could not check the pending share.";
+});
