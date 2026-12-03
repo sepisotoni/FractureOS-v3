@@ -1,3 +1,4 @@
+const controls = document.getElementById("controls");
 const statusElement = document.getElementById("status");
 const sendButton = document.getElementById("send");
 const stopButton = document.getElementById("stop");
@@ -5,17 +6,39 @@ const fitSelect = document.getElementById("fit");
 const replacement = document.getElementById("replacement");
 const replaceButton = document.getElementById("replace");
 const keepButton = document.getElementById("keep");
+const replacementTitle = document.getElementById("replacement-title");
 const replacementMessage = document.getElementById("replacement-message");
 const sourceNames = { tab: "this tab", desktop: "a screen or window", video: "this video" };
 let pendingReplacement = null;
 
-function showReplacement(request) {
-  pendingReplacement = request;
-  replacementMessage.textContent = `The TomTom is already sharing. Replace the current share with ${sourceNames[request.mode]}?`;
-  sendButton.disabled = true;
-  stopButton.disabled = true;
+function showWarning(title, message, confirming) {
+  replacementTitle.textContent = title;
+  replacementMessage.textContent = message;
+  keepButton.textContent = confirming ? "Keep sharing" : "Back";
+  replaceButton.hidden = !confirming;
+  controls.hidden = true;
   replacement.hidden = false;
   keepButton.focus();
+}
+
+function showControls() {
+  replacement.hidden = true;
+  controls.hidden = false;
+}
+
+function showProblem(message) {
+  statusElement.textContent = message;
+  statusElement.dataset.state = "error";
+  if (!pendingReplacement) showWarning("Sharing issue", message, false);
+}
+
+function showReplacement(request) {
+  pendingReplacement = request;
+  showWarning(
+    "Replace the current share?",
+    `This will stop what’s playing on the TomTom and send ${sourceNames[request.mode]}.`,
+    true
+  );
 }
 
 async function refresh() {
@@ -35,6 +58,7 @@ async function refresh() {
       : result.busy
         ? "The TomTom is occupied. Send this tab to review a warning before switching."
         : result.message || "Connected · ready to share";
+    if (result.state === "error" && result.message) showProblem(result.message);
     sendButton.textContent = result.running || result.busy ? "Switch to this tab" : "Send this tab";
     sendButton.disabled = Boolean(pendingReplacement);
     stopButton.disabled = Boolean(pendingReplacement) || !result.running;
@@ -69,8 +93,7 @@ async function sendTab(tabId, confirmed = false) {
     await refresh();
   } catch (error) {
     await refresh();
-    statusElement.textContent = error.message || "Could not start tab sharing.";
-    statusElement.dataset.state = "offline";
+    showProblem(error.message || "Could not start tab sharing.");
   }
 }
 
@@ -81,16 +104,20 @@ sendButton.addEventListener("click", async () => {
     if (!Number.isInteger(tab?.id)) throw new Error("Could not find the active tab.");
     await sendTab(tab.id);
   } catch (error) {
-    statusElement.textContent = error.message || "Could not find the active tab.";
     sendButton.disabled = false;
+    showProblem(error.message || "Could not find the active tab.");
   }
 });
 
 async function resolveReplacement(confirmed) {
   const request = pendingReplacement;
-  if (!request) return;
+  if (!request) {
+    showControls();
+    (sendButton.disabled ? document.getElementById("options") : sendButton).focus();
+    return;
+  }
   pendingReplacement = null;
-  replacement.hidden = true;
+  showControls();
   if (confirmed && !request.id) {
     await sendTab(request.tabId, true);
     return;
@@ -107,13 +134,18 @@ async function resolveReplacement(confirmed) {
     if (!confirmed) sendButton.focus();
   } catch (error) {
     await refresh();
-    statusElement.textContent = error.message || "Could not switch the TomTom stream.";
-    statusElement.dataset.state = "offline";
+    showProblem(error.message || "Could not switch the TomTom stream.");
   }
 }
 
 replaceButton.addEventListener("click", () => resolveReplacement(true));
 keepButton.addEventListener("click", () => resolveReplacement(false));
+replacement.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    resolveReplacement(false);
+  }
+});
 
 stopButton.addEventListener("click", async () => {
   stopButton.disabled = true;
