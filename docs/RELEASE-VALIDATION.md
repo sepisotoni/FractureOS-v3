@@ -1,3 +1,7 @@
+# v0.1.21.5 publication — 2026-12-03
+
+Published as a [prerelease](https://github.com/sepisotoni/FractureOS-v3/releases/tag/v0.1.21.5) from merge commit `cf7e3f9`. All eight manifest entries verified after redownloading the public assets. [Windows workflow 47012970904](https://github.com/sepisotoni/FractureOS-v3/actions/runs/47012970904) passed the public v0.1.21.4-to-v0.1.21.5 in-app update. The Linux installer activated v0.1.21.5 and preserved the hub config byte for byte. The dashboard and its configuration, changelog, integrations, wallpaper and device-status routes returned HTTP 200. The TomTom remained on v0.1.21.2, connected and idle.
+
 # v0.1.21.5 candidate performance — 2026-12-03
 
 Before the version bump, a local Go microbenchmark compared v0.1.21.4 with the candidate source on the same Linux host (Core i5-6500, Go 1.27.2, one Go CPU). It alternated two synthetic 320×240 RGB565 frames through the Chrome frame store with Balanced detail, copied the newest frame, then encoded changed tiles. Median times from five trials per format were 0.527 to 0.505 ms/frame for RGB565 and 0.668 to 0.625 ms/frame for RGB332. The store and encoders are unchanged between versions, so the differences are run variation. The benchmark excludes browser capture, HTTP, USB, and display latency. The separate live observation below used the installed v0.1.21.4 hub.

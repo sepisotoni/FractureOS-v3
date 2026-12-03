@@ -409,8 +409,16 @@ async function status() {
   }
 }
 
-async function disconnectExtension() {
+async function disconnectExtension(confirmed) {
   const settings = await extensionSettings();
+  if (!confirmed) {
+    const share = await restoreActiveShare();
+    const running = !share && settings.sessionToken
+      ? (await api("/stats").catch(() => null))?.running === true
+      : false;
+    if (share || running || startingShare) return { ok: true, confirmation: true };
+  }
+  if (startingShare) throw new Error("Wait for the current share to finish starting, then disconnect.");
   await stopShare().catch(() => {});
   let hostRevoked = false;
   let revokeError = null;
@@ -550,7 +558,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "DISCONNECT" && sender.id === chrome.runtime.id) {
-    disconnectExtension().then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
+    disconnectExtension(message.confirmed === true).then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
     return true;
   }
   if (["GET_OVERRIDE_PROMPT", "CONFIRM_OVERRIDE", "CANCEL_OVERRIDE"].includes(message?.type)) {

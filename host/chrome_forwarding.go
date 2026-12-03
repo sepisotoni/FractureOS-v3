@@ -607,6 +607,7 @@ type chromeSession struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	message string
+	failed  bool
 }
 
 func newChromeSession(ctx context.Context) *chromeSession {
@@ -674,7 +675,7 @@ func (s *chromeSession) startWithOverride(tolerance int, rgb332, override bool) 
 	ctx, cancel := context.WithCancel(s.ctx)
 	done := make(chan struct{})
 	s.cancel, s.done = cancel, done
-	s.running, s.live = true, false
+	s.running, s.live, s.failed = true, false, false
 	s.message = "Connecting to the TomTom…"
 	go func() {
 		defer close(done)
@@ -698,6 +699,7 @@ func (s *chromeSession) startWithOverride(tolerance int, rgb332, override bool) 
 		s.message = "Chrome tab forwarding ended"
 		if err != nil && !errors.Is(err, context.Canceled) {
 			s.message = chromeFriendlyError(err)
+			s.failed = true
 		}
 	}()
 	return nil
@@ -846,8 +848,14 @@ func newChromeMuxWithToken(token func() (string, error), s *chromeSession, touch
 		if !authorized(w, r, http.MethodPost) {
 			return
 		}
-		if !s.isRunning() {
-			http.Error(w, "not forwarding", http.StatusConflict)
+		s.mu.Lock()
+		running, failed, message := s.running, s.failed, s.message
+		s.mu.Unlock()
+		if !running {
+			if !failed {
+				message = "not forwarding"
+			}
+			http.Error(w, message, http.StatusConflict)
 			return
 		}
 		frame := make([]byte, chromeRGBABytes+1)

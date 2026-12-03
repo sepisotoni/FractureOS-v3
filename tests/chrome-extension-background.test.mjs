@@ -365,3 +365,22 @@ test("capture end after worker restart restores the saved share", async () => {
   assert.equal(hooks.getActiveShare(), null);
   assert.equal(sessionValues.activeShare, undefined);
 });
+
+test("disconnect checks for an active share before stopping or revoking", async () => {
+  const { hooks, dispatchMessage, fetchRequests } = createBackground(false, undefined, undefined, {
+    sessionToken: "a".repeat(64),
+    fetch: async () => ({ ok: true, status: 204 })
+  });
+  const sender = { id: "test-extension" };
+  hooks.setActiveShare({ mode: "tab", tabId: 42, captureId: "active" });
+  const pending = await dispatchMessage({ type: "DISCONNECT" }, sender);
+  assert.equal(pending.confirmation, true);
+  assert.equal(hooks.getActiveShare().captureId, "active");
+  assert.equal(fetchRequests.length, 0);
+
+  const result = await dispatchMessage({ type: "DISCONNECT", confirmed: true }, sender);
+  assert.equal(result.hostRevoked, true);
+  assert.equal(hooks.getActiveShare(), null);
+  assert.deepEqual(fetchRequests.map(({url, init}) => [new URL(url).pathname, init.method]),
+    [["/stop", "POST"], ["/unpair", "POST"]]);
+});

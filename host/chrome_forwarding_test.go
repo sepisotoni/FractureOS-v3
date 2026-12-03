@@ -655,3 +655,24 @@ func TestChromeToleranceShrinksNoisyVideoPackets(t *testing.T) {
 		t.Fatalf("balanced detail should cut noisy-clip data to a third or less, got %d vs %d", balanced, exact)
 	}
 }
+
+func TestChromeFrameReportsReceiverDisconnect(t *testing.T) {
+	const sessionToken = "test-session"
+	const failure = "TomTom mirror receiver disconnected: EOF"
+	session := newTestChromeSession(func(context.Context, func([]byte) error, func()) error {
+		return errors.New(failure)
+	})
+	mux := newChromeMux(sessionToken, session, func() {})
+	if result := chromeRequest(mux, http.MethodPost, "/start", sessionToken, nil); result.Code != http.StatusNoContent {
+		t.Fatalf("start returned %d", result.Code)
+	}
+	select {
+	case <-session.done:
+	case <-time.After(time.Second):
+		t.Fatal("stream did not finish")
+	}
+	result := chromeRequest(mux, http.MethodPost, "/frame", sessionToken, nil)
+	if result.Code != http.StatusConflict || strings.TrimSpace(result.Body.String()) != failure {
+		t.Fatalf("frame upload returned %d %q", result.Code, result.Body.String())
+	}
+}
