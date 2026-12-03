@@ -129,9 +129,30 @@ $("test").addEventListener("click", async () => {
 $("disconnect").addEventListener("click", async () => {
   const button = $("disconnect");
   button.disabled = true;
-  showStatus("Revoking this extension's access…", "checking");
   try {
-    const result = await chrome.runtime.sendMessage({ type: "DISCONNECT" });
+    let result = await chrome.runtime.sendMessage({ type: "DISCONNECT" });
+    if (result?.confirmation) {
+      const dialog = $("disconnectDialog");
+      const confirmed = await new Promise((resolve) => {
+        const listeners = new AbortController();
+        const finish = (shouldDisconnect) => {
+          listeners.abort();
+          dialog.close();
+          resolve(shouldDisconnect);
+        };
+        dialog.addEventListener("submit", (event) => {
+          event.preventDefault();
+          finish(event.submitter?.value === "disconnect");
+        }, { signal: listeners.signal });
+        dialog.addEventListener("cancel", (event) => {
+          event.preventDefault();
+          finish(false);
+        }, { signal: listeners.signal });
+        dialog.showModal();
+      });
+      if (!confirmed) return;
+      result = await chrome.runtime.sendMessage({ type: "DISCONNECT", confirmed: true });
+    }
     if (!result?.ok) throw new Error(result?.error || "Could not revoke pairing.");
     showStatus(result.message || "Extension disconnected.", "unpaired");
     await refreshConnection();

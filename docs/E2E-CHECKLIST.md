@@ -1,5 +1,9 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## Development disconnect follow-up — 2026-12-03
+
+A temporary candidate host and Chrome 158 streamed two synthetic videos to the physical TomTom. Replacing the video element kept the same capture, with 14 to 27 changed frames acknowledged. The replacement warning preserved the share on Cancel and started an acknowledged replacement on Confirm. The TomTom’s Power action then closed the live receiver. Chrome showed the disconnect error, and a fresh share reached 12 acknowledgements. The new Disconnect dialog preserved the active stream and pairing on Keep sharing. Stop and disconnect revoked pairing and left the TomTom connected and idle. The test used an isolated Linux Chrome profile with site access configured and a spare loopback port. The new confirmation and Chrome upload error handling are development changes beyond the v0.1.21.5 tag.
+
 ## v0.1.21.5 candidate — 2026-12-03
 
 | Area | Result | Evidence |
@@ -11,7 +15,7 @@
 | Candidate packages | Pass | Both Windows installer hashes matched CI and all eight local release manifest entries passed. Both portable Windows ZIPs contain device deployment tools. |
 | Performance | Pass (local benchmark) | Host frame processing showed no slowdown compared with v0.1.21.4. See [performance details](RELEASE-VALIDATION.md). |
 | Chrome video capture and physical TomTom | Pass (controlled Chrome run) | Chrome 158 loaded the v0.1.21.5 extension in a temporary Linux profile and paired with the candidate extension host. Replacing a video element in the same test page kept its capture ID, with 37 → 50 frames received and 15 → 27 changed frames acknowledged. Cancel preserved the share, Confirm started a new acknowledged capture, and Stop returned the v0.1.21.2 TomTom to idle with its link up. The test used a spare loopback port, pregranted site access and disabled Chrome’s local-network permission check in the temporary profile. DevTools invoked the video start handler. Interactive permissions, the Windows Chrome integration, the owner’s streaming site and visual inspection remain open. |
-| Public update and installed hub upgrade | Pending publication | Windows CI covered a local setup upgrade. The public Update button, matching public device-tools retrieval, and installed Linux hub upgrade require published candidate assets. |
+| Public update and installed hub upgrade | Pass | [Windows run 47012970904](https://github.com/sepisotoni/FractureOS-v3/actions/runs/47012970904) passed the public Update button and device-tools retrieval checks. Linux upgraded with the existing configuration unchanged and the dashboard responding. All eight public hashes verified. |
 
 
 ## v0.1.21.4 confirmed stream replacement prerelease — 2026-12-02

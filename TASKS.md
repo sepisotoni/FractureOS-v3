@@ -1,8 +1,6 @@
 # FractureOS v3 task board
 
-The v0.1.21.5 release candidate includes forwarding and pairing UI fixes, same-page episode recovery, rediscovery of a paired hub, and stream disconnect reporting. See the [candidate validation](docs/RELEASE-VALIDATION.md).
-
-Status: v0.1.20.3 remains the latest stable release; v0.1.21.4 is the latest published prerelease, merged in PR #21 at `8fec8e6`. Confirmed stream replacement is included. Release checks, four host cross-builds, the ARMv5 device build, Windows installer workflow, all eight public package checksums and the v0.1.21.3-to-v0.1.21.4 Windows Update workflow pass. The Linux hub now runs v0.1.21.4; the connected TomTom remains v0.1.21.2 with settings unchanged. A synthetic stream takeover reached and was acknowledged by the physical TomTom; see [release validation](docs/RELEASE-VALIDATION.md) for counts and limitations. Actual Chrome capture, visual confirmation, capture-to-display latency and a long video soak remain unverified. A post-release review also found a mirror sink/acknowledgement error-reporting issue to fix.
+Status: v0.1.20.3 remains the latest stable release. v0.1.21.5 is the latest published prerelease. Public package checksums, the Windows in-app upgrade and the installed Linux hub upgrade passed. The TomTom remains on v0.1.21.2. See [release validation](docs/RELEASE-VALIDATION.md).
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 
@@ -140,7 +138,7 @@ The P-series checkboxes below describe complete target modules. Initial implemen
 - [ ] P604 Validate Windows tray restart, login/logout, sleep/wake, editor closing and disabled-collector behavior on a real Windows machine.
 - [ ] P605 Complete installation/restore instructions, capability matrix, package provenance and release notes.
 
-## Current handoff
+## v0.1.21.4 handoff (historical)
 
 v0.1.20.3 remains stable; v0.1.21.4 is published as a prerelease on merge commit `8fec8e6`. Local Go/device checks, 14 extension tests, four host cross-builds, Windows installer workflow 46800256322, all eight public package checksums and updater workflow 46801210555 passed. The Linux hub was upgraded and its settings page plus read-only dashboard APIs returned HTTP 200. A synthetic two-source takeover was confirmed by the physical TomTom, with a clean stop and link recovery. Actual browser capture/UI, visual frame inspection and real-video latency/soak remain open.
 
@@ -248,7 +246,7 @@ The v0.1.18.1 candidate preserves per-face hour-only overrides, defaults Neon to
 - [ ] Validate capture-generation IDs in Chrome: local source associates tab capture end/error events with the originating share, with a mocked regression test. The published extension is unchanged.
 - [ ] Reduce or measure the host's 307,201-byte frame scratch allocation at 15 FPS; current 4.6 MB/s estimate is source-derived, not runtime GC/CPU evidence.
 - [ ] Measure the video content-script base64 bridge in Chrome and evaluate transferable/recycled frame buffers; current ~11.8 ms/frame result is a Node microbenchmark only.
-- [ ] Validate mirror stream termination reporting on a real disconnect: local source reports receiver EOF and write failures as errors while preserving cancellation; Go relay and integration tests cover disconnect behavior. Published builds remain unchanged.
+- [x] Validate mirror stream termination on the physical TomTom. The Power action closed the receiver, the development Chrome extension showed the error, and a fresh share succeeded. The subsequent Disconnect dialog preserved pairing on cancellation and revoked it on confirmation. See the [end-to-end checklist](docs/E2E-CHECKLIST.md).
 - [ ] Finish and validate optional subtitle capture on `feature/optional-video-captions`. The setting keeps video-element capture as default and switches to whole-tab capture when enabled; unit coverage passes, but Chrome behavior, visible subtitle rendering, whole-tab crop, resource use and device output remain unverified. Do not treat this as part of the published release.
 - [ ] Validate the unreleased Chrome screen/window-picker and video-port cleanup fixes in an interactive browser; mock tests pass, but the public v0.1.21.2 extension still contains the picker signature bug.
 

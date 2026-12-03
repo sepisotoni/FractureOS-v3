@@ -35,6 +35,8 @@ button:disabled { opacity:.5; cursor:wait; }
 a { color:#8db6ff; }
 .buttons { display:flex; flex-wrap:wrap; gap:10px; margin-top:15px; }
 .buttons button { width:auto; min-width:155px; }
+dialog { max-width:min(440px, calc(100% - 32px)); padding:22px; border:1px solid var(--line); border-radius:14px; background:var(--panel); color:var(--text); }
+dialog::backdrop { background:#0009; }
 @media(max-width:520px) { body { padding:24px 14px 40px; } section { padding:17px; } .row { align-items:stretch; flex-direction:column; } .buttons button { flex:1; } }
 </style>
 </head>
@@ -55,6 +57,14 @@ a { color:#8db6ff; }
     <button id="disconnect" class="danger">Disconnect &amp; revoke</button>
   </div>
   <p id="status" role="status" aria-live="polite"></p>
+  <dialog id="disconnectDialog" aria-labelledby="disconnectTitle" aria-describedby="disconnectBody">
+    <h2 id="disconnectTitle">Disconnect while sharing?</h2>
+    <p id="disconnectBody">This will stop the current TomTom share and revoke this browser’s pairing.</p>
+    <form method="dialog" class="buttons">
+      <button value="cancel" autofocus>Keep sharing</button>
+      <button value="disconnect" class="danger">Stop and disconnect</button>
+    </form>
+  </dialog>
 </section>
 <section aria-labelledby="preferences-title">
   <h2 id="preferences-title">Picture and performance</h2>
