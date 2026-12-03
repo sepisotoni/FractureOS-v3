@@ -5,58 +5,93 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Send to TomTom</title>
 <style>
-:root { color-scheme:dark; --bg:#0b0e14; --panel:#121824; --line:#283449; --text:#edf2fa; --muted:#9ba9bc; --cyan:#36d6ce; --blue:#578dff; --red:#ff777d; }
+/* Reference: Chrome Cast popup (device row + status), Material 3 dialog + segmented button. */
+:root { color-scheme:dark; --bg:#14171c; --surface:#1c2027; --surface-2:#252a33; --line:#323945; --text:#e8eaed; --muted:#9aa0a6; --accent:#8ab4f8; --on-accent:#0b1b33; --ok:#81c995; --warn:#fdd663; --err:#f28b82; }
 * { box-sizing:border-box; }
-body { width:330px; margin:0; padding:16px; color:var(--text); background:radial-gradient(ellipse at 12% 0%,#1b2140 0,transparent 58%),var(--bg); font:14px/1.45 system-ui,sans-serif; }
-header { display:flex; align-items:center; gap:10px; margin-bottom:13px; }
-header img { width:34px; height:34px; }
-h1 { margin:0; font-size:16px; letter-spacing:-.02em; }
-#status { min-height:42px; margin:0 0 12px; padding:9px 10px; border:1px solid var(--line); border-left:3px solid var(--blue); border-radius:8px; background:#111926; color:#c7d5e8; overflow-wrap:anywhere; }
-#status[data-state="ready"], #status[data-state="sharing"] { border-left-color:var(--cyan); color:#b5eee7; }
-#status[data-state="busy"], #status[data-state="offline"], #status[data-state="unpaired"] { border-left-color:var(--red); }
-label { display:block; margin:5px 0; color:var(--muted); font-size:12px; font-weight:650; }
-button, select, a { display:block; width:100%; min-height:38px; margin:8px 0; padding:8px 10px; border:1px solid #354258; border-radius:8px; color:var(--text); background:#151e2b; font:inherit; text-align:center; text-decoration:none; cursor:pointer; }
-button.primary { border-color:#339fbc; color:#061514; background:linear-gradient(100deg,var(--cyan),#79c7ff); font-weight:700; }
-button:disabled { opacity:.48; cursor:default; }
-select { margin:4px 0 10px; }
-a { min-height:34px; padding:7px; color:#a9c5ff; background:transparent; }
 [hidden] { display:none !important; }
-.confirmation { position:relative; isolation:isolate; overflow:hidden; padding:16px; border:1px solid #735331; border-radius:12px; background:#231b14; }
-.warning-icon { position:relative; display:grid; place-items:center; width:27px; height:25px; margin-bottom:9px; padding-top:4px; color:#201607; font-weight:850; font-size:15px; line-height:1; }
-.warning-icon::before { content:""; position:absolute; inset:0; z-index:-1; background:#ffcc75; clip-path:polygon(50% 0,100% 100%,0 100%); }
-.confirmation h2 { margin:0; color:#fff3dd; font-size:16px; line-height:1.25; }
-.confirmation p { margin:7px 0 14px; color:#e8d6bd; overflow-wrap:anywhere; }
-.confirmation-actions { display:flex; gap:8px; }
-.confirmation-actions button { width:auto; flex:1; min-height:38px; margin:0; padding:7px; font-size:12px; font-weight:650; }
-.confirmation-actions .warning-action { border-color:#a9773f; background:#684015; color:#fff2d9; }
-.confirmation-actions button:focus-visible { outline:2px solid #ffcc75; outline-offset:2px; }
-.warn-backdrop .confirmation { background:#211b17; }
-.warn-backdrop .confirmation::before { content:""; position:absolute; z-index:-1; inset:-4px -24px auto auto; width:164px; height:146px; background:#ffcc75; opacity:.10; clip-path:polygon(50% 0,100% 100%,0 100%); }
-.warn-backdrop .warning-icon { width:18px; height:24px; padding:0; color:#ffcc75; font-size:21px; }
-.warn-backdrop .warning-icon::before { display:none; }
-.hint { margin:10px 0 2px; color:var(--muted); font-size:12px; }
+body { width:340px; margin:0; color:var(--text); background:var(--bg); font:13px/1.45 system-ui,"Segoe UI",Roboto,sans-serif; }
+button, select { font:inherit; color:inherit; }
+button:focus-visible, a:focus-visible, .seg input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* Header: device row like Cast */
+.top { display:flex; align-items:center; gap:12px; padding:16px 16px 12px; }
+.top img { width:36px; height:36px; border-radius:8px; }
+.top h1 { margin:0; font-size:15px; font-weight:600; line-height:1.2; }
+.state { display:flex; align-items:center; gap:6px; margin:2px 0 0; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--muted); }
+[data-state="ready"] .dot, [data-state="sharing"] .dot { background:var(--ok); }
+[data-state="busy"] .dot { background:var(--warn); }
+[data-state="offline"] .dot, [data-state="unpaired"] .dot, [data-state="error"] .dot { background:var(--err); }
+.top > .gear { margin-left:auto; flex:none; width:32px; height:32px; display:grid; place-items:center; border-radius:50%; color:var(--muted); text-decoration:none; }
+.top > .gear:hover { background:var(--surface-2); color:var(--text); }
+
+/* Main controls */
+main { padding:0 16px 16px; }
+.field { margin:0 0 14px; }
+.field > span { display:block; margin:0 0 6px; color:var(--muted); font-size:12px; }
+.seg { display:flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+.seg label { flex:1; position:relative; cursor:pointer; }
+.seg label + label { border-left:1px solid var(--line); }
+.seg input { position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; }
+.seg span { display:block; padding:8px 0; text-align:center; font-weight:500; }
+.seg input:checked + span { background:#2e3d57; color:#d3e3fd; }
+.help { margin:4px 0 0; color:var(--muted); font-size:12px; }
+.btn { display:flex; align-items:center; justify-content:center; width:100%; min-height:40px; padding:0 16px; border:1px solid var(--line); border-radius:999px; background:transparent; font-weight:600; cursor:pointer; }
+.btn:hover:not(:disabled) { background:var(--surface-2); }
+.btn:disabled { opacity:.4; cursor:default; }
+.btn.primary { border-color:transparent; background:var(--accent); color:var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background:#a5c5fa; }
+.btn.danger { border-color:transparent; background:var(--err); color:#3a0b08; }
+.btn.danger:hover:not(:disabled) { background:#f6a29b; }
+.btn.text { border-color:transparent; color:var(--accent); }
+main .btn + .btn { margin-top:8px; }
+.tip { margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+
+/* Replace / problem sheet: Material 3 style dialog, one accent, no decoration */
+.sheet { margin:0; padding:20px 16px 16px; }
+.sheet h2 { margin:0 0 8px; font-size:17px; font-weight:600; line-height:1.3; }
+.sheet p { margin:0 0 20px; color:#c4c7c5; overflow-wrap:anywhere; }
+.sheet .now { display:flex; flex-direction:column; gap:2px; margin:0 0 20px; padding:12px; border-radius:12px; background:var(--surface); }
+.sheet .now small { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+.sheet .actions { display:flex; flex-direction:column-reverse; gap:8px; }
+.sheet .actions .btn { margin:0; }
 </style>
 </head>
 <body>
-<main id="controls">
-  <header><img src="icons/fracture-128.png" alt=""><h1>FractureOS · Send to TomTom</h1></header>
-  <p id="status" role="status" aria-live="polite" data-state="checking">Checking connection…</p>
-  <label for="fit">Picture scaling</label>
-  <select id="fit"><option value="fit">Fit · show the full picture</option><option value="fill">Fill · crop to the screen</option></select>
-  <button id="send" class="primary" disabled>Send this tab</button>
-  <button id="stop" disabled>Stop forwarding</button>
-  <p class="hint">Right-click a page to share a screen or window, or a video to share only that video. Video capture requires optional site access.</p>
-  <a href="#" id="options">Pairing and settings</a>
-</main>
-<section id="replacement" class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="replacement-title" aria-describedby="replacement-message" hidden>
-  <span class="warning-icon" aria-hidden="true">!</span>
-  <h2 id="replacement-title">Replace the current share?</h2>
-  <p id="replacement-message"></p>
-  <div class="confirmation-actions">
-    <button id="keep">Keep sharing</button>
-    <button id="replace" class="warning-action">Replace share</button>
-  </div>
-</section>
+<div id="app" data-state="checking">
+  <header class="top">
+    <img src="icons/fracture-128.png" alt="">
+    <div>
+      <h1>TomTom</h1>
+      <p id="status" class="state" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Checking connection…</span></p>
+    </div>
+    <a href="#" id="options" class="gear" aria-label="Pairing and settings" title="Pairing and settings">⚙</a>
+  </header>
+
+  <main id="controls">
+    <div class="field">
+      <span id="fit-label">Picture scaling</span>
+      <div class="seg" role="radiogroup" aria-labelledby="fit-label">
+        <label><input type="radio" name="fit" value="fit" checked><span>Fit</span></label>
+        <label><input type="radio" name="fit" value="fill"><span>Fill</span></label>
+      </div>
+      <p class="help" id="fit-help">Fit shows the full picture. Fill crops to the screen.</p>
+    </div>
+    <button id="send" class="btn primary" disabled>Send this tab</button>
+    <button id="stop" class="btn" disabled>Stop forwarding</button>
+    <p class="tip">Tip: right-click a page to share a screen or window, or right-click a video to share just that video.</p>
+  </main>
+
+  <section id="replacement" class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="replacement-title" aria-describedby="replacement-message" hidden>
+    <h2 id="replacement-title">Replace what’s on the TomTom?</h2>
+    <div class="now" id="now-box"><small>Replacing with</small><strong id="now-source"></strong></div>
+    <p id="replacement-message"></p>
+    <div class="actions">
+      <button id="keep" class="btn" data-label="Keep current">Keep current</button>
+      <button id="replace" class="btn danger">Replace</button>
+    </div>
+  </section>
+</div>
 <script src="popup.js"></script>
 </body>
 </html>

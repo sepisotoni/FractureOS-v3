@@ -1,21 +1,29 @@
+const app = document.getElementById("app");
 const controls = document.getElementById("controls");
-const statusElement = document.getElementById("status");
+const statusElement = document.getElementById("status-text");
 const sendButton = document.getElementById("send");
 const stopButton = document.getElementById("stop");
-const fitSelect = document.getElementById("fit");
+const fitInputs = [...document.querySelectorAll('input[name="fit"]')];
+const setFit = (v) => fitInputs.forEach((i) => { i.checked = i.value === v; });
+const getFit = () => fitInputs.find((i) => i.checked)?.value || "fit";
+const setState = (s) => { app.dataset.state = s; };
 const replacement = document.getElementById("replacement");
 const replaceButton = document.getElementById("replace");
 const keepButton = document.getElementById("keep");
 const replacementTitle = document.getElementById("replacement-title");
 const replacementMessage = document.getElementById("replacement-message");
+const nowBox = document.getElementById("now-box");
+const nowSource = document.getElementById("now-source");
 const sourceNames = { tab: "this tab", desktop: "a screen or window", video: "this video" };
 let pendingReplacement = null;
 
-function showWarning(title, message, confirming) {
+function showSheet({ title, message, source, confirming }) {
   replacementTitle.textContent = title;
   replacementMessage.textContent = message;
-  keepButton.textContent = confirming ? "Keep sharing" : "Back";
+  if (nowBox) nowBox.hidden = !source;
+  if (nowSource) nowSource.textContent = source ? source[0].toUpperCase() + source.slice(1) : "";
   replaceButton.hidden = !confirming;
+  keepButton.textContent = confirming ? (keepButton.dataset.label || "Cancel") : "Close";
   controls.hidden = true;
   replacement.hidden = false;
   keepButton.focus();
@@ -26,27 +34,32 @@ function showControls() {
   controls.hidden = false;
 }
 
+function focusControls() {
+  (sendButton.disabled ? document.getElementById("options") : sendButton).focus();
+}
+
 function showProblem(message) {
   statusElement.textContent = message;
-  statusElement.dataset.state = "error";
-  if (!pendingReplacement) showWarning("Sharing issue", message, false);
+  setState("error");
+  if (!pendingReplacement) showSheet({ title: "Couldn\u2019t send to the TomTom", message, confirming: false });
 }
 
 function showReplacement(request) {
   pendingReplacement = request;
-  showWarning(
-    "Replace the current share?",
-    `This will stop what’s playing on the TomTom and send ${sourceNames[request.mode]}.`,
-    true
-  );
+  showSheet({
+    title: "The TomTom is currently occupied",
+    message: `The device you\u2019re streaming to is already showing something. Replace it to stop that and send ${sourceNames[request.mode] || "this"} instead.`,
+    source: sourceNames[request.mode] || "this",
+    confirming: true
+  });
 }
 
 async function refresh() {
   try {
     const saved = await chrome.storage.local.get({ fit: "fit" });
-    fitSelect.value = saved.fit;
+    setFit(saved.fit);
     const result = await chrome.runtime.sendMessage({ type: "GET_STATUS" });
-    statusElement.dataset.state = result?.state || "offline";
+    setState(result?.state || "offline");
     if (!result?.ok) {
       statusElement.textContent = result?.error || "Could not read FractureOS status.";
       sendButton.disabled = true;
@@ -56,27 +69,27 @@ async function refresh() {
     statusElement.textContent = result.running
       ? `${result.message || "Forwarding"} · ${Number(result.mirror?.fps || 0).toFixed(1)} device FPS`
       : result.busy
-        ? "The TomTom is occupied. Send this tab to review a warning before switching."
-        : result.message || "Connected · ready to share";
-    if (result.state === "error" && result.message) showProblem(result.message);
-    sendButton.textContent = result.running || result.busy ? "Switch to this tab" : "Send this tab";
+        ? "In use by another share"
+        : result.message || "Ready to send";
+    sendButton.textContent = result.running || result.busy ? "Send this tab instead" : "Send this tab";
     sendButton.disabled = Boolean(pendingReplacement);
     stopButton.disabled = Boolean(pendingReplacement) || !result.running;
+    if (result.state === "error" && result.message) showProblem(result.message);
   } catch (error) {
-    statusElement.dataset.state = "offline";
+    setState("offline");
     statusElement.textContent = error.message || "Could not check the FractureOS connection.";
     sendButton.disabled = true;
     stopButton.disabled = true;
   }
 }
 
-fitSelect.addEventListener("change", async () => {
+fitInputs.forEach((i) => i.addEventListener("change", async () => {
   try {
-    await chrome.storage.local.set({ fit: fitSelect.value });
+    await chrome.storage.local.set({ fit: getFit() });
   } catch (error) {
     statusElement.textContent = `Could not save picture scaling: ${error.message || error}`;
   }
-});
+}));
 
 async function sendTab(tabId, confirmed = false) {
   sendButton.disabled = true;
@@ -89,7 +102,7 @@ async function sendTab(tabId, confirmed = false) {
       return;
     }
     statusElement.textContent = "Connecting to the TomTom…";
-    statusElement.dataset.state = "sharing";
+    setState("sharing");
     await refresh();
   } catch (error) {
     await refresh();
@@ -113,7 +126,7 @@ async function resolveReplacement(confirmed) {
   const request = pendingReplacement;
   if (!request) {
     showControls();
-    (sendButton.disabled ? document.getElementById("options") : sendButton).focus();
+    focusControls();
     return;
   }
   pendingReplacement = null;
@@ -131,7 +144,7 @@ async function resolveReplacement(confirmed) {
       if (!result?.ok) throw new Error(result?.error || "Could not switch the TomTom stream.");
     }
     await refresh();
-    if (!confirmed) sendButton.focus();
+    if (!confirmed && replacement.hidden) focusControls();
   } catch (error) {
     await refresh();
     showProblem(error.message || "Could not switch the TomTom stream.");
@@ -151,12 +164,11 @@ stopButton.addEventListener("click", async () => {
   stopButton.disabled = true;
   try {
     const result = await chrome.runtime.sendMessage({ type: "STOP" });
-    if (!result?.ok) statusElement.textContent = result?.error || "Could not stop the share.";
+    if (!result?.ok) throw new Error(result?.error || "Could not stop the share.");
     await refresh();
   } catch (error) {
-    statusElement.textContent = error.message || "Could not stop the share.";
-    statusElement.dataset.state = "offline";
     stopButton.disabled = false;
+    showProblem(error.message || "Could not stop the share.");
   }
 });
 
@@ -175,5 +187,5 @@ async function loadPopup() {
 }
 
 loadPopup().catch((error) => {
-  statusElement.textContent = error.message || "Could not check the pending share.";
+  showProblem(error.message || "Could not check the pending share.");
 });

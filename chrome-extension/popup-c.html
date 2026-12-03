@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Send to TomTom</title>
+<style>
+/* C · Grouped list + centered alert. Reference: Apple HIG alerts / iOS settings groups; eBay + Adobe Spectrum confirm-dialog copy rules. */
+:root{color-scheme:dark;--bg:#000;--card:#1c1c1e;--line:#38383a;--text:#fff;--muted:#8e8e93;--accent:#0a84ff;--ok:#30d158;--warn:#ffd60a;--err:#ff453a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{width:320px;margin:0;color:var(--text);background:var(--bg);font:13px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit}button:focus-visible,a:focus-visible,input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;align-items:center;gap:10px;padding:14px 16px 8px}.top img{width:28px;height:28px;border-radius:7px}
+.top h1{margin:0;font-size:15px;font-weight:600;flex:1}
+.gear{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;color:var(--muted);text-decoration:none}.gear:hover{background:var(--card);color:var(--text)}
+main{padding:0 16px 16px}
+.group{background:var(--card);border-radius:12px;overflow:hidden;margin:0 0 12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 14px}.row+.row{border-top:1px solid var(--line)}
+.row .k{color:var(--muted)}.state{display:flex;align-items:center;gap:7px;margin:0;text-align:right;overflow-wrap:anywhere}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+[data-state=ready] .dot,[data-state=sharing] .dot{background:var(--ok)}[data-state=busy] .dot{background:var(--warn)}[data-state=offline] .dot,[data-state=error] .dot,[data-state=unpaired] .dot{background:var(--err)}
+.seg{display:flex;background:#2c2c2e;border-radius:8px;padding:2px}.seg label{position:relative;cursor:pointer}.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{display:block;padding:3px 16px;border-radius:6px;color:var(--muted)}.seg input:checked+span{background:#636366;color:#fff}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;border:0;border-radius:12px;background:var(--card);font-weight:600;cursor:pointer}
+.btn.primary{background:var(--accent)}.btn:disabled{opacity:.4;cursor:default}
+#stop:disabled{display:none}#stop{margin-top:8px;color:var(--err)}
+.sheet{padding:22px 16px 16px}.alert{background:var(--card);border-radius:14px;overflow:hidden;text-align:center}
+.alert .body{padding:20px 18px 16px}.alert h2{margin:0 0 4px;font-size:16px;font-weight:600}.alert p{margin:0;color:#c7c7cc;overflow-wrap:anywhere}
+.actions{display:flex;border-top:1px solid var(--line)}.actions .btn{flex:1;border-radius:0;background:transparent;min-height:46px;color:var(--accent);font-weight:400}
+.actions .btn+.btn{border-left:1px solid var(--line)}.actions .danger{color:var(--err);font-weight:600}.actions #keep{order:-1}
+</style></head><body>
+<div id="app" data-state="checking">
+<header class="top"><img src="icons/fracture-128.png" alt=""><h1>Send to TomTom</h1><a href="#" id="options" class="gear" aria-label="Pairing and settings" title="Pairing and settings">⚙</a></header>
+<main id="controls">
+<div class="group">
+<div class="row"><span class="k">Status</span><p id="status" class="state" role="status" aria-live="polite"><span class="dot"></span><span id="status-text">Checking…</span></p></div>
+<div class="row"><span class="k" id="fit-label">Scaling</span><div class="seg" role="radiogroup" aria-labelledby="fit-label"><label><input type="radio" name="fit" value="fit" checked><span>Fit</span></label><label><input type="radio" name="fit" value="fill"><span>Fill</span></label></div></div>
+</div>
+<button id="send" class="btn primary" disabled>Send this tab</button>
+<button id="stop" class="btn" disabled>Stop sharing</button>
+</main>
+<section id="replacement" class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="replacement-title" aria-describedby="replacement-message" hidden>
+<div class="alert"><div class="body"><h2 id="replacement-title"></h2><p id="replacement-message"></p></div>
+<div class="actions"><button id="keep" class="btn" data-label="Keep current">Keep current</button><button id="replace" class="btn danger">Replace</button></div></div>
+</section></div><script src="popup.js"></script></body></html>
