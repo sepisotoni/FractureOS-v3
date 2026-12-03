@@ -2,6 +2,10 @@ const statusElement = document.getElementById("status");
 const sendButton = document.getElementById("send");
 const stopButton = document.getElementById("stop");
 const fitSelect = document.getElementById("fit");
+const replacement = document.getElementById("replacement");
+const replaceButton = document.getElementById("replace");
+const keepButton = document.getElementById("keep");
+let pendingTabId = null;
 
 async function refresh() {
   try {
@@ -20,7 +24,7 @@ async function refresh() {
       : result.busy
         ? "The TomTom is occupied. Send this tab to review a warning before switching."
         : result.message || "Connected · ready to share";
-    sendButton.textContent = result.running ? "Switch to this tab" : "Send this tab";
+    sendButton.textContent = result.running || result.busy ? "Switch to this tab" : "Send this tab";
     sendButton.disabled = false;
     stopButton.disabled = !result.running;
   } catch (error) {
@@ -39,29 +43,53 @@ fitSelect.addEventListener("change", async () => {
   }
 });
 
-sendButton.addEventListener("click", async () => {
+async function sendTab(tabId, confirmed = false) {
   sendButton.disabled = true;
+  stopButton.disabled = true;
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) throw new Error("Could not find the active tab.");
-    const preflight = await chrome.runtime.sendMessage({ type: "PREPARE_TAB_START", tabId: tab.id });
-    if (!preflight?.ok) throw new Error(preflight?.error || "Could not check the TomTom stream.");
-    if (preflight.confirmation) {
-      statusElement.textContent = "Review the stream replacement warning.";
-      await refresh();
+    const result = await chrome.runtime.sendMessage({ type: "START_TAB", tabId, confirmed });
+    if (!result?.ok) throw new Error(result?.error || "Could not start tab sharing.");
+    if (result.confirmation) {
+      pendingTabId = tabId;
+      replacement.hidden = false;
+      keepButton.focus();
       return;
     }
-    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
-    const result = await chrome.runtime.sendMessage({ type: "START_TAB", tabId: tab.id, streamId });
-    if (!result?.ok) throw new Error(result?.error || "Could not start tab sharing.");
     statusElement.textContent = "Connecting to the TomTom…";
     statusElement.dataset.state = "sharing";
     await refresh();
   } catch (error) {
+    await refresh();
     statusElement.textContent = error.message || "Could not start tab sharing.";
     statusElement.dataset.state = "offline";
+  }
+}
+
+sendButton.addEventListener("click", async () => {
+  sendButton.disabled = true;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!Number.isInteger(tab?.id)) throw new Error("Could not find the active tab.");
+    await sendTab(tab.id);
+  } catch (error) {
+    statusElement.textContent = error.message || "Could not find the active tab.";
     sendButton.disabled = false;
   }
+});
+
+replaceButton.addEventListener("click", () => {
+  const tabId = pendingTabId;
+  if (tabId === null) return;
+  pendingTabId = null;
+  replacement.hidden = true;
+  sendTab(tabId, true);
+});
+
+keepButton.addEventListener("click", async () => {
+  pendingTabId = null;
+  replacement.hidden = true;
+  await refresh();
+  sendButton.focus();
 });
 
 stopButton.addEventListener("click", async () => {

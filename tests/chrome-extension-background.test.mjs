@@ -320,15 +320,31 @@ test("stale capture events cannot stop a replacement share", async () => {
 });
 
 
-test("popup asks for replacement before requesting an already-captured tab", async () => {
-  const { hooks, dispatchMessage, tabsCreated, streamRequests } = createBackground(false);
+test("toolbar replacement waits for confirmation in the popup", async () => {
+  const { hooks, dispatchMessage, tabsCreated, streamRequests, fetchRequests } = createBackground(false, undefined, undefined, {
+    sessionToken: "a".repeat(64),
+    fetch: async () => ({ ok: true, status: 204 })
+  });
+  const sender = { id: "test-extension", url: "chrome-extension://test-extension/popup.html" };
+  const request = { type: "START_TAB", tabId: 7 };
   hooks.setActiveShare({ mode: "tab", tabId: 7, captureId: "old" });
-  const result = await dispatchMessage({ type: "PREPARE_TAB_START", tabId: 42 }, { id: "test-extension" });
-  assert.equal(result.ok, true);
-  assert.equal(result.confirmation, true);
-  assert.equal(tabsCreated.length, 1);
+
+  const pending = await dispatchMessage(request, sender);
+  assert.equal(pending.ok, true);
+  assert.equal(pending.confirmation, true);
+  assert.equal(tabsCreated.length, 0);
   assert.equal(streamRequests.length, 0);
+  assert.equal(fetchRequests.length, 0);
   assert.equal(hooks.getActiveShare().captureId, "old");
+
+  const confirmed = await dispatchMessage({ ...request, confirmed: true }, sender);
+  assert.equal(confirmed.ok, true);
+  assert.equal(tabsCreated.length, 0);
+  assert.equal(streamRequests.length, 1);
+  assert.equal(streamRequests[0].targetTabId, 7);
+  assert.deepEqual(fetchRequests.map(({ url }) => new URL(url).pathname), ["/stop", "/start"]);
+  assert.equal(new URL(fetchRequests[1].url).searchParams.get("override"), "true");
+  assert.equal(hooks.getActiveShare().captureId, "test-capture-id");
 });
 
 test("current capture ending still stops its share", async () => {

@@ -160,7 +160,7 @@ async function sendOffscreen(message) {
   return chrome.runtime.sendMessage({ target: "offscreen", ...message });
 }
 
-async function startCapture(tabId, streamIdProvider, captureSource = "tab", override = false) {
+async function startCapture(tabId, streamIdProvider, captureSource = "tab", override = false, confirmInPopup = false) {
   if (startingShare) throw new Error("A Chrome share is already starting.");
   startingShare = true;
   let hostStarted = false;
@@ -169,12 +169,14 @@ async function startCapture(tabId, streamIdProvider, captureSource = "tab", over
     if (await restoreActiveShare()) {
       if (!override) {
         preserveExisting = true;
+        if (confirmInPopup) return { confirmation: true };
         await openOverridePrompt({ mode: captureSource, tabId });
         return;
       }
       await stopShare();
     }
     if (!override && await sharePreflight()) {
+      if (confirmInPopup) return { confirmation: true };
       await openOverridePrompt({ mode: captureSource, tabId });
       return;
     }
@@ -536,21 +538,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true;
   }
-  if (message?.type === "PREPARE_TAB_START" && sender.id === chrome.runtime.id) {
-    (async () => {
-      if (!Number.isInteger(message.tabId)) throw new Error("Could not find the active tab.");
-      if (startingShare) throw new Error("A Chrome share is already starting.");
-      if (await restoreActiveShare() || await sharePreflight()) {
-        await openOverridePrompt({ mode: "tab", tabId: message.tabId });
-        return { ok: true, confirmation: true };
-      }
-      return { ok: true, confirmation: false };
-    })().then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
-    return true;
-  }
-  if (message?.type === "START_TAB" && sender.id === chrome.runtime.id) {
-    startCapture(message.tabId, Promise.resolve(message.streamId))
-      .then(() => sendResponse({ ok: true }), (error) => sendResponse({ ok: false, error: error.message }));
+  if (message?.type === "START_TAB" && sender.id === chrome.runtime.id &&
+      sender.url === chrome.runtime.getURL("popup.html")) {
+    if (!Number.isInteger(message.tabId)) {
+      sendResponse({ ok: false, error: "Could not find the active tab." });
+      return false;
+    }
+    startCapture(
+      message.tabId,
+      () => chrome.tabCapture.getMediaStreamId({ targetTabId: message.tabId }),
+      "tab",
+      message.confirmed === true,
+      true
+    ).then((result) => sendResponse({ ok: true, ...result }),
+      (error) => sendResponse({ ok: false, error: extensionError(error) }));
     return true;
   }
   if (message?.type === "STOP" && sender.id === chrome.runtime.id) {
