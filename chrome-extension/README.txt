@@ -16,6 +16,8 @@ Use
 - Right-click a page to select "Send screen or window to TomTom".
 - Right-click a video to send only that element. This optional action requires
   granting website access in Pairing and settings.
+- If another share is running, confirm replacement in the toolbar popup.
+  If the popup cannot open automatically, click the extension icon marked SWAP.
 - Stop forwarding from the extension popup. Only one screen share can run at
   a time. Audio stays on the PC.
 

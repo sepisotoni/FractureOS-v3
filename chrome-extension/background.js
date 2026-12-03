@@ -3,10 +3,14 @@ const VIDEO_PERMISSION_ORIGINS = ["http://*/*", "https://*/*"];
 const TAB_MENU = "fracture-send-tab";
 const VIDEO_MENU = "fracture-send-video";
 const DESKTOP_MENU = "fracture-send-desktop";
+const MENU_REPLACEMENT_KEY = "menuReplacement";
+const MENU_REPLACEMENT_TTL = 2 * 60 * 1000;
 
 let activeShare = null;
 let framePending = false;
 let startingShare = false;
+let toolbarLoading = null;
+const TOOLBAR_ICONS = { 16: "icons/fracture-16.png", 48: "icons/fracture-48.png" };
 
 async function restoreActiveShare() {
   if (activeShare) return activeShare;
@@ -76,7 +80,7 @@ function extensionError(error, status = 0) {
   return message;
 }
 
-async function api(path, method = "GET", body) {
+async function api(path, method = "GET", body, signal) {
   const settings = await extensionSettings();
   const publicPath = path === "/health";
   if (!publicPath && !settings.sessionToken) {
@@ -91,6 +95,7 @@ async function api(path, method = "GET", body) {
         ...(body ? { "Content-Type": path === "/frame" ? "application/octet-stream" : "application/json" } : {})
       },
       body,
+      signal,
       cache: "no-store"
     });
   } catch (error) {
@@ -110,13 +115,81 @@ async function api(path, method = "GET", body) {
   }
 }
 
+function stopToolbarLoading() {
+  if (!toolbarLoading) return;
+  toolbarLoading = null;
+  chrome.action.setIcon({ path: TOOLBAR_ICONS }).catch(() => {});
+}
+
+function beginToolbarLoading() {
+  if (!chrome.action.setIcon || typeof OffscreenCanvas === "undefined") return;
+  const state = { readyTitle: "", deadline: Date.now() + 15000 };
+  toolbarLoading = state;
+  setBadge("", "Connecting to the TomTom…");
+  animateToolbar(state).catch(() => {
+    if (toolbarLoading !== state) return;
+    stopToolbarLoading();
+    if (state.readyTitle) setBadge("ON", state.readyTitle);
+  });
+}
+
+async function animateToolbar(state) {
+  const response = await fetch(chrome.runtime.getURL(TOOLBAR_ICONS[48]));
+  const logo = await createImageBitmap(await response.blob());
+  const sizes = [16, 32];
+  const contexts = sizes.map((size) => new OffscreenCanvas(size, size).getContext("2d"));
+  let angle = -Math.PI / 2;
+  let nextCheck = 0;
+  let report;
+  try {
+    while (toolbarLoading === state && Date.now() < state.deadline) {
+      if (state.readyTitle && Date.now() >= nextCheck) {
+        nextCheck = Date.now() + 650;
+        report = await api("/stats", "GET", undefined, AbortSignal.timeout(1000)).catch(() => null);
+        if (report?.live || (report && !report.running)) break;
+        if (toolbarLoading !== state) return;
+      }
+      const imageData = {};
+      sizes.forEach((size, index) => {
+        const ctx = contexts[index];
+        const scale = size / 16;
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        ctx.clearRect(0, 0, 16, 16);
+        ctx.drawImage(logo, 3, 3, 10, 10);
+        ctx.beginPath();
+        ctx.arc(8, 8, 7, angle, angle + Math.PI * 1.35);
+        ctx.lineWidth = 1.5;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "#36d6ce";
+        ctx.stroke();
+        imageData[size] = ctx.getImageData(0, 0, size, size);
+      });
+      await chrome.action.setIcon({ imageData });
+      angle += Math.PI / 4;
+      await new Promise((resolve) => setTimeout(resolve, 115));
+    }
+    if (toolbarLoading === state) {
+      stopToolbarLoading();
+      if (report && !report.running) setBadge("!", report.message || "Could not start forwarding");
+      else if (state.readyTitle) setBadge("ON", state.readyTitle);
+    }
+  } finally {
+    logo.close();
+  }
+}
+
 function setBadge(text, title) {
+  if (toolbarLoading && text === "ON") {
+    toolbarLoading.readyTitle = title;
+    return;
+  }
   chrome.action.setBadgeText({ text });
   chrome.action.setTitle({ title });
   if (text) chrome.action.setBadgeBackgroundColor({ color: "#b42318" });
 }
 
 async function setShareError(error) {
+  stopToolbarLoading();
   const message = extensionError(error);
   await chrome.storage.session.set({ shareError: message });
   setBadge("!", message);
@@ -129,14 +202,14 @@ async function sharePreflight() {
 }
 
 async function openOverridePrompt(share) {
-  const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const key = `overridePrompt:${id}`;
-  await chrome.storage.session.set({ [key]: share });
+  await chrome.storage.session.set({
+    [MENU_REPLACEMENT_KEY]: { ...share, id: crypto.randomUUID(), expires: Date.now() + MENU_REPLACEMENT_TTL }
+  });
+  setBadge("SWAP", "Open Send to TomTom to confirm the replacement");
   try {
-    await chrome.tabs.create({ url: chrome.runtime.getURL(`override.html?id=${encodeURIComponent(id)}`) });
-  } catch (error) {
-    await chrome.storage.session.remove(key);
-    throw new Error(`Could not open the confirmation window: ${extensionError(error)}`);
+    await chrome.action.openPopup?.();
+  } catch {
+    // Browser versions or window states that prevent opening can use the badge.
   }
 }
 
@@ -181,6 +254,7 @@ async function startCapture(tabId, streamIdProvider, captureSource = "tab", over
       return;
     }
     const streamId = await (typeof streamIdProvider === "function" ? streamIdProvider() : streamIdProvider);
+    beginToolbarLoading();
     const settings = await extensionSettings();
     const captureId = crypto.randomUUID();
     await ensureOffscreen();
@@ -278,6 +352,7 @@ async function startVideo(tabId, frameId, srcUrl, override = false) {
       await openOverridePrompt({ mode: "video", tabId, frameId, srcUrl });
       return;
     }
+    beginToolbarLoading();
     await installVideoCapture();
     await chrome.scripting.executeScript({
       target: { tabId, frameIds: [frameId] },
@@ -343,6 +418,7 @@ async function startVideoFromMenu(tabId, frameId, srcUrl, override = false) {
 }
 
 async function stopShare() {
+  stopToolbarLoading();
   const share = await restoreActiveShare();
   await setActiveShare(null);
   framePending = false;
@@ -446,46 +522,38 @@ async function disconnectExtension(confirmed) {
   };
 }
 
-function overridePromptKey(id) {
-  if (typeof id !== "string" || !/^[0-9]+-[0-9a-f]+$/.test(id)) {
-    throw new Error("This stream-switch request is invalid or has expired.");
-  }
-  return `overridePrompt:${id}`;
-}
-
-function isOverridePage(sender) {
+function isToolbarPopup(sender) {
   return sender.id === chrome.runtime.id &&
-    typeof sender.url === "string" &&
-    sender.url.startsWith(chrome.runtime.getURL("override.html"));
+    sender.url === chrome.runtime.getURL("popup.html");
 }
 
-async function handleOverridePrompt(message, sender) {
-  if (!isOverridePage(sender)) throw new Error("Only the FractureOS confirmation page can switch an active stream.");
-  const key = overridePromptKey(message.id);
-  const saved = await chrome.storage.session.get(key);
-  const share = saved[key];
-  if (!share || !["tab", "desktop", "video"].includes(share.mode) || !Number.isInteger(share.tabId)) {
+async function handleOverridePrompt(message) {
+  const saved = await chrome.storage.session.get(MENU_REPLACEMENT_KEY);
+  const share = saved[MENU_REPLACEMENT_KEY];
+  if (share && share.expires <= Date.now()) {
+    await chrome.storage.session.remove(MENU_REPLACEMENT_KEY);
+  }
+  const pending = share && share.expires > Date.now() ? share : null;
+  if (message.type === "GET_OVERRIDE_PROMPT") {
+    return { ok: true, prompt: pending && { id: pending.id, mode: pending.mode } };
+  }
+  if (!pending || pending.id !== message.id) {
     throw new Error("This stream-switch request has expired. Start sharing again.");
   }
-  if (message.type === "GET_OVERRIDE_PROMPT") return { ok: true, mode: share.mode };
-  if (message.type === "CANCEL_OVERRIDE") {
-    await chrome.storage.session.remove(key);
-    return { ok: true };
-  }
-  if (message.type !== "CONFIRM_OVERRIDE") throw new Error("Unknown stream-switch action.");
-  if (share.mode === "desktop") {
-    await startDesktopCapture(share.tabId, true);
-  } else if (share.mode === "video") {
-    await startVideoFromMenu(share.tabId, share.frameId, share.srcUrl, true);
+  await chrome.storage.session.remove(MENU_REPLACEMENT_KEY);
+  if (message.type === "CANCEL_OVERRIDE") return { ok: true };
+  if (pending.mode === "desktop") {
+    await startDesktopCapture(pending.tabId, true);
+  } else if (pending.mode === "video") {
+    await startVideoFromMenu(pending.tabId, pending.frameId, pending.srcUrl, true);
   } else {
     await startCapture(
-      share.tabId,
-      () => chrome.tabCapture.getMediaStreamId({ targetTabId: share.tabId }),
+      pending.tabId,
+      () => chrome.tabCapture.getMediaStreamId({ targetTabId: pending.tabId }),
       "tab",
       true
     );
   }
-  await chrome.storage.session.remove(key);
   return { ok: true };
 }
 
@@ -538,8 +606,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true;
   }
-  if (message?.type === "START_TAB" && sender.id === chrome.runtime.id &&
-      sender.url === chrome.runtime.getURL("popup.html")) {
+  if (message?.type === "START_TAB" && isToolbarPopup(sender)) {
     if (!Number.isInteger(message.tabId)) {
       sendResponse({ ok: false, error: "Could not find the active tab." });
       return false;
@@ -562,8 +629,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     disconnectExtension(message.confirmed === true).then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
     return true;
   }
-  if (["GET_OVERRIDE_PROMPT", "CONFIRM_OVERRIDE", "CANCEL_OVERRIDE"].includes(message?.type)) {
-    handleOverridePrompt(message, sender).then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
+  if (["GET_OVERRIDE_PROMPT", "CONFIRM_OVERRIDE", "CANCEL_OVERRIDE"].includes(message?.type) && isToolbarPopup(sender)) {
+    handleOverridePrompt(message).then(sendResponse, (error) => sendResponse({ ok: false, error: extensionError(error) }));
     return true;
   }
   if (message?.type === "STOP_VIDEO" && sender.id === chrome.runtime.id && activeShare?.mode === "video") {
