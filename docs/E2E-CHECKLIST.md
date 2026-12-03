@@ -5,7 +5,7 @@
 - The version consistency check, Go vet, Go race and updater tests, 30 extension tests, and the ARMv5 device build passed.
 - [Windows run 47018508474](https://github.com/sepisotoni/FractureOS-v3/actions/runs/47018508474) built the amd64 and arm64 installers. Native capture, dashboard and pairing controls, installation over v0.1.21.5, settings preservation, staged update and uninstall passed on the Windows runner. Both installer hashes matched the workflow manifest.
 - The candidate Linux settings page, config, changelog, integrations and wallpaper routes returned HTTP 200 against the installed hub. The changelog showed v0.1.21.6.
-- The toolbar verification below exercised the same extension code on the physical TomTom before the version bump. The owner’s unpacked-extension test and the public updater remain pending.
+- The toolbar verification below exercised tab replacement on the physical TomTom before the version bump. A separate Chrome 158 check exercised the right-click video handler against a simulated busy receiver. It opened the actual toolbar popup, and Keep current share dismissed it without opening a new tab or starting a stream. Chrome accepted three distinct loading-ring frames and restored the normal icon. All 31 extension tests and all eight package hashes passed after the extension-only update. The owner’s unpacked-extension test and the public updater remain pending.
 
 ## Toolbar confirmation follow-up — 2026-12-03
 
