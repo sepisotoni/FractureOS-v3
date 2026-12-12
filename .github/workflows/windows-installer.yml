@@ -9,7 +9,7 @@ on:
       previous_release:
         description: Previous published tag for the in-app update smoke test
         type: string
-        default: v0.1.21.4
+        default: v0.1.21.5
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,7 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.21.5 --product-version 0.1.21.5
+          go-winres make --arch amd64,arm64 --file-version 0.1.21.6 --product-version 0.1.21.6
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
       - name: Compile native Windows apps
@@ -100,9 +100,9 @@ jobs:
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'FractureOS-acceptance'
           $installer = Get-ChildItem build/inno/*-amd64-setup.exe | Select-Object -First 1
-          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0214-baseline'
-          $oldName = 'fracture-v0.1.21.4-windows-amd64-setup.exe'
-          gh release download v0.1.21.4 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
+          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0215-baseline'
+          $oldName = 'fracture-v0.1.21.5-windows-amd64-setup.exe'
+          gh release download v0.1.21.5 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
           if ($LASTEXITCODE) { throw 'Could not download the published baseline' }
           $oldManifest = @(Get-Content "$baseline/SHA256SUMS" | Where-Object { ($_ -split '\s+')[1] -eq $oldName })
           if ($oldManifest.Count -ne 1 -or ($oldManifest[0] -split '\s+')[0] -ne (Get-FileHash "$baseline/$oldName" -Algorithm SHA256).Hash) { throw 'Baseline installer checksum mismatch' }
@@ -112,7 +112,7 @@ jobs:
           Start-Sleep -Seconds 5
           $previousApp.Refresh()
           if ($previousApp.HasExited -or !$previousApp.MainWindowHandle) { throw 'Baseline dashboard did not open' }
-          "v0.1.21.4 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
+          "v0.1.21.5 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
           $p = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
           if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
           if (!$previousApp.WaitForExit(5000)) { throw 'Setup left the old dashboard running' }

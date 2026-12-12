@@ -10,6 +10,15 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.21.6",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Confirm a tab share replacement inside the Chrome or Edge toolbar popup.",
+			"Ask before disconnecting and revoking pairing while the extension is sharing.",
+			"Show the receiver disconnect error in the browser when a TomTom share ends unexpectedly.",
+		},
+	},
+	{
 		Version: "v0.1.21.5",
 		Status:  "Prerelease",
 		Changes: []string{
