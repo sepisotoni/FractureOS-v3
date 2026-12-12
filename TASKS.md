@@ -4,6 +4,17 @@ Status: v0.1.20.3 remains the latest stable release. v0.1.21.5 is the latest pub
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 
+## USB, early boot and recovery investigation
+
+- [ ] Investigate removing the early startup sound. The saved bootloader's startup routine invokes an embedded sound decoder immediately after drawing the logo; an offline extraction is available under ignored `artifacts/boot-research`. Confirm the sound with the owner, then independently review any change and validate recovery before a further bootloader flash.
+- [ ] Design a manageable TomTom OS-update flow: show the device's installed and available versions, verify downloads, stage an update, provide visible progress and health checks, and roll back to a previously healthy application/system slot after interrupted or failed activation. Keep bootloader updates separately identified and test recovery on the spare device.
+- [ ] Diagnose the owner's report that the TomTom goes dark after shutdown and the power button does not restart it, while the reset pin does. Distinguish shutdown from suspend, check wake-button behavior and the kernel power path, and validate the fix on the physical device before claiming recovery.
+- [ ] Make direct Windows USB usable: the observed gadget is CDC ECM (0525:a4a1), not RNDIS. Evaluate a signed compatible Windows ECM driver and an independently recoverable RNDIS-enabled gadget build; validate enumeration, IP configuration, reconnect and application traffic on the owner's PC.
+- [x] Install the early FractureOS startup logo on the owner's TomTom. After a hardware reset, the owner observed the Fracture logo and a flash readback matched the intended logo and version changes. See [boot investigation](docs/BOOT-CHAIN.md).
+- [ ] Establish independent bootloader recovery and verify a full power-off cold boot. The older SD `system` file alone is not a verified rollback method.
+- [ ] Design and test a portable install image against a spare card or equivalent recovery media. Specify partition layout, licensed contents, device compatibility, settings migration, integrity checks and recovery; distinguish this from the existing application installer.
+- [ ] Verify the archived kernel source, local patch, configuration and kernel image in `vendor/tomtom-kernel` with a reproducible build before treating them as a replacement. The full `ttsystem` remains private and is not included in the repository.
+
 ## R — Initial deployable release (bounded subset of the roadmap)
 
 - [x] R01 Build C framebuffer clock, switch-operated launcher, profiles, countdown/stopwatch, visual alarm and persistent settings.

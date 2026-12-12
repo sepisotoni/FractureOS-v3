@@ -16,7 +16,7 @@
 
 **FractureOS v3** replaces the navigation shell on a repurposed TomTom ONE v6 with a lightweight C framebuffer clock and pairs it with a tiny Go companion on Windows or Linux. It boots quickly onto pure-black OLED-style faces, draws only when needed, and stays out of your way with minimal memory and CPU overhead.
 
-**Two ways to connect — zero extra hardware required.** Plug your TomTom directly into your Windows PC over USB (**Direct USB mode**), or attach it to a dedicated Linux host on your network and pair Windows over pinned HTTPS (**Remote Linux hub mode**). Switch anytime from System settings.
+**Two connection modes.** The Windows companion can host the hub locally in Direct USB mode, or connect to a Linux hub over pinned HTTPS. The current TomTom USB gadget presents CDC Ethernet, which needs a compatible Windows driver; direct USB has not yet been validated on the owner's PC. The Linux hub is the currently demonstrated connection path. Switch modes from System settings.
 
 **Lightweight by design.** Background collectors for CPU/RAM, temperature, weather, Today agenda, lyrics, and audio capture use demand-driven lazy loading: workers only start while their widget or device page is actively visible, and unload cleanly when hidden or disabled.
 
@@ -54,7 +54,7 @@ Then deploy the C clock binary to the USB-connected TomTom (requires Python 3 on
 ~/.local/bin/fracture settings
 ```
 
-> **Note:** FractureOS uses the existing OpenTom kernel/drivers and backs up original startup files before swapping startup. You can restore the stock TomTom environment anytime with `fracture device restore`.
+> **Note:** FractureOS uses the existing OpenTom kernel/drivers and backs up startup files before changing the startup script. When the device is running and reachable, `fracture device restore` restores the preserved OpenTom startup; it does not restore the original TomTom firmware or recover a damaged bootloader.
 
 ---
 
@@ -62,7 +62,7 @@ Then deploy the C clock binary to the USB-connected TomTom (requires Python 3 on
 
 | Mode | Best For | How It Works |
 |---|---|---|
-| **Direct USB to this PC** | Single-PC desk setup on Windows | Runs the pinned TLS hub directly inside the Windows FractureOS tray app and talks straight to the TomTom at `192.168.101.115` over USB (with native Windows CPU/RAM + optional PawnIO temperature). |
+| **Direct USB to this PC** | Single-PC desk setup on Windows, pending a compatible USB network driver and validation | Runs the pinned TLS hub inside the Windows tray app and targets the TomTom at `192.168.101.115`. The existing device uses CDC ECM; selecting this mode alone does not install a Windows driver or configure the USB network. |
 | **Remote Linux hub** | Always-on hub (Raspberry Pi / Linux box) + Windows PC | Linux runs `fracture serve` over USB (`192.168.101.105:47831`); Windows connects over pinned HTTPS using your certificate fingerprint and bearer token from `fracture pair-info`. |
 
 ### Pairing Windows to a Linux Hub
@@ -178,6 +178,8 @@ fracture config set connection_mode direct
 - [Face Format & Provenance](docs/FACES.md) — editable `.face` schema, 170 KB `.pgm` atlases, and font licenses
 - [Current Implementation](docs/IMPLEMENTATION.md) & [Task Board](TASKS.md) — implementation status and open gates
 - [Network & Recovery](docs/NETWORK.md) & [Device Validation](docs/DEVICE-VALIDATION.md) — USB networking and hardware notes
+- [Boot chain investigation](docs/BOOT-CHAIN.md) — startup logo, audio, updater traces and physical-device evidence
+- [TomTom kernel reference](vendor/tomtom-kernel/README.md) — archived source, configuration and kernel image; private full boot image excluded
 
 Build & test from source (requires Go 1.22+ and OpenTom GCC 3.3.4 SDK via `FRACTURE_SDK` for device binaries):
 
@@ -187,7 +189,7 @@ go test ./host
 python3 tools/package-release.py
 ```
 
-To uninstall or revert the TomTom back to stock OpenTom:
+To restore the preserved OpenTom startup on a reachable TomTom, or uninstall the host application:
 
 ```sh
 fracture device restore   # On the Linux USB host
