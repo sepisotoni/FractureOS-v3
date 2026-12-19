@@ -16,6 +16,8 @@
 
 **FractureOS v3** replaces the navigation shell on a repurposed TomTom ONE v6 with a lightweight C framebuffer clock and pairs it with a tiny Go companion on Windows or Linux. It boots quickly onto pure-black OLED-style faces, draws only when needed, and stays out of your way with minimal memory and CPU overhead.
 
+Project-owned original software is available under the [MIT License](LICENSE). Third-party materials retain their own licenses and notices, including the archived TomTom kernel, Microsoft-derived audio-driver material, fonts and other attributed assets; see their accompanying notices and [asset provenance](docs/ASSETS.md).
+
 **Two connection modes.** The Windows companion can host the hub locally in Direct USB mode, or connect to a Linux hub over pinned HTTPS. The current TomTom USB gadget presents CDC Ethernet, which needs a compatible Windows driver; direct USB has not yet been validated on the owner's PC. The Linux hub is the currently demonstrated connection path. Switch modes from System settings.
 
 **Lightweight by design.** Background collectors for CPU/RAM, temperature, weather, Today agenda, lyrics, and audio capture use demand-driven lazy loading: workers only start while their widget or device page is actively visible, and unload cleanly when hidden or disabled.
