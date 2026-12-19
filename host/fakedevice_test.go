@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -10,7 +11,32 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+func TestDeviceCommandsOnProvidedConnection(t *testing.T) {
+	client, server := net.Pipe()
+	fake := &fakeShellDevice{files: map[string][]byte{}, replies: map[string]string{"status": `{"version":"1.2.3"}`}}
+	go fake.handle(server)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := sendDeviceCommandsOnConn(ctx, client, []string{"status"}, nil)
+	if err != nil || out != `{"version":"1.2.3"}` || !fake.saw("status") {
+		t.Fatalf("provided connection: response %q, error %v, commands %v", out, err, fake.commands())
+	}
+}
+
+func TestDeviceCommandsOnProvidedConnectionRejectsInvalidCommands(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	if _, err := sendDeviceCommandsOnConn(context.Background(), client, []string{"status; reboot"}, nil); err == nil {
+		t.Fatal("invalid command accepted")
+	}
+	var buf [1]byte
+	if n, err := server.Read(buf[:]); n != 0 || err != io.EOF {
+		t.Fatalf("invalid command sent data: %d, %v", n, err)
+	}
+}
 
 // fakeShellDevice speaks the same telnet/shell framing as a TomTom: a login
 // prompt, a "# " prompt, "{ cmd }; echo MARKER=$?" blocks, control.sh calls and

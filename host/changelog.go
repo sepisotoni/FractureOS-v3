@@ -10,6 +10,15 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.21.7",
+		Status:  "Prerelease",
+		Changes: []string{
+			"Explore the redesigned Windows dashboard with grouped apps, device controls and preview.",
+			"Update the TomTom from Windows with progress and verified file transfers through the connected hub.",
+			"Keep a previous device application slot available for recovery if a new application fails to start.",
+		},
+	},
+	{
 		Version: "v0.1.21.5",
 		Status:  "Prerelease",
 		Changes: []string{

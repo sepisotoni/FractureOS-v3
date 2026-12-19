@@ -199,7 +199,43 @@ func applyMirrorFrame(image, packet []byte) {
 
 var errMirrorRGB332Unsupported = errors.New("TomTom does not support compact mirror frames")
 
-func openMirrorSink(ctx context.Context, b *Broker, ack, rgb332 bool) (net.Conn, bool, error) {
+type mirrorSink interface {
+	io.ReadWriteCloser
+	SetWriteDeadline(time.Time) error
+}
+
+// A mirror write uses the current deadline for that write. Reads and writes
+// have independent contexts because display acknowledgements arrive while the
+// next frame is being prepared.
+type rawUSBMirrorSink struct {
+	ctx      context.Context
+	stream   *rawUSBStream
+	mu       sync.Mutex
+	deadline time.Time
+}
+
+func (s *rawUSBMirrorSink) Read(p []byte) (int, error) { return s.stream.Read(s.ctx, p) }
+func (s *rawUSBMirrorSink) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	deadline := s.deadline
+	s.mu.Unlock()
+	ctx := s.ctx
+	cancel := func() {}
+	if !deadline.IsZero() {
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+	}
+	defer cancel()
+	return s.stream.Write(ctx, p)
+}
+func (s *rawUSBMirrorSink) Close() error { return closeRawUSBStream(s.stream) }
+func (s *rawUSBMirrorSink) SetWriteDeadline(t time.Time) error {
+	s.mu.Lock()
+	s.deadline = t
+	s.mu.Unlock()
+	return nil
+}
+
+func openMirrorSink(ctx context.Context, b *Broker, ack, rgb332 bool) (mirrorSink, bool, error) {
 	if !rgb332 {
 		conn, err := openMirrorSinkFormat(ctx, b, ack, false)
 		return conn, false, err
@@ -215,8 +251,8 @@ func openMirrorSink(ctx context.Context, b *Broker, ack, rgb332 bool) (net.Conn,
 	return conn, false, err
 }
 
-func openMirrorSinkForSession(ctx context.Context, b *Broker, ack, rgb332, override bool) (net.Conn, bool, error) {
-	open := func() (net.Conn, bool, error) { return openMirrorSink(ctx, b, ack, rgb332) }
+func openMirrorSinkForSession(ctx context.Context, b *Broker, ack, rgb332, override bool) (mirrorSink, bool, error) {
+	open := func() (mirrorSink, bool, error) { return openMirrorSink(ctx, b, ack, rgb332) }
 	if !override {
 		return open()
 	}
@@ -240,14 +276,20 @@ func openMirrorSinkForSession(ctx context.Context, b *Broker, ack, rgb332, overr
 	}
 }
 
-func openMirrorSinkFormat(ctx context.Context, b *Broker, ack, rgb332 bool) (net.Conn, error) {
+func openMirrorSinkFormat(ctx context.Context, b *Broker, ack, rgb332 bool) (mirrorSink, error) {
 	var key [16]byte
 	if _, err := rand.Read(key[:]); err != nil {
 		return nil, err
 	}
 	secret := hex.EncodeToString(key[:])
 	command := "mirror-start " + secret
-	if rgb332 {
+	if b.rawUSB != nil && rgb332 {
+		command += " raw-rgb332"
+	} else if b.rawUSB != nil && ack {
+		command += " raw-ack"
+	} else if b.rawUSB != nil {
+		command += " raw"
+	} else if rgb332 {
 		command += " rgb332"
 	} else if ack {
 		command += " ack"
@@ -270,6 +312,34 @@ func openMirrorSinkFormat(ctx context.Context, b *Broker, ack, rgb332 bool) (net
 	port, err := strconv.Atoi(reply)
 	if err != nil || port < 1 || port > 65535 {
 		return nil, errors.New("invalid TomTom mirror port")
+	}
+	if b.rawUSB != nil {
+		expected := b.rawUSBMirrorPort
+		if expected == 0 {
+			expected = 18747
+		}
+		if port != int(expected) {
+			return nil, errors.New("unexpected TomTom raw USB mirror port")
+		}
+		setup, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		stream, err := b.rawUSB.Open(setup, expected)
+		if err != nil {
+			return nil, err
+		}
+		wire := rawUSBStreamIO{ctx: setup, stream: stream}
+		var ready [4]byte
+		if err = writeStreamBytes(wire, []byte(secret)); err == nil {
+			_, err = io.ReadFull(wire, ready[:])
+		}
+		if err == nil && string(ready[:]) != "OKAY" {
+			err = errors.New("TomTom mirror authentication failed")
+		}
+		if err != nil {
+			_ = closeRawUSBStream(stream)
+			return nil, err
+		}
+		return &rawUSBMirrorSink{ctx: ctx, stream: stream}, nil
 	}
 	dialer := net.Dialer{Timeout: 3 * time.Second}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(b.device, strconv.Itoa(port)))
@@ -383,7 +453,7 @@ func registerMirror(mux *http.ServeMux, b *Broker, token string) {
 	})
 }
 
-func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadCloser, sink net.Conn, ack, rgb332 bool, meter *mirrorMeter) error {
+func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadCloser, sink mirrorSink, ack, rgb332 bool, meter *mirrorMeter) error {
 	controller := http.NewResponseController(w)
 	if err := controller.EnableFullDuplex(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return err

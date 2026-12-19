@@ -12,6 +12,32 @@ EXPORT int FracturePreviewAssets(const unsigned char *atlas,int atlas_size,const
 EXPORT int FracturePreviewNotice(const unsigned char *data,int size){notice_release_art();if(!size)return 1;if(size!=4608||!data)return 0;notice_art=malloc(4608);if(!notice_art)return 0;memcpy(notice_art,data,4608);return 1;}
 EXPORT int FracturePreviewWallpaper(const unsigned char *data,int size){wallpaper_release();if(!size)return 1;if(size!=W*H*2||!data)return 0;wallpaper=malloc((size_t)W*H*2);if(!wallpaper)return 0;memcpy(wallpaper,data,(size_t)W*H*2);return 1;}
 static double preview_at(double age){return age>=100000?0:1000-age;}
+/* A local Settings sample for theme editing. Keep in sync with PAGE_SETTINGS
+ * in navigation.h via tests/preview_drift.sh. No navigation or device I/O. */
+static void preview_settings(void){
+ static const char *labels[]={"Clock","Display","Apps & alerts","System"};
+ static const int symbols[]={0,2,8,12};
+ int i;
+ struct tm clock;
+ char value[16];
+ uint16_t fg,muted,accent,bg,surface;
+ localtime_now(&clock);
+ appearance_apply(clock.tm_hour);
+ fg=theme_color(theme.foreground);muted=theme_color(theme.muted);
+ accent=theme_color(theme.accent);bg=theme_color(theme.background);
+ surface=theme_color(theme.surface);
+ rect(0,0,W,H,bg);
+ text_fit(18,8,"Settings",220,3,fg);
+ clock_label(value,sizeof value,&clock);
+ text(W-14-measured(value),13,value,1,muted);
+ rounded(12,101,296,30,11,surface);
+ for(i=0;i<4;i++){
+  int y=71+i*32;
+  icon(23,y,symbols[i],accent,i==1?surface:bg);
+  text_fit(57,y,labels[i],238,2,i==1?fg:muted);
+ }
+ center(221,"Tap next / Power select / Hold back",1,muted);
+}
 EXPORT int FracturePreviewRender(const char *model,unsigned int elapsed_ms,unsigned char *out,int size){char copy[8192],*line,*equal;int i;double epoch=0;if(!model||strlen(model)>=sizeof copy||strncmp(model,"FPR1\n",5)||!strstr(model,"\nEND\n")||!out||size!=W*H*4||!face_pixels)return 0;strcpy(copy,model);preview_mono=1000+(double)elapsed_ms/1000;memset(&face,0,sizeof face);memset(&theme,0,sizeof theme);menu=0;cfg.clock_format=cfg.quiet_mode=cfg.muted=cfg.wallpaper_contrast=0;weather_warning=weather_ahead=0;glass_blur_pct=50;
  for(line=strtok(copy,"\n");line;line=strtok(NULL,"\n")){double n;equal=strchr(line,'=');if(!equal)continue;*equal++=0;n=strtod(equal,NULL);
  #define SET(k,v) if(!strcmp(line,k)){v=n;continue;}
@@ -29,4 +55,4 @@ EXPORT int FracturePreviewRender(const char *model,unsigned int elapsed_ms,unsig
  #undef TEXT
  #undef SET
  }
- if(epoch<1700000000||epoch>2147483647)return 0;wall_override=(time_t)(epoch+(double)elapsed_ms/1000);media_clock_at=1000;render();for(i=0;i<W*H;i++){out[i*4]=(pixels[i]&31)*255/31;out[i*4+1]=((pixels[i]>>5)&63)*255/63;out[i*4+2]=((pixels[i]>>11)&31)*255/31;out[i*4+3]=255;}return 1;}
+ if(epoch<1700000000||epoch>2147483647)return 0;wall_override=(time_t)(epoch+(double)elapsed_ms/1000);media_clock_at=1000;if(strstr(model,"\npreview_settings=1\n"))preview_settings();else render();for(i=0;i<W*H;i++){out[i*4]=(pixels[i]&31)*255/31;out[i*4+1]=((pixels[i]>>5)&63)*255/63;out[i*4+2]=((pixels[i]>>11)&31)*255/31;out[i*4+3]=255;}return 1;}

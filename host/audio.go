@@ -206,7 +206,11 @@ func registerAudio(mux *http.ServeMux, b *Broker, token string) {
 			return
 		}
 		streamToken := hex.EncodeToString(sessionKey)
-		if _, err = b.call("audio-start " + streamToken); err != nil {
+		startCommand := "audio-start " + streamToken
+		if b.rawUSB != nil {
+			startCommand += " raw"
+		}
+		if _, err = b.call(startCommand); err != nil {
 			http.Error(w, "TomTom audio sink could not start", http.StatusBadGateway)
 			return
 		}
@@ -216,36 +220,12 @@ func registerAudio(mux *http.ServeMux, b *Broker, token string) {
 			}
 		}()
 
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(b.device, audioPort), 3*time.Second)
+		sink, err := b.openAudioSink(r.Context(), streamToken)
 		if err != nil {
-			http.Error(w, "TomTom audio sink is unreachable", http.StatusBadGateway)
+			http.Error(w, "TomTom audio sink is unavailable", http.StatusBadGateway)
 			return
 		}
-		defer conn.Close()
-		if tcpConn, ok := conn.(*net.TCPConn); ok {
-			_ = tcpConn.SetWriteBuffer(audioFrameBytes * audioQueueDepth)
-			_ = tcpConn.SetNoDelay(true)
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-		token := []byte(streamToken)
-		for len(token) > 0 {
-			n, writeErr := conn.Write(token)
-			if writeErr != nil {
-				http.Error(w, "TomTom audio authentication failed", http.StatusBadGateway)
-				return
-			}
-			if n == 0 {
-				http.Error(w, "TomTom audio authentication failed", http.StatusBadGateway)
-				return
-			}
-			token = token[n:]
-		}
-		var ready [4]byte
-		if _, err = io.ReadFull(conn, ready[:]); err != nil || string(ready[:]) != "OKAY" {
-			http.Error(w, "TomTom audio format is unavailable", http.StatusBadGateway)
-			return
-		}
-		_ = conn.SetReadDeadline(time.Time{})
+		defer sink.Close()
 
 		frames := make(chan []byte, audioQueueDepth)
 		readDone := make(chan error, 1)
@@ -269,7 +249,7 @@ func registerAudio(mux *http.ServeMux, b *Broker, token string) {
 		var writeErr error
 		for frame := range frames {
 			scaleAudioFrame(frame, c.Audio.Volume)
-			if writeErr = writeDeviceAudioFrame(conn, seq, frame); writeErr != nil {
+			if writeErr = writeDeviceAudioFrame(sink, seq, frame); writeErr != nil {
 				_ = r.Body.Close()
 				break
 			}
@@ -286,6 +266,56 @@ func registerAudio(mux *http.ServeMux, b *Broker, token string) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+func authenticateAudioSink(conn io.ReadWriter, token string) error {
+	if err := writeStreamBytes(conn, []byte(token)); err != nil {
+		return err
+	}
+	var ready [4]byte
+	if _, err := io.ReadFull(conn, ready[:]); err != nil {
+		return err
+	}
+	if string(ready[:]) != "OKAY" {
+		return errors.New("TomTom audio format is unavailable")
+	}
+	return nil
+}
+
+func (b *Broker) openAudioSink(ctx context.Context, token string) (io.WriteCloser, error) {
+	setup, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if b.rawUSB != nil {
+		port := b.rawUSBAudioPort
+		if port == 0 {
+			port = 18745
+		}
+		stream, err := b.rawUSB.Open(setup, port)
+		if err != nil {
+			return nil, err
+		}
+		if err := authenticateAudioSink(rawUSBStreamIO{ctx: setup, stream: stream}, token); err != nil {
+			_ = closeRawUSBStream(stream)
+			return nil, err
+		}
+		return rawUSBStreamIO{ctx: ctx, stream: stream}, nil
+	}
+	dialer := net.Dialer{Timeout: 3 * time.Second}
+	conn, err := dialer.DialContext(setup, "tcp", net.JoinHostPort(b.device, audioPort))
+	if err != nil {
+		return nil, err
+	}
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetWriteBuffer(audioFrameBytes * audioQueueDepth)
+		_ = tcp.SetNoDelay(true)
+	}
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	if err := authenticateAudioSink(conn, token); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return conn, nil
 }
 
 func (b *Broker) audioTryBusy() bool {

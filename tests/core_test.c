@@ -193,6 +193,44 @@ static void test_lyrics_reentry(void){
  strcpy(line,"media-clear");command(line,reply,sizeof reply);
 }
 
+static void test_mirror_raw_listener(void){
+ char line[128],reply[128];
+ struct sockaddr_in address;
+ socklen_t length=sizeof address;
+ strcpy(line,"mirror-start 0123456789abcdef0123456789abcdef raw-rgb332");
+ command(line,reply,sizeof reply);
+ assert(!strcmp(reply,"18747\n")&&mirror_listener>=0&&mirror_ack&&mirror_compact);
+ assert(!getsockname(mirror_listener,(struct sockaddr*)&address,&length));
+ assert(ntohs(address.sin_port)==18747&&ntohl(address.sin_addr.s_addr)==INADDR_LOOPBACK);
+ mirror_release();
+ strcpy(line,"mirror-start 0123456789abcdef0123456789abcdef raw");
+ command(line,reply,sizeof reply);
+ assert(!strcmp(reply,"18747\n")&&mirror_listener>=0&&!mirror_ack&&!mirror_compact);
+ mirror_release();
+}
+
+static void test_audio_peer_routing(void){
+ assert(audio_peer_allowed(0x7f000001U,1));
+ assert(!audio_peer_allowed(0xc0a86501U,1));
+ assert(audio_peer_allowed(0xc0a86501U,0));
+ assert(!audio_peer_allowed(0x7f000001U,0));
+}
+
+static void test_audio_receive_timeout(void){
+ int mode;
+ for(mode=0;mode<=1;mode++){
+  int pair[2],status;pid_t child;unsigned char value=0;struct timeval timeout=audio_receive_timeout(mode);
+  assert(socketpair(AF_UNIX,SOCK_STREAM,0,pair)==0);
+  assert(setsockopt(pair[0],SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout)==0);
+  child=fork();assert(child>=0);
+  if(child==0){close(pair[0]);usleep(700000);(void)send(pair[1],"X",1,MSG_NOSIGNAL);close(pair[1]);_exit(0);}
+  close(pair[1]);
+  if(mode)assert(audio_read_all(pair[0],&value,1)&&value=='X');
+  else assert(!audio_read_all(pair[0],&value,1));
+  close(pair[0]);assert(waitpid(child,&status,0)==child&&WIFEXITED(status));
+ }
+}
+
 static void test_mirror_receiver(void){
  const unsigned char secret[]="0123456789abcdef0123456789abcdef";
  unsigned char first[6]={'F','R','M','1',1,44},delta[6]={'F','R','M','1',0,1},reply[4];
@@ -432,6 +470,9 @@ int main(void){static const char *preset_faces[]={"blue-outline","sunset","aqua"
  test_settings_groups();
  test_wallpaper_picker();
  test_lyrics_reentry();
+ test_audio_peer_routing();
+ test_audio_receive_timeout();
+ test_mirror_raw_listener();
  test_mirror_receiver();
  test_mirror_rgb332_receiver();
  test_face_studio();

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"runtime"
@@ -91,12 +90,13 @@ func captureDesktopAvailable() bool {
 }
 
 type windowsMirrorSource struct {
-	title   string
-	handle  uintptr
-	pid     uint32
-	window  bool
-	primary bool
-	crop    mirrorCrop
+	title    string
+	handle   uintptr
+	pid      uint32
+	window   bool
+	primary  bool
+	extended bool
+	crop     mirrorCrop
 }
 
 type mirrorMonitorInfo struct {
@@ -161,6 +161,18 @@ func windowsMirrorSources(windows bool) []windowsMirrorSource {
 	}
 	runtime.KeepAlive(&sources)
 	return sources
+}
+
+// An existing virtual display is captured like any other secondary monitor.
+// The user chooses it explicitly because Windows may also list physical monitors.
+func secondaryDisplaySources(sources []windowsMirrorSource) []windowsMirrorSource {
+	result := make([]windowsMirrorSource, 0, len(sources))
+	for _, source := range sources {
+		if !source.primary && !source.window {
+			result = append(result, source)
+		}
+	}
+	return result
 }
 
 type windowsMirrorFrames struct {
@@ -314,11 +326,7 @@ func (c *windowsMirrorFrames) frame(source windowsMirrorSource, dest []byte) err
 	}
 	c.drawCursor(cursorSourceX, cursorSourceY, crop.width, crop.height, outputX, outputY, w, h)
 	gdi32.NewProc("GdiFlush").Call()
-	for at := 0; at < len(c.output.pixels); at += 4 {
-		blue, green, red := c.output.pixels[at], c.output.pixels[at+1], c.output.pixels[at+2]
-		value := uint16(red>>3)<<11 | uint16(green>>2)<<5 | uint16(blue>>3)
-		binary.LittleEndian.PutUint16(dest[at/2:], value)
-	}
+	bgraToRGB565(dest, c.output.pixels)
 	return nil
 }
 
@@ -338,8 +346,21 @@ func mirrorSourceStreamWithOverride(ctx context.Context, conf Config, source win
 	var capture windowsMirrorFrames
 	defer capture.output.close()
 	defer capture.window.close()
+	next := func(dest []byte) error { return capture.frame(source, dest) }
+	if source.extended {
+		display, err := openExtendedDisplay(ctx)
+		if err != nil {
+			return err
+		}
+		defer display.close()
+		// Confirm the driver can deliver a frame before taking over an active share.
+		if err = display.frame(ctx, make([]byte, mirrorPixelBytes)); err != nil {
+			return err
+		}
+		next = func(dest []byte) error { return display.frame(ctx, dest) }
+	}
 	return streamMirrorWithFormatOverride(ctx, conf, func(dest []byte) error {
-		if err := capture.frame(source, dest); err != nil {
+		if err := next(dest); err != nil {
 			return err
 		}
 		if recorder != nil {

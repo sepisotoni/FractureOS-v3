@@ -7,8 +7,6 @@ import (
 	"unsafe"
 )
 
-type windowsAudioOutput struct{ id, name string }
-
 type windowsPropertyKey struct {
 	id  mediaGUID
 	pid uint32

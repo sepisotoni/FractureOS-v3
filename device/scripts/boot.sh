@@ -12,16 +12,49 @@ if test -f "$root/gateway"; then
     case "$gateway" in ''|*[!0-9.]*) ;; *) route add default gw "$gateway" 2>/dev/null || true;; esac
 fi
 failures=0
+failure_version=
+rollback() {
+    previous=$(cat "$root/previous" 2>/dev/null)
+    case "$previous" in ''|.|..|*[!a-zA-Z0-9._-]*) return 1;; esac
+    test "$previous" != "$version" || return 1
+    test -x "$root/releases/$previous/fracture-device" || return 1
+    echo "$previous" > "$root/current.new" || return 1
+    sync
+    mv "$root/current.new" "$root/current" || return 1
+    sync
+    echo "FractureOS: returned to $previous after $version failed" >&2
+    failures=0
+    return 0
+}
 while test ! -f "$root/disabled"; do
-    version=$(cat "$root/current")
-    case "$version" in ''|*[!a-zA-Z0-9._-]*) break;; esac
+    version=$(cat "$root/current" 2>/dev/null)
+    # A missing or damaged selection can follow an interrupted update.
+    # Only the separately validated previous slot is eligible for recovery.
+    case "$version" in ''|.|..|*[!a-zA-Z0-9._-]*) rollback && continue; break;; esac
+    if test "$version" != "$failure_version"; then
+        failures=0
+        failure_version=$version
+    fi
     executable="$root/releases/$version/fracture-device"
-    test -x "$executable" || break
+    if test ! -x "$executable"; then
+        rollback && continue
+        break
+    fi
     started=$(date +%s)
     "$executable" --assets "$root/releases/$version/faces" --config "$root/settings.cfg"
     ended=$(date +%s)
+    # An updater can select another slot while this process is exiting. Do
+    # not roll that newly selected slot back for the old process's failure.
+    selected=$(cat "$root/current")
+    if test "$selected" != "$version"; then
+        failures=0
+        continue
+    fi
     if test $((ended - started)) -ge 30; then failures=0; else failures=$((failures + 1)); fi
-    test "$failures" -lt 3 || break
+    if test "$failures" -ge 3; then
+        rollback && continue
+        break
+    fi
     sleep 1
 done
 echo 'FractureOS stopped: returning to preserved OpenTom environment' >&2

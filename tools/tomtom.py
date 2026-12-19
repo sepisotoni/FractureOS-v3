@@ -106,10 +106,14 @@ class TomTom:
             raise RuntimeError("Remote exit %d: %s\n%s" % (code, command, output[-1500:]))
         return output
 
-    def upload(self, source, destination, bind="192.168.101.105"):
+    def upload(self, source, destination, bind=None):
         payload = Path(source).read_bytes()
         if len(payload) > 8 * 1024 * 1024:
             raise ValueError("Transfer exceeds 8 MiB staging limit")
+        # Serve on the same local interface as the established device link.
+        # The hub's address is not necessarily present on a Windows PC.
+        if bind is None:
+            bind = self.sock.getsockname()[0]
         route, allowed_host = "/" + secrets.token_hex(20), self.host
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -181,7 +185,7 @@ def main():
     put = sub.add_parser("put")
     put.add_argument("source")
     put.add_argument("destination")
-    put.add_argument("--bind", default="192.168.101.105")
+    put.add_argument("--bind", help="local transfer address (defaults to the device link's local address)")
     get = sub.add_parser("get")
     get.add_argument("remote")
     get.add_argument("local")

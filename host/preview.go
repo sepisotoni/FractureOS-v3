@@ -354,5 +354,32 @@ func readClockSample(dir string, choice clockSample) (homePreviewPacket, error) 
 	if !ok || len(pixels) != previewAssetSize("atlas") {
 		return homePreviewPacket{}, errors.New("Invalid face atlas")
 	}
-	return homePreviewPacket{Model: model.String(), Atlas: pixels, AtlasHash: assetHash(pixels), Received: now}, nil
+	packet := homePreviewPacket{Model: model.String(), Atlas: pixels, AtlasHash: assetHash(pixels), Received: now}
+	if font, err := os.ReadFile(filepath.Join(dir, "ui", "default.bin")); err == nil && len(font) == previewAssetSize("font") {
+		packet.Font, packet.FontHash = font, assetHash(font)
+	}
+	return packet, nil
+}
+
+func onTheHourModel(model string, now time.Time, offset int) string {
+	local := now.UTC().Add(time.Duration(offset) * time.Minute)
+	hour := local.Truncate(time.Hour).Add(-time.Duration(offset) * time.Minute)
+	return strings.Replace(model, fmt.Sprintf("\nnow=%d\n", now.Unix()), fmt.Sprintf("\nnow=%d\n", hour.Unix()), 1)
+}
+
+// Match the device's RGB565 quantization and integer dimming before drawing the clock.
+func previewWallpaper(bgra []byte, dim int) []byte {
+	if len(bgra) != wallpaperWidth*wallpaperHeight*4 {
+		return nil
+	}
+	dim = max(20, min(dim, 120))
+	out := make([]byte, len(bgra)/2)
+	for i := 0; i < len(bgra); i += 4 {
+		r := min(31, int(bgra[i+2]>>3)*dim/100)
+		g := min(63, int(bgra[i+1]>>2)*dim/100)
+		b := min(31, int(bgra[i]>>3)*dim/100)
+		v := r<<11 | g<<5 | b
+		out[i/2], out[i/2+1] = byte(v), byte(v>>8)
+	}
+	return out
 }

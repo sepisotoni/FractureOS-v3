@@ -1,6 +1,6 @@
 ; Build with Inno Setup 6.3+ on Windows. No configuration wizard: use app Settings.
 #ifndef AppVersion
-#define AppVersion "0.1.21.5"
+#define AppVersion "0.1.21.7"
 #endif
 #ifndef Arch
 #define Arch "amd64"
@@ -39,6 +39,7 @@ Source: "..\build\windows-{#Arch}\fracture-preview.dll"; DestDir: "{app}"; Flags
 Source: "..\assets\wallpaper-packs\*"; DestDir: "{app}\assets\wallpaper-packs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\assets\faces\*.face"; DestDir: "{app}\assets\faces"; Flags: ignoreversion
 Source: "..\assets\faces\*.pgm"; DestDir: "{app}\assets\faces"; Flags: ignoreversion
+Source: "..\assets\ui\default.bin"; DestDir: "{app}\assets\ui"; Flags: ignoreversion
 Source: "..\assets\themes\*.theme"; DestDir: "{app}\assets\themes"; Flags: ignoreversion
 [InstallDelete]
 Type: files; Name: "{group}\FractureOS Tray.lnk"

@@ -55,7 +55,7 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 		defer noticeArtMu.Unlock()
 		if strings.HasPrefix(attach, "notice-art store ") {
 			hasNoticeArtHash = false
-			if err := uploadDevicePayloadContext(b.context(), b.device, image, 1); err != nil {
+			if err := b.uploadPayload(image, 1); err != nil {
 				return err
 			}
 			_, err := b.call(attach)
@@ -64,7 +64,7 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 		hash := sha256.Sum256(image)
 		cached := hasNoticeArtHash && hash == lastNoticeArtHash
 		if !cached {
-			if err := uploadDevicePayloadContext(b.context(), b.device, image, 1); err != nil {
+			if err := b.uploadPayload(image, 1); err != nil {
 				hasNoticeArtHash = false
 				return err
 			}
@@ -79,7 +79,7 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 				return err
 			}
 			// A device restart can remove the cached image file.
-			if err = uploadDevicePayloadContext(b.context(), b.device, image, 1); err != nil {
+			if err = b.uploadPayload(image, 1); err != nil {
 				return err
 			}
 			hasNoticeArtHash, lastNoticeArtHash = true, hash
@@ -221,7 +221,7 @@ func registerIntegrations(mux *http.ServeMux, b *Broker, token string) {
 			command := fmt.Sprintf("notice-push %s %s,%s,%s", options, asciiHex(q.App), asciiHex(q.Title), asciiHex(q.Body))
 			// The device evaluates mute and enablement atomically. No status round-trip
 			// or wait behind background preview/telemetry is needed.
-			reply, err := deviceCommandsContext(b.context(), b.device, []string{command})
+			reply, err := b.deviceCommands([]string{command}, nil)
 			if err == nil {
 				if reply == "OK" || reply == "OK art-miss" {
 					lastNotice = time.Now()

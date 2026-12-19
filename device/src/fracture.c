@@ -45,7 +45,7 @@
 #endif
 #endif /* device platform includes */
 #ifndef FRACTURE_VERSION
-#define FRACTURE_VERSION "0.1.21.5"
+#define FRACTURE_VERSION "0.1.21.7"
 #endif
 #define W 320
 #define H 240
@@ -302,9 +302,18 @@ static int integer(const char *s,int lo,int hi,int *value){char *end;long n;errn
 static int audio_read_all(int fd,unsigned char *data,size_t length){ssize_t n;while(length){n=read(fd,data,length);if(n<0&&errno==EINTR)continue;if(n<=0)return 0;data+=n;length-=(size_t)n;}return 1;}
 static int audio_write_all(int fd,const unsigned char *data,size_t length){ssize_t n;while(length){n=write(fd,data,length);if(n<0&&errno==EINTR)continue;if(n<=0)return 0;data+=n;length-=(size_t)n;}return 1;}
 static unsigned int audio_u32(const unsigned char *p){return ((unsigned int)p[0]<<24)|((unsigned int)p[1]<<16)|((unsigned int)p[2]<<8)|p[3];}
-static void audio_worker(int ready_fd){
+static int audio_peer_allowed(unsigned int address,int raw){
+ return raw?address==0x7f000001U:(address&0xffffff00U)==0xc0a86500U;
+}
+static struct timeval audio_receive_timeout(int raw){
+ struct timeval timeout={0,500000};
+ /* Raw USB multiplexing may pause delivery while other streams progress. */
+ if(raw){timeout.tv_sec=2;timeout.tv_usec=0;}
+ return timeout;
+}
+static void audio_worker(int ready_fd,int raw){
  int dsp=-1,server=-1,client,rate=16000,format=AFMT_S16_LE,channels=2,fd,i,flags,rcvbuf=4096,reuse=1;
- long maxfd=sysconf(_SC_OPEN_MAX);struct sockaddr_in addr,peer;unsigned char header[16],pcm[640],output[1280],token[32];socklen_t peerlen;struct timeval timeout={0,500000};
+ long maxfd=sysconf(_SC_OPEN_MAX);struct sockaddr_in addr,peer;unsigned char header[16],pcm[640],output[1280],token[32];socklen_t peerlen;struct timeval timeout=audio_receive_timeout(raw);
  signal(SIGTERM,SIG_DFL);signal(SIGINT,SIG_DFL);signal(SIGPIPE,SIG_IGN);
  if(maxfd<0||maxfd>4096)maxfd=4096;for(fd=3;fd<maxfd;fd++)if(fd!=ready_fd)close(fd);
  dsp=open("/dev/dsp",O_WRONLY|O_NONBLOCK);
@@ -319,7 +328,7 @@ static void audio_worker(int ready_fd){
  if(!audio_write_all(ready_fd,(const unsigned char*)"OKAY",4))goto fail;close(ready_fd);
  for(;;){
   client=accept(server,NULL,NULL);if(client<0){if(errno==EINTR)continue;break;}
-  peerlen=sizeof peer;if(getpeername(client,(struct sockaddr*)&peer,&peerlen)||peer.sin_family!=AF_INET||(ntohl(peer.sin_addr.s_addr)&0xffffff00U)!=0xc0a86500U){close(client);continue;}
+  peerlen=sizeof peer;if(getpeername(client,(struct sockaddr*)&peer,&peerlen)||peer.sin_family!=AF_INET||!audio_peer_allowed(ntohl(peer.sin_addr.s_addr),raw)){close(client);continue;}
   setsockopt(client,SOL_SOCKET,SO_RCVBUF,&rcvbuf,sizeof rcvbuf);
   setsockopt(client,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
   if(!audio_read_all(client,token,sizeof token)||memcmp(token,audio_token,sizeof token)){close(client);continue;}
@@ -345,13 +354,13 @@ static void reap_child(pid_t *child){
 }
 static void audio_reap(void){reap_child(&audio_pid);reap_child(&chime_pid);}
 static void audio_stop(void){if(audio_pid>0){kill(audio_pid,SIGTERM);while(waitpid(audio_pid,NULL,0)<0&&errno==EINTR){}audio_pid=-1;}memset(audio_token,0,sizeof audio_token);}
-static int audio_start(const char *token){
+static int audio_start(const char *token,int raw){
  int ready[2],i;pid_t child;unsigned char reply[4];size_t used=0;ssize_t n;
  if(!token||strlen(token)!=32)return 0;for(i=0;i<32;i++)if(!((token[i]>='0'&&token[i]<='9')||(token[i]>='a'&&token[i]<='f')))return 0;
  audio_reap();if(alert)return 0;if(audio_pid>0)audio_stop();if(pipe(ready))return 0;
  memcpy(audio_token,token,32);audio_token[32]=0;
  child=fork();if(child<0){close(ready[0]);close(ready[1]);memset(audio_token,0,sizeof audio_token);return 0;}
- if(!child){close(ready[0]);audio_worker(ready[1]);_exit(1);}
+ if(!child){close(ready[0]);audio_worker(ready[1],raw);_exit(1);}
  close(ready[1]);while(used<sizeof reply){n=read(ready[0],reply+used,sizeof reply-used);if(n<0&&errno==EINTR)continue;if(n<=0)break;used+=(size_t)n;}close(ready[0]);
  memset(audio_token,0,sizeof audio_token);
  if(used!=sizeof reply||memcmp(reply,"OKAY",4)){while(waitpid(child,NULL,0)<0&&errno==EINTR){}return 0;}
@@ -439,14 +448,17 @@ static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;i
  if(!strcmp(name,"lyrics-clear")&&!a){
   lyrics_reset("Lyrics lookup is off");dirty=1;snprintf(reply,cap,"OK\n");return;
  }
- if(!strcmp(name,"mirror-start")&&a&&(!b||!strcmp(b,"ack")||!strcmp(b,"rgb332"))){
-  int port=!alert?mirror_start(a,b!=NULL,b&&!strcmp(b,"rgb332")):0;
+ if(!strcmp(name,"mirror-start")&&a&&(!b||!strcmp(b,"ack")||!strcmp(b,"rgb332")||!strcmp(b,"raw")||!strcmp(b,"raw-ack")||!strcmp(b,"raw-rgb332"))){
+  int raw=b&&!strncmp(b,"raw",3);
+  int compact=b&&(!strcmp(b,"rgb332")||!strcmp(b,"raw-rgb332"));
+  int ack=b&&strcmp(b,"raw")!=0;
+  int port=!alert?mirror_start(a,ack,compact,raw):0;
   memset(a,0,strlen(a));
   if(port)snprintf(reply,cap,"%d\n",port);
   else snprintf(reply,cap,"ERR mirror unavailable\n");
   return;
  }
- if(!strcmp(name,"audio-start")&&a&&!b){if(audio_start(a)){memset(a,0,32);snprintf(reply,cap,"OK\n");}else{memset(a,0,strlen(a));snprintf(reply,cap,"ERR audio unavailable or preempted\n");}return;}
+ if(!strcmp(name,"audio-start")&&a&&(!b||!strcmp(b,"raw"))){if(audio_start(a,b!=NULL)){memset(a,0,32);snprintf(reply,cap,"OK\n");}else{memset(a,0,strlen(a));snprintf(reply,cap,"ERR audio unavailable or preempted\n");}return;}
  if(!strcmp(name,"audio-stop")&&!a){audio_stop();snprintf(reply,cap,"OK\n");return;}
  if(!strcmp(name,"forecast-reload")&&!a){forecast_header();if(weather_page(menu))forecast_load();dirty=1;snprintf(reply,cap,"OK\n");return;}
  if(!strcmp(name,"wallpaper-options")&&a&&!b){

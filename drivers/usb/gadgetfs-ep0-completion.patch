@@ -1,0 +1,60 @@
+--- a/drivers/usb/gadget/inode.c
++++ b/drivers/usb/gadget/inode.c
+@@ -132,6 +132,7 @@
+ 	unsigned			usermode_setup : 1,
+ 					setup_in : 1,
+ 					setup_can_stall : 1,
++					setup_in_pending : 1,
+ 					setup_out_ready : 1,
+ 					setup_out_error : 1,
+ 					setup_abort : 1;
+@@ -923,6 +924,10 @@
+ 	if (free && req->buf != &dev->rbuf)
+ 		clean_req (ep, req);
+ 	req->complete = epio_complete;
++	if (dev->setup_in_pending) {
++		dev->setup_in_pending = 0;
++		ep0_readable (dev);
++	}
+ }
+ 
+ static int setup_req (struct usb_ep *ep, struct usb_request *req, u16 len)
+@@ -951,8 +956,22 @@
+ 	ssize_t				retval;
+ 	enum ep0_state			state;
+ 
++retry:
+ 	spin_lock_irq (&dev->lock);
+ 
++	/* An IN reply may still be in flight after write returns.  Reading
++	 * for the next event at that point would stall the current request. */
++	if (dev->setup_in_pending && dev->state != STATE_UNCONNECTED &&
++	    !dev->setup_abort) {
++		spin_unlock_irq (&dev->lock);
++		retval = wait_event_interruptible (dev->wait,
++			!dev->setup_in_pending || dev->state == STATE_UNCONNECTED ||
++			dev->setup_abort);
++		if (retval < 0)
++			return retval;
++		goto retry;
++	}
++
+ 	/* report fd mode change before acting on it */
+ 	if (dev->setup_abort) {
+ 		dev->setup_abort = 0;
+@@ -1157,6 +1176,7 @@
+ 		if (dev->setup_in) {
+ 			retval = setup_req (dev->gadget->ep0, dev->req, len);
+ 			if (retval == 0) {
++				dev->setup_in_pending = 1;
+ 				spin_unlock_irq (&dev->lock);
+ 				if (copy_from_user (dev->req->buf, buf, len))
+ 					retval = -EFAULT;
+@@ -1166,6 +1186,7 @@
+ 						GFP_KERNEL);
+ 				if (retval < 0) {
+ 					spin_lock_irq (&dev->lock);
++					dev->setup_in_pending = 0;
+ 					clean_req (dev->gadget->ep0, dev->req);
+ 					spin_unlock_irq (&dev->lock);
+ 				} else
