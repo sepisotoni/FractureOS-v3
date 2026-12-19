@@ -1,0 +1,14 @@
+--- a/drivers/usb/gadget/s3c24xx_udc.c
++++ b/drivers/usb/gadget/s3c24xx_udc.c
+@@ -385,7 +385,10 @@
+ /* TODO: callback for checking usb connection */
+ #ifdef CONFIG_MACH_TOMTOMGO
+ /* Here we should wait until the usb gadget device is completely enumerated if we want debugging support.... */
+-	if (IO_GetInput(USB_HOST_DETECT)) {
++	/* gadgetfs must return from registration before its userspace reader
++	 * can answer string and vendor requests on ep0.  Waiting for the host
++	 * here prevents those requests from being serviced. */
++	if (strcmp(driver->driver.name, "gadgetfs") && IO_GetInput(USB_HOST_DETECT)) {
+ 		usb_enum_completion = kmalloc(sizeof(struct completion), GFP_KERNEL);
+ 		init_completion(usb_enum_completion);
+ 		wait_for_completion(usb_enum_completion);		

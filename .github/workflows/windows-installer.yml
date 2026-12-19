@@ -9,7 +9,7 @@ on:
       previous_release:
         description: Previous published tag for the in-app update smoke test
         type: string
-        default: v0.1.21.4
+        default: v0.1.21.5
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,7 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.21.5 --product-version 0.1.21.5
+          go-winres make --arch amd64,arm64 --file-version 0.1.21.7 --product-version 0.1.21.7
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
       - name: Compile native Windows apps
@@ -36,7 +36,7 @@ jobs:
           foreach ($arch in @('amd64','arm64')) {
             $env:GOARCH=$arch
             New-Item -ItemType Directory -Force "build/windows-$arch" | Out-Null
-            go build -trimpath -ldflags '-s -w -H=windowsgui' -o "build/windows-$arch/fracture.exe" ./host
+            go build -mod=readonly -trimpath -ldflags '-s -w -H=windowsgui' -o "build/windows-$arch/fracture.exe" ./host
             if ($LASTEXITCODE) { throw 'Go build failed' }
           }
       - name: Test Windows capture and dashboard close behavior
@@ -44,7 +44,7 @@ jobs:
         env:
           FRACTURE_FORWARDING_EVIDENCE: ${{ github.workspace }}/build/inno
         run: |
-          go test -v ./host -run '^TestWindowsForwarding(Sources|ContinuesWhenDashboardCloses)$'
+          go test -mod=readonly -v ./host -run '^TestWindowsForwarding(Sources|ContinuesWhenDashboardCloses)$'
           if ($LASTEXITCODE) { throw 'Windows screen forwarding capture failed' }
       - name: Compile shared home renderer for both architectures
         shell: pwsh
@@ -100,9 +100,9 @@ jobs:
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'FractureOS-acceptance'
           $installer = Get-ChildItem build/inno/*-amd64-setup.exe | Select-Object -First 1
-          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0214-baseline'
-          $oldName = 'fracture-v0.1.21.4-windows-amd64-setup.exe'
-          gh release download v0.1.21.4 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
+          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0215-baseline'
+          $oldName = 'fracture-v0.1.21.5-windows-amd64-setup.exe'
+          gh release download v0.1.21.5 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
           if ($LASTEXITCODE) { throw 'Could not download the published baseline' }
           $oldManifest = @(Get-Content "$baseline/SHA256SUMS" | Where-Object { ($_ -split '\s+')[1] -eq $oldName })
           if ($oldManifest.Count -ne 1 -or ($oldManifest[0] -split '\s+')[0] -ne (Get-FileHash "$baseline/$oldName" -Algorithm SHA256).Hash) { throw 'Baseline installer checksum mismatch' }
@@ -112,7 +112,7 @@ jobs:
           Start-Sleep -Seconds 5
           $previousApp.Refresh()
           if ($previousApp.HasExited -or !$previousApp.MainWindowHandle) { throw 'Baseline dashboard did not open' }
-          "v0.1.21.4 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
+          "v0.1.21.5 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
           $p = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
           if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
           if (!$previousApp.WaitForExit(5000)) { throw 'Setup left the old dashboard running' }
@@ -185,16 +185,16 @@ jobs:
             Get-Process fracture | Select-Object Id, Path, MainWindowTitle | Format-Table
             throw "Window owners differ: launch $($p.Id), dashboard $dashboardOwner, tray $trayOwner"
           }
-          [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]104,[IntPtr]::Zero)
-          $inputHandle=[FractureWindow]::GetDlgItem($p.MainWindowHandle,230)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]107,[IntPtr]::Zero)
+          $inputHandle=[FractureWindow]::GetDlgItem($dashboard,230)
           if (!$inputHandle) { throw 'Connection input is missing' }
           $changed=[FractureWindow]::SetText($inputHandle,0x0c,[IntPtr]::Zero,'https://127.0.0.1:47833')
           if (!$changed) { throw 'Cross-process WM_SETTEXT failed' }
-          [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]235,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]235,[IntPtr]::Zero)
           $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
           if ($saved.hub -ne 'https://127.0.0.1:47833') { throw "Native connection settings did not persist: $($saved.hub)" }
-          foreach ($tab in @(101,102,103,104,105,100)) {
-            [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]$tab,[IntPtr]::Zero)
+          foreach ($tab in @(101,102,103,104,105,106,107,108,100)) {
+            [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]$tab,[IntPtr]::Zero)
             Start-Sleep -Milliseconds 300
             $p.Refresh(); if ($p.HasExited) { throw "Dashboard crashed on tab $tab" }
           }
@@ -212,7 +212,19 @@ jobs:
             try { $graphics.CopyFromScreen($rect.X,$rect.Y,0,0,$image.Size); $image.Save("$pwd/build/inno/$name.png") } finally { $graphics.Dispose(); $image.Dispose() }
           }
           Save-DashboardImage $dashboard 'dashboard'
-          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]106,[IntPtr]::Zero)
+          Start-Sleep -Milliseconds 200
+          foreach ($id in @(3003,3010,3007,3016,3017,4503)) {
+            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Apps control $id is missing" }
+          }
+          Save-DashboardImage $dashboard 'apps'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3010,[IntPtr]::Zero)
+          foreach ($id in @(4504,4505,4506,4507,4508,4509,4510,3015)) {
+            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Agenda control $id is missing" }
+          }
+          Save-DashboardImage $dashboard 'agenda'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3015,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3003,[IntPtr]::Zero)
           Start-Sleep -Milliseconds 200
           Save-DashboardImage $dashboard 'weather'
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3004,[IntPtr]::Zero)
@@ -240,10 +252,21 @@ jobs:
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3330,[IntPtr]::Zero)
           if ([FractureWindow]::IsWindowEnabled($deviceTime)) { throw 'TomTom quiet schedule did not disable' }
           Save-DashboardImage $dashboard 'quiet-hours'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]102,[IntPtr]::Zero)
+          foreach ($id in @(220,221,2208,2209,2213,2214,227)) {
+            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Personalise control $id is missing" }
+          }
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]2214,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]2209,[IntPtr]::Zero)
+          Save-DashboardImage $dashboard 'theme-menu'
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]104,[IntPtr]::Zero)
+          foreach ($id in @(4050,4052,4054,4057)) {
+            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Audio control $id is missing" }
+          }
+          Save-DashboardImage $dashboard 'audio'
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
-          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3011,[IntPtr]::Zero)
-          foreach ($id in @(4030,4031,4033,4034,4035,4044,4050,4052,4054,4064)) {
-            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Forwarding control $id is missing" }
+          foreach ($id in @(4030,4031,4033,4034,4035,4037,4044,4064)) {
+            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Screen control $id is missing" }
           }
           Save-DashboardImage $dashboard 'forwarding'
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4064,[IntPtr]::Zero)

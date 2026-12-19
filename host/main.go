@@ -36,7 +36,7 @@ import (
 	"time"
 )
 
-const version = "0.1.21.5"
+const version = "0.1.21.7"
 
 //go:embed ui.html
 var page string
@@ -276,7 +276,7 @@ func validateCommand(cmd string) error {
 			}
 		}
 	case "audio-start":
-		if len(a) == 2 && regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(a[1]) {
+		if (len(a) == 2 || len(a) == 3 && a[2] == "raw") && regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(a[1]) {
 			return nil
 		}
 	case "face", "theme", "theme-save":
@@ -388,7 +388,7 @@ func validateCommand(cmd string) error {
 			return nil
 		}
 	case "mirror-start":
-		if (len(a) == 2 || len(a) == 3 && (a[2] == "ack" || a[2] == "rgb332")) && validMirrorSecret(a[1]) {
+		if (len(a) == 2 || len(a) == 3 && (a[2] == "ack" || a[2] == "rgb332" || a[2] == "raw" || a[2] == "raw-ack" || a[2] == "raw-rgb332")) && validMirrorSecret(a[1]) {
 			return nil
 		}
 	case "wallpaper-result":
@@ -628,11 +628,17 @@ type mirrorSession struct {
 }
 
 type Broker struct {
-	ctx                context.Context
-	mu                 sync.Mutex
-	audioMu            sync.Mutex
-	audioActive        bool
-	device             string
+	ctx         context.Context
+	mu          sync.Mutex
+	audioMu     sync.Mutex
+	audioActive bool
+	device      string
+	// Experimental transport, fixed at broker construction; nil uses Ethernet.
+	rawUSB             *rawUSBSession
+	rawUSBCommandPort  uint16
+	rawUSBFilePort     uint16
+	rawUSBAudioPort    uint16
+	rawUSBMirrorPort   uint16
 	noticePush         atomic.Bool
 	noticeIconCache    atomic.Bool
 	mirrorSessionMu    sync.Mutex
@@ -720,7 +726,7 @@ func (b *Broker) call(cmd string) (string, error) {
 			return "OK disabled", nil
 		}
 	}
-	out, e := deviceCommandsContext(b.context(), b.device, []string{cmd})
+	out, e := b.deviceCommands([]string{cmd}, nil)
 	if e == nil && strings.HasPrefix(cmd, "stats-temp ") && strings.HasSuffix(cmd, " pc") {
 		b.temperaturePCUntil = time.Now().Add(8 * time.Second)
 	}
@@ -742,7 +748,7 @@ func (b *Broker) cacheStatus(raw string) {
 func (b *Broker) heartbeat() (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	out, err := deviceCommandsContext(b.context(), b.device, []string{"link 1", "status"})
+	out, err := b.deviceCommands([]string{"link 1", "status"}, nil)
 	if err != nil {
 		b.cachedAt = time.Time{}
 		return "", err
@@ -763,7 +769,7 @@ func (b *Broker) batch(commands []string) error {
 func (b *Broker) batchWithMediaClock(commands []string, clock *mediaClockSample) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	_, err := sendDeviceCommands(b.context(), b.device, commands, clock)
+	_, err := b.deviceCommands(commands, clock)
 	b.cachedAt = time.Time{}
 	return err
 }
@@ -774,6 +780,18 @@ func serve() error {
 }
 
 func serveWithContext(ctx context.Context, startAudio bool) error {
+	return serveWithRawUSBContext(ctx, startAudio, nil)
+}
+
+// A non-nil raw session is an experimental, explicitly selected transport.
+// The regular hub continues to use the existing network connection.
+func serveWithRawUSBContext(parent context.Context, startAudio bool, raw *rawUSBSession) error {
+	return serveWithRawUSBPort(parent, startAudio, raw, 0)
+}
+
+func serveWithRawUSBPort(parent context.Context, startAudio bool, raw *rawUSBSession, commandPort uint16) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
 	c, e := readConfig()
 	if e != nil {
 		return e
@@ -781,14 +799,16 @@ func serveWithContext(ctx context.Context, startAudio bool) error {
 	if e = identity(&c); e != nil {
 		return e
 	}
-	b := &Broker{device: c.Device, ctx: ctx}
+	b := &Broker{device: c.Device, ctx: ctx, rawUSB: raw, rawUSBCommandPort: commandPort}
 	mux := newHubMux(b, c.Token)
 	srv := &http.Server{Addr: c.Listen, Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 30 * time.Second, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancelShutdown := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancelShutdown()
-		_ = srv.Shutdown(shutdown)
+		if err := srv.Shutdown(shutdown); err != nil {
+			_ = srv.Close()
+		}
 	}()
 	background := newBackgroundSet(ctx)
 	defer background.stop()
@@ -838,6 +858,7 @@ func newHubMux(b *Broker, token string) *http.ServeMux {
 	registerAudio(mux, b, token)
 	registerWallpaper(mux, b, token)
 	registerMirror(mux, b, token)
+	registerDeviceUpdate(mux, b, token)
 	mux.HandleFunc("/api/media", func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			http.Error(w, "unauthorized", 401)
@@ -1061,6 +1082,20 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(places)
+		case "/audio-devices":
+			if r.Method != "GET" {
+				http.Error(w, "GET required", 405)
+				return
+			}
+			devices, err := audioDevices()
+			if err != nil {
+				http.Error(w, fmt.Sprintf("cannot enumerate audio devices: %v", err), 502)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"devices": devices,
+			})
 		case "/integrations":
 			if r.Method != "GET" && r.Method != "POST" {
 				http.Error(w, "GET or POST required", 405)
@@ -1248,6 +1283,8 @@ func main() {
 		fmt.Println("FractureOS", version)
 	case "serve":
 		e = serve()
+	case "serve-usb-experimental":
+		e = serveExperimentalRawUSB(a[1:])
 	case "dashboard":
 		e = platformDashboard()
 	case "settings":
@@ -1444,7 +1481,7 @@ func configCommand(a []string) error {
 	return saveConfig(c)
 }
 func help() {
-	fmt.Println(`FractureOS 0.1.21.5
+	fmt.Println(`FractureOS 0.1.21.7
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
   fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset

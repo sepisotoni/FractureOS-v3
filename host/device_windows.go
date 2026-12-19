@@ -15,6 +15,14 @@ import (
 )
 
 func deviceManagement(args []string) error {
+	return deviceManagementWithIO(context.Background(), args, os.Stdout, os.Stderr, os.Stdin)
+}
+
+func platformDeviceUpdate(_ string, _ io.Writer) error {
+	return errors.New("TomTom updates through the hub require a Linux hub")
+}
+
+func deviceManagementWithIO(ctx context.Context, args []string, stdout, stderr io.Writer, stdin io.Reader) error {
 	if len(args) != 1 || (args[0] != "install" && args[0] != "restore") {
 		return errors.New("usage: fracture device install|restore")
 	}
@@ -37,8 +45,8 @@ func deviceManagement(args []string) error {
 	if _, err := os.Stat(filepath.Join(root, "tools", "deploy-device.py")); err != nil {
 		tag := "v" + version
 		name := fmt.Sprintf("fracture-%s-windows-%s.zip", tag, runtime.GOARCH)
-		fmt.Fprintln(os.Stdout, "Downloading verified TomTom device tools for", tag)
-		archive, stage, err := downloadReleaseFile(context.Background(), tag, name)
+		fmt.Fprintln(stdout, "FRACTURE_PROGRESS Downloading and verifying TomTom update")
+		archive, stage, err := downloadReleaseFile(ctx, tag, name)
 		if err != nil {
 			return fmt.Errorf("cannot get TomTom device tools: %w", err)
 		}
@@ -50,8 +58,8 @@ func deviceManagement(args []string) error {
 	}
 	script := filepath.Join(root, "tools", "deploy-device.py")
 	cmdArgs := append(prefix, script, args[0], "--host", c.Device, "--package", root)
-	cmd := exec.Command(python, cmdArgs...)
-	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
+	cmd := exec.CommandContext(ctx, python, cmdArgs...)
+	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, stdin
 	return cmd.Run()
 }
 

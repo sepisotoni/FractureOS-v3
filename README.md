@@ -77,6 +77,19 @@ fracture pair-info
 
 In Windows **FractureOS → Connection** (or web **System**): select **Remote Linux hub**, paste `https://192.168.101.105:47831`, the SHA-256 fingerprint, and bearer token, then save.
 
+### Windows app redesign
+
+The v0.1.21.7 release candidate introduces this Windows layout. Earlier published builds use the navigation shown below.
+
+- **Home** opens common tasks. **Connection details** shows the last CPU, memory, temperature and traffic readings.
+- **My TomTom** previews clock modes and approximate brightness. Choose **Save device settings** to apply your changes.
+- **Personalise** keeps the preview still as you scroll. Choosing a face shows the clock. Choosing a menu colour shows Settings. Switch between **Clock** and **Menu** to compare, then choose **Apply to TomTom**. Wallpaper has its own Apply button.
+- **Share screen** offers display, window and region sharing plus **Browser pairing**. The experimental **Extend desktop** option needs the [separate display driver](docs/WINDOWS-DRIVERS.md). A Windows 11 x64 trial passed local display and frame tests. **Existing second display** can share a separately installed virtual display. See the [driver guide](docs/WINDOWS-DRIVERS.md) for setup and testing limits. A production installer and testing on the TomTom are pending.
+- **Apps** shows a [catalogue of built-in apps](docs/images/windows-dev-apps.png). Choose **Enabled** to see what’s turned on. Use **Manage** to set up Weather, Agenda, Music or PC temperature. In [Agenda](docs/images/windows-dev-agenda.png), leave the calendar link blank to keep the saved one. Use **Refresh** after connecting your hub.
+- **Audio** selects a playback device. Choose **Refresh outputs** after plugging in headphones or installing a virtual cable. **Notifications** controls alerts. In **Connection**, use **Advanced options** for the hub fingerprint and token.
+
+[Clock preview](docs/images/windows-dev-clock.png) · [Menu preview](docs/images/windows-dev-personalise.png) · [Desk mode preview](docs/images/windows-dev-profile.png) · [Test scope](docs/RELEASE-VALIDATION.md)
+
 ### Windows and TomTom updates
 
 ![FractureOS v0.1.19 Windows dashboard, with sidebar navigation](docs/images/windows-dashboard-v019.png)
@@ -95,6 +108,7 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 - **Chrome sharing (v0.1.21.5 prerelease):** download and extract `fracture-v0.1.21.5-chrome-extension.zip`, then in `chrome://extensions` enable Developer mode and choose **Load unpacked** on the extracted folder. Keep the FractureOS Windows app running, open **Integrations → Forwarding → Chrome extension pairing**, generate a one-time code, and enter it in the extension's **Pairing and settings** page. No terminal command, separate server, or endpoint setup is needed. Use the popup to send a tab, or right-click a page/video to open other capture actions. When the TomTom is occupied, the extension and Windows forwarding page ask before replacing the current share; cancel keeps it running. Screen/window picker errors and video-port disconnect handling are fixed. An optional video-sharing setting includes website subtitles and overlays by capturing the tab; video-only capture remains the default. Audio stays on the PC. The extension is unpacked and does not auto-update; its options page documents manual updates. A controlled Chrome test verified same-page video recovery and replacement with acknowledgements from the physical TomTom. Protected-video handling, cursor visibility, and capture-to-display latency remain open.
 - **Audio forwarding** can listen to the Windows default output or a specific installed playback device. Install a signed virtual cable and select its playback output to route individual apps through the Windows audio mixer. The TomTom's OpenTom USB connection currently presents Ethernet.
 - For intentional device updates, run `fracture device install` from the Linux host installation. From v0.1.19 on Windows, run `fracture.exe device install` with Python 3 and the TomTom connected over USB. The installed app fetches the matching portable ZIP and checks its published SHA-256. The portable ZIP already contains the tools. Updating the companion and updating the TomTom are separate actions.
+- **v0.1.21.7 candidate:** Windows **Updates → Update TomTom** installs the device software matching the installed Windows app and shows transfer progress. In hub mode the Linux hub must run the matching version; in direct mode the PC needs Python 3 and a working network connection to the TomTom. The update client has been tested through a development hub; the dashboard button has not yet started a physical update.
 
 ---
 
@@ -123,7 +137,7 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 
 ## Everyday Device Controls
 
-- **Home Screen**: Short **Power** press opens **Apps** (`Home`, `Clock`, `Media`, `Weather`, `Today`, `Settings`). Tap screen opens **Quick settings** (brightness, theme, battery/charging & hub link state).
+- **Home Screen**: Short **Power** press opens **Apps** (`Home`, `Clock`, `Agenda`, `Media`, `Weather`, `GPS`, `Settings`). Tap screen opens **Quick settings**, with battery/charging and hub link status.
 - **Power Hold Gestures** *(acts on release)*: `< 1.5s` selects · `1.5–3s` goes back · `3–4.5s` returns Home · `4.5–7s` cancels · `7s+` requests suspend. Double Power press returns Home.
 
 ### New in v0.1.20.3
@@ -134,7 +148,7 @@ In Windows **FractureOS → Connection** (or web **System**): select **Remote Li
 
 - **Time format** is available under TomTom **Settings → Clock**, web **Device**, and Windows **Clock & faces**. Choose 12-hour with AM/PM, 24-hour, or each face's own format. This preserves the hour-only display at `:00`.
 - **Windows dashboard** opens from the tray or Start menu. Closing the window releases its controls and preview and leaves the tray running. Use **Exit** in the tray menu to stop the app.
-- **TomTom Quick settings** opens with a tap from Home. Adjust brightness, mute notifications, or toggle Bedside. **More** opens Theme, Weather, Agenda, and Settings. Tap to move between tiles and press Power to select.
+- **TomTom Quick settings** opens with a tap from Home. Its four tiles adjust brightness, mute notifications, toggle Bedside, and open Settings. Tap to move between tiles and press Power to select.
 - **TomTom Settings** groups controls under **Clock**, **Display**, **Apps & alerts**, and **System**. Hold the screen to go back one level.
 - **Device → Quiet hours and bedside** sets a schedule in TomTom local time. Choose notification mute or automatic Bedside. Bedside uses its own brightness and a clean face. Timers and alarms still show visual alerts. On Windows, open **Clock & faces → Quiet hours and bedside**.
 - **Weather** shows a warning for a current condition or one expected within six hours. **Unusual conditions only** limits the home weather display to warnings. The warnings are based on Open-Meteo conditions and configured thresholds. Consult local authorities for official alerts.

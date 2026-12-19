@@ -58,11 +58,15 @@ The single Go executable has different command modes; optional collection is imp
 
 Feature disablement and disappearance of consumers stop the relevant work; individual paths have documented polling/cache/grace periods rather than one universal lease framework. A short-lived cached value is not proof of a still-running collector. Conversely, hiding a UI element does not establish process unloading: inspect the actual owner and lifecycle. See [HOST-RUNTIME.md](HOST-RUNTIME.md).
 
+## Windows display extension in development
+
+The optional [Windows display driver](WINDOWS-DRIVERS.md) supplies a 320×240 BGRA frame to `host/extended_display_windows.go`. The companion validates it in `host/extended_display.go`, converts it to RGB565 and uses the existing mirror stream. Only **Share screen → Extend desktop → Start sharing** requests a monitor. Closing the dashboard while keeping a share active retains the tray-owned stream. Normal screen capture, audio playback endpoints and the USB network adapter are separate.
+
 ## Shared home preview
 
 The preview is not screen streaming. `device/src/preview.c` compiles the common home drawing path without Linux device/input/socket/navigation code. The device exports a bounded `FPR1` snapshot and allowlisted selected drawing assets. The host validates/transfers assets by content hash. The Windows dashboard calls `fracture-preview.dll`, converts output to its native GDI surface, and releases the DLL/frame/asset allocations when preview is hidden, minimized or closed.
 
-There is one rendering implementation, but two platform build paths. Changes to shared home state/layout can require coordinated edits to `fracture.c`, `home_model.h`, `preview.c`, `host/preview.go`, `host/preview_windows.go` and dashboard lifecycle code. Building only the Go EXE does not rebuild the C DLL. One release check matched a device capture pixel-for-pixel; that is evidence for that case, not an exhaustive parity proof.
+The local theme editor also draws a Settings root sample in `device/src/preview.c`. It uses the device drawing primitives and the packaged UI font. Keep the sample aligned with `navigation.h` through `tests/preview_drift.sh`. Live previews continue to show the home screen. There are two platform build paths. Changes to shared home state/layout can require coordinated edits to `fracture.c`, `home_model.h`, `preview.c`, `host/preview.go`, `host/preview_windows.go` and dashboard lifecycle code. Building only the Go EXE does not rebuild the C DLL. One release check matched a device capture pixel-for-pixel; that is evidence for that case, not an exhaustive parity proof.
 
 ## Persistence and boundaries
 
@@ -78,7 +82,7 @@ There is one rendering implementation, but two platform build paths. Changes to 
 | Change | Read together |
 |---|---|
 | Home face geometry, information dock or symbols | `fracture.c`, `faces.h`, `dashboard.h`, `symbols.h`, `home_model.h`, preview C/Go paths and `docs/FACES.md` |
-| Native Windows dashboard layout | `dashboard_windows.go`, `dashboard_layout.go`, `dashboard_layout_test.go`; verify the resulting window on Windows before claiming visual acceptance |
+| Native Windows dashboard layout | `dashboard_windows.go`, `dashboard_layout.go`, `dashboard_layout_test.go`, `dashboard_apps.go`, `dashboard_apps_test.go`; verify the resulting window on Windows before claiming visual acceptance |
 | What's new / release notes | `changelog.go`, `/changelog` in the session-protected settings server, and the web/native dashboard views |
 | Input/menu behavior | `fracture.c`, `navigation.h`, `power.h`, `tests/core_test.c`; physically validate switch behavior |
 | New command/status field | Device command/parser/JSON status, `host/main.go` validation, Go tests, web/native consumers and shell control wrapper |

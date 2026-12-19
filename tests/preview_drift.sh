@@ -20,9 +20,12 @@ PY
 fail=0
 for scenario in "none:" "wallpaper:$work/wp.rgb"; do
   name=${scenario%%:*}; wp=${scenario#*:}
-  for fixture in aqua neon sunset neon-studio; do
+  for fixture in aqua neon sunset neon-studio settings; do
     face=${fixture%-studio}
-    if [ "$fixture" = "$face" ]; then
+    if [ "$fixture" = settings ]; then
+      [ -z "$wp" ] || continue
+      "$work/dev" "$root/assets/faces" "$work/$name-$fixture" "" aqua settings
+    elif [ "$fixture" = "$face" ]; then
       "$work/dev" "$root/assets/faces" "$work/$name-$fixture" "$wp" "$face"
     else
       "$work/dev" "$root/assets/faces" "$work/$name-$fixture" "$wp" "$face" studio

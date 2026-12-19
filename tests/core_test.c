@@ -23,7 +23,23 @@ static void test_settings_groups(void){
  char label[40];
  int i,symbol;
  static const char *groups[]={"Clock","Display","Apps & alerts","System"};
+ static const char *apps[]={"Home","Clock","Agenda","Media","Weather","GPS","Settings"};
 
+ page_open(PAGE_APPS);
+ assert(page_count()==7);
+ for(i=0;i<7;i++){
+  page_label(i,label,sizeof label,&symbol);
+  assert(!strcmp(label,apps[i]));
+ }
+ page_open(PAGE_QUICK);
+ assert(page_count()==4);
+ for(i=0;i<4;i++){
+  page_label(i,label,sizeof label,&symbol);
+  if(i==0)assert(!strcmp(label,"Brightness"));
+  if(i==1)assert(!strcmp(label,"Mute")||!strcmp(label,"Muted")||!strcmp(label,"Quiet hours"));
+  if(i==2)assert(!strcmp(label,"Bedside")||!strcmp(label,"Bedside on"));
+  if(i==3)assert(!strcmp(label,"Settings"));
+ }
  page_open(PAGE_APPS);
  select_item("Settings");
  assert(menu==PAGE_SETTINGS&&page_count()==4);
@@ -111,17 +127,13 @@ static void test_settings_groups(void){
  select_item("Power");
  assert(menu==PAGE_POWER);
  event("hold");event("hold");event("hold");
- assert(menu==PAGE_APPS&&selected==5);
+ assert(menu==PAGE_APPS&&selected==6);
 
  event("home");event("tap");
- select_item("More");
- select_item("Theme");
- event("hold");
- assert(menu==PAGE_QUICK_MORE);
  select_item("Settings");
  select_item("Display");
  event("hold");event("hold");
- assert(menu==PAGE_QUICK_MORE&&selected==3);
+ assert(menu==PAGE_QUICK&&selected==3);
  event("home");
  cfg=before;
  assert(!save());
@@ -191,6 +203,44 @@ static void test_lyrics_reentry(void){
  }
  event("home");
  strcpy(line,"media-clear");command(line,reply,sizeof reply);
+}
+
+static void test_mirror_raw_listener(void){
+ char line[128],reply[128];
+ struct sockaddr_in address;
+ socklen_t length=sizeof address;
+ strcpy(line,"mirror-start 0123456789abcdef0123456789abcdef raw-rgb332");
+ command(line,reply,sizeof reply);
+ assert(!strcmp(reply,"18747\n")&&mirror_listener>=0&&mirror_ack&&mirror_compact);
+ assert(!getsockname(mirror_listener,(struct sockaddr*)&address,&length));
+ assert(ntohs(address.sin_port)==18747&&ntohl(address.sin_addr.s_addr)==INADDR_LOOPBACK);
+ mirror_release();
+ strcpy(line,"mirror-start 0123456789abcdef0123456789abcdef raw");
+ command(line,reply,sizeof reply);
+ assert(!strcmp(reply,"18747\n")&&mirror_listener>=0&&!mirror_ack&&!mirror_compact);
+ mirror_release();
+}
+
+static void test_audio_peer_routing(void){
+ assert(audio_peer_allowed(0x7f000001U,1));
+ assert(!audio_peer_allowed(0xc0a86501U,1));
+ assert(audio_peer_allowed(0xc0a86501U,0));
+ assert(!audio_peer_allowed(0x7f000001U,0));
+}
+
+static void test_audio_receive_timeout(void){
+ int mode;
+ for(mode=0;mode<=1;mode++){
+  int pair[2],status;pid_t child;unsigned char value=0;struct timeval timeout=audio_receive_timeout(mode);
+  assert(socketpair(AF_UNIX,SOCK_STREAM,0,pair)==0);
+  assert(setsockopt(pair[0],SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout)==0);
+  child=fork();assert(child>=0);
+  if(child==0){close(pair[0]);usleep(700000);(void)send(pair[1],"X",1,MSG_NOSIGNAL);close(pair[1]);_exit(0);}
+  close(pair[1]);
+  if(mode)assert(audio_read_all(pair[0],&value,1)&&value=='X');
+  else assert(!audio_read_all(pair[0],&value,1));
+  close(pair[0]);assert(waitpid(child,&status,0)==child&&WIFEXITED(status));
+ }
 }
 
 static void test_mirror_receiver(void){
@@ -419,7 +469,7 @@ int main(void){static const char *preset_faces[]={"blue-outline","sunset","aqua"
  page_open(PAGE_LYRICS);menu_activity=10;menu_timeout_tick(20);assert(menu==PAGE_LYRICS);
  strcpy(line,"ui-timeout menu 0");command(line,reply,sizeof reply);assert(!strcmp(reply,"OK\n"));
  page_open(PAGE_APPS);menu_activity=10;menu_timeout_tick(20);assert(menu==PAGE_APPS);
- menu=PAGE_APPS;selected=4;strcpy(line,"event power");command(line,reply,sizeof reply);assert(menu==PAGE_AGENDA);
+ menu=PAGE_APPS;selected=2;strcpy(line,"event power");command(line,reply,sizeof reply);assert(menu==PAGE_AGENDA);
  strcpy(line,"agenda-item 0,31343a3330,4d656574696e67,4f6666696365");command(line,reply,sizeof reply);assert(!strcmp(reply,"OK\n"));assert(agenda_count==1&&!strcmp(agenda_title[0],"Meeting")&&!strcmp(agenda_time[0],"14:30")&&!strcmp(agenda_location[0],"Office"));
  strcpy(line,"status");command(line,reply,sizeof reply);assert(strstr(reply,"\"agenda_view\":true"));
  strcpy(line,"event power");command(line,reply,sizeof reply);assert(menu==PAGE_APPS);
@@ -432,6 +482,9 @@ int main(void){static const char *preset_faces[]={"blue-outline","sunset","aqua"
  test_settings_groups();
  test_wallpaper_picker();
  test_lyrics_reentry();
+ test_audio_peer_routing();
+ test_audio_receive_timeout();
+ test_mirror_raw_listener();
  test_mirror_receiver();
  test_mirror_rgb332_receiver();
  test_face_studio();

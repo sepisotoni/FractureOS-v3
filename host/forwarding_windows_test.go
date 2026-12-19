@@ -190,3 +190,19 @@ func TestWindowsForwardingContinuesWhenDashboardCloses(t *testing.T) {
 		t.Fatal("stopping from the tray did not end the session")
 	}
 }
+
+func TestSecondaryDisplaySources(t *testing.T) {
+	input := []windowsMirrorSource{
+		{title: "Primary", primary: true},
+		{title: "Virtual", handle: 42},
+		{title: "Window", window: true},
+		{title: "Other monitor", handle: 99},
+	}
+	got := secondaryDisplaySources(input)
+	if len(got) != 2 || got[0].handle != 42 || got[1].handle != 99 {
+		t.Fatalf("unexpected secondary displays: %+v", got)
+	}
+	if len(input) != 4 || input[0].title != "Primary" {
+		t.Fatal("original list was modified")
+	}
+}

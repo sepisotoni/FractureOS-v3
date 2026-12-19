@@ -1,0 +1,17 @@
+--- a/drivers/usb/gadget/inode.c
++++ b/drivers/usb/gadget/inode.c
+@@ -1873,10 +1873,13 @@
+ 	dev->dev->bNumConfigurations = 1;
+ 	dev->dev->bcdUSB = __constant_cpu_to_le16 (0x0200);
+ 
+-	/* triggers gadgetfs_bind(); then we can enumerate. */
++	/* Accept early control requests as soon as the UDC is connected.
++	 * Userspace reads the queued events when registration returns. */
++	dev->usermode_setup = 1;
+ 	spin_unlock_irq (&dev->lock);
+ 	value = usb_gadget_register_driver (&gadgetfs_driver);
+ 	if (value != 0) {
++		dev->usermode_setup = 0;
+ 		kfree (dev->buf);
+ 		dev->buf = NULL;
+ 	} else {

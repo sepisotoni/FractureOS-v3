@@ -158,3 +158,21 @@ func applyNativeWallpaper(ctx context.Context, c Config, w WallpaperConfig, choi
 	}
 	return "Wallpaper applied to TomTom", nil
 }
+
+func deviceClockSample(st dashboardStatus) (homePreviewPacket, string) {
+	format := 0
+	if st.ClockFormat != nil {
+		format = *st.ClockFormat
+	}
+	if st.Face == "" {
+		st.Face = "nunito"
+	}
+	if st.Theme == "" {
+		st.Theme = "midnight"
+	}
+	packet, err := nativeClockSample(clockSample{face: st.Face, theme: st.Theme, offset: st.Offset, appearance: st.Appearance, format: format, hourAtZero: -1})
+	if err != nil {
+		return homePreviewPacket{}, err.Error()
+	}
+	return packet, ""
+}

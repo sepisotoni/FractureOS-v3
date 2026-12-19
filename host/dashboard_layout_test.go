@@ -4,7 +4,7 @@ import "testing"
 
 func TestDashboardResponsiveBoundsFitClient(t *testing.T) {
 	for _, width := range []int{dashboardMinimumWidth, 906, 1200, 1600} {
-		for i := 0; i < 6; i++ {
+		for i := 0; i < len(dashboardNav); i++ {
 			tab := dashboardTabBounds(i, width)
 			if tab.x < 0 || tab.width <= 0 || tab.x+tab.width > width {
 				t.Fatalf("tab %d at width %d exceeds client: %+v", i, width, tab)
@@ -36,6 +36,33 @@ func TestDashboardResponsiveBoundsFitClient(t *testing.T) {
 		control := dashboardControlBounds(650, 200, 210, 30, width)
 		if control.x < 0 || control.width <= 0 || control.x+control.width > width {
 			t.Fatalf("control exceeds client at width %d: %+v", width, control)
+		}
+	}
+}
+
+func TestDashboardNavigationAndPinnedPreview(t *testing.T) {
+	for idx, d := range dashboardNav {
+		if dashboardNavIndex(d.page) != idx || dashboardTabBounds(idx, 0).y+39 > 640 {
+			t.Fatalf("invalid destination %v", d)
+		}
+	}
+	for i := 0; i < appearanceRows; i++ {
+		y := appearanceRowTop + i*appearanceRowHeight
+		seen := false
+		for offset := 0; offset <= appearanceRows-appearanceVisibleRows; offset++ {
+			row, visible := appearanceBounds(y, offset)
+			if visible {
+				seen = true
+				if row < appearanceRowTop || row+70 > 500 {
+					t.Fatal("editor row outside viewport")
+				}
+			}
+			if pinned, ok := appearanceBounds(584, offset); !ok || pinned != 584 {
+				t.Fatal("Apply moved")
+			}
+		}
+		if !seen {
+			t.Fatalf("unreachable editor row %d", i)
 		}
 	}
 }

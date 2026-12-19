@@ -365,8 +365,10 @@ func (r *audioResampler) convert(data []byte, frames int, format windowsAudioFor
 		out = append(out, sample[:]...)
 		r.phase += step
 	}
-	discard := int(r.phase)
-	if discard > 0 && discard < len(r.pending) {
+	// A 48 kHz block often ends exactly on a 16 kHz sample boundary.
+	// Drop every consumed frame and carry any overshoot into the next block.
+	discard := min(int(r.phase), len(r.pending))
+	if discard > 0 {
 		r.pending = append(r.pending[:0], r.pending[discard:]...)
 		r.phase -= float64(discard)
 	}

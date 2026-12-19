@@ -1,5 +1,16 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## v0.1.21.7 candidate — 2026-12-19
+
+| Area | Result | Evidence / limitation |
+|---|---|---|
+| Version, Go and device builds | PASS | Version consistency, formatting, Go vet and race tests, updater tests, four host cross-builds and ARMv5 build. |
+| Device and recovery fixtures | PASS (local) | 61 Python tests, including disposable FAT images and boot rollback; nine shared-renderer comparisons matched. These do not demonstrate a physical power interruption or image boot. |
+| Windows installer and dashboard | PASS (Windows CI) | Workflow 50468450085 built both architectures, exercised the redesigned dashboard, upgraded from v0.1.21.5 and checked settings preservation and uninstall. Owner interaction on Windows remains separate. |
+| Update and settings preservation | PASS (test-slot deployment) | The candidate was staged and activated on the ONE v6; settings matched byte for byte, the previous slot was retained and the hub link returned. This used the command-line deployer, not the Windows dashboard button. |
+| USB, media, wallpaper and physical device | PARTIAL | The owner reported that Clock, Weather, Media, Agenda and Settings opened and looked okay on the initial test slot; a later menu reorder needs its own physical check. Candidate media and wallpaper end-to-end flows and direct Windows raw USB require further hardware checks. |
+| Packages, checksums and public updater | NOT YET TESTED | Candidate installers and release assets have not been produced or published. |
+
 ## Toolbar confirmation follow-up — 2026-12-03
 
 Chrome 158 opened the actual extension toolbar popup over a synthetic video tab while a separate stream was active. The replacement warning appeared inside that popup and Chrome opened no confirmation tab. Keep current share preserved the original stream, and Replace share switched to tab capture with at least 12 changed frames acknowledged by the physical TomTom. Closing the test host left the receiver idle with its link up. This development check used a temporary Chrome profile and extension host on a spare loopback port.

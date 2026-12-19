@@ -448,9 +448,9 @@ type wallpaperDevice interface {
 }
 
 func (b *Broker) wpUpload(data []byte) error {
-	return uploadDevicePayloadContext(b.context(), b.device, data, 3)
+	return b.uploadPayload(data, 3)
 }
-func (b *Broker) wpConnected() bool { return b != nil && b.device != "" }
+func (b *Broker) wpConnected() bool { return b != nil && (b.device != "" || b.rawUSB != nil) }
 
 var errWallpaperNoDevice = errors.New("no TomTom connected")
 

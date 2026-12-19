@@ -106,7 +106,7 @@ func buildWallpaperGallery(history []wallpaperHistoryEntry) []byte {
 }
 
 func (b *Broker) wpGallery(data []byte) error {
-	return uploadDevicePayloadContext(b.context(), b.device, data, wallpaperGalleryTransfer)
+	return b.uploadPayload(data, wallpaperGalleryTransfer)
 }
 
 func applyDeviceWallpaperChoice(t wallpaperDevice, choice string) string {

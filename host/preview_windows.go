@@ -31,6 +31,9 @@ func (p *homeRenderer) draw(dc uintptr, x, y int, packet homePreviewPacket) erro
 	return p.drawSized(dc, x, y, 320, 240, packet)
 }
 func (p *homeRenderer) drawSized(dc uintptr, x, y, width, height int, packet homePreviewPacket) error {
+	return p.drawLevel(dc, x, y, width, height, packet, 100)
+}
+func (p *homeRenderer) drawLevel(dc uintptr, x, y, width, height int, packet homePreviewPacket, brightness int) error {
 	if packet.Model == "" {
 		return errors.New("Waiting for home preview")
 	}
@@ -108,6 +111,14 @@ func (p *homeRenderer) drawSized(dc uintptr, x, y, width, height int, packet hom
 	runtime.KeepAlive(model)
 	if ok == 0 {
 		return errors.New("Invalid home drawing model")
+	}
+	if brightness < 100 {
+		level := max(1, brightness)
+		for i := 0; i < len(p.pixels); i += 4 {
+			for c := 0; c < 3; c++ {
+				p.pixels[i+c] = byte(int(p.pixels[i+c]) * level / 100)
+			}
+		}
 	}
 	drawBGRA(dc, x, y, width, height, p.pixels)
 	return nil

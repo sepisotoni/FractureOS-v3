@@ -1,0 +1,12 @@
+--- a/drivers/usb/gadget/inode.c
++++ b/drivers/usb/gadget/inode.c
+@@ -1756,5 +1756,9 @@
+ static struct usb_gadget_driver probe_driver = {
++#ifdef CONFIG_USB_GADGET_S3C_FS
++	.speed		= USB_SPEED_FULL,
++#else
+ 	.speed		= USB_SPEED_HIGH,
++#endif
+ 	.bind		= gadgetfs_probe,
+ 	.unbind		= gadgetfs_nop,
+ 	.setup		= (void *)gadgetfs_nop,

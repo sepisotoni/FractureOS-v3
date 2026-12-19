@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -52,6 +53,13 @@ func deviceManagement(args []string) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
+	return cmd.Run()
+}
+
+func platformDeviceUpdate(address string, output io.Writer) error {
+	p := assetsPath()
+	cmd := exec.Command("python3", filepath.Join(p, "tools", "deploy-device.py"), "install", "--host", address, "--package", p)
+	cmd.Stdout, cmd.Stderr = output, output
 	return cmd.Run()
 }
 func platformUninstall() error {

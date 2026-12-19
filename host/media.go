@@ -268,7 +268,7 @@ func mediaAPI(b *Broker, w http.ResponseWriter, r *http.Request) {
 	b.mediaMu.Unlock()
 
 	if len(s.Artwork) > 0 {
-		if e := uploadMediaArt(b.device, s.Artwork); e != nil {
+		if e := b.uploadPayload(s.Artwork, 0); e != nil {
 			http.Error(w, "artwork transfer failed", 502)
 			return
 		}

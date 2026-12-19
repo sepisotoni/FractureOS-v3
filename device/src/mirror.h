@@ -40,7 +40,7 @@ static int mirror_nonblock(int fd){
  int flags=fcntl(fd,F_GETFL,0);
  return flags>=0&&fcntl(fd,F_SETFL,flags|O_NONBLOCK)==0;
 }
-static int mirror_start(const char *key,int ack,int compact){
+static int mirror_start(const char *key,int ack,int compact,int raw){
  const char *slash=strrchr(config_path,'/');
  char path[640],address[16];
  struct sockaddr_in local;
@@ -49,13 +49,18 @@ static int mirror_start(const char *key,int ack,int compact){
  int fd,i;
  if(strlen(key)!=MIRROR_SECRET_BYTES||mirror_listener>=0||mirror_peer>=0)return 0;
  for(i=0;i<MIRROR_SECRET_BYTES;i++)if(hex_digit(key[i])<0)return 0;
- snprintf(path,sizeof path,"%.*s/device-ip",slash?(int)(slash-config_path):1,slash?config_path:".");
- f=fopen(path,"r");
- if(!f)return 0;
- i=fscanf(f,"%15s",address);
- fclose(f);
+ if(raw){
+  strcpy(address,"127.0.0.1");i=1;
+ }else{
+  snprintf(path,sizeof path,"%.*s/device-ip",slash?(int)(slash-config_path):1,slash?config_path:".");
+  f=fopen(path,"r");
+  if(!f)return 0;
+  i=fscanf(f,"%15s",address);
+  fclose(f);
+ }
  memset(&local,0,sizeof local);local.sin_family=AF_INET;
  if(i!=1||inet_pton(AF_INET,address,&local.sin_addr)!=1||!local.sin_addr.s_addr)return 0;
+ if(raw)local.sin_port=htons(18747);
  fd=socket(AF_INET,SOCK_STREAM,0);
  if(fd<0)return 0;
  if(!mirror_nonblock(fd)||bind(fd,(struct sockaddr*)&local,sizeof local)||listen(fd,1)||

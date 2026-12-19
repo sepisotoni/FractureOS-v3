@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"regexp"
@@ -19,7 +20,7 @@ var devicePort = "23"
 
 // Trusted USB development/management channel. Never expose TomTom Telnet to LAN.
 type telnet struct {
-	c           net.Conn
+	c           io.ReadWriter
 	state, verb byte
 }
 
@@ -115,25 +116,51 @@ func deviceCommandsContext(ctx context.Context, address string, commands []strin
 	return sendDeviceCommands(ctx, address, commands, nil)
 }
 
-func sendDeviceCommands(ctx context.Context, address string, commands []string, clock *mediaClockSample) (string, error) {
+func validateDeviceCommands(commands []string, clock *mediaClockSample) error {
 	if len(commands) == 0 || len(commands) > 16 || (clock != nil && len(commands) == 16) {
-		return "", fmt.Errorf("invalid command batch")
+		return fmt.Errorf("invalid command batch")
 	}
 	for _, command := range commands {
 		if err := validateCommand(command); err != nil {
-			return "", err
+			return err
 		}
+	}
+	return nil
+}
+
+func sendDeviceCommands(ctx context.Context, address string, commands []string, clock *mediaClockSample) (string, error) {
+	if err := validateDeviceCommands(commands, clock); err != nil {
+		return "", err
 	}
 	dialer := net.Dialer{Timeout: 3 * time.Second}
 	c, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(address, devicePort))
 	if err != nil {
 		return "", err
 	}
+	return sendDeviceCommandsOnConn(ctx, c, commands, clock)
+}
+
+// sendDeviceCommandsOnConn owns c. It keeps command validation and Telnet
+// framing identical for network connections and experimental transports.
+func sendDeviceCommandsOnConn(ctx context.Context, c net.Conn, commands []string, clock *mediaClockSample) (string, error) {
 	defer c.Close()
+	if err := validateDeviceCommands(commands, clock); err != nil {
+		return "", err
+	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
 	_ = c.SetDeadline(time.Now().Add(8 * time.Second))
+	return runDeviceCommands(c, commands, clock)
+}
+
+// runDeviceCommands uses a byte stream; connection ownership and timeouts
+// are managed by the selected transport.
+func runDeviceCommands(c io.ReadWriter, commands []string, clock *mediaClockSample) (string, error) {
+	if err := validateDeviceCommands(commands, clock); err != nil {
+		return "", err
+	}
 	t := telnet{c: c}
+	var err error
 	if _, err = t.readUntil(regexp.MustCompile(`login: *$`)); err != nil {
 		return "", err
 	}
@@ -180,10 +207,17 @@ func uploadDeviceArt(address string, data []byte, notice bool) error {
 func uploadDevicePayload(address string, data []byte, kind int) error {
 	return uploadDevicePayloadContext(context.Background(), address, data, kind)
 }
-func uploadDevicePayloadContext(ctx context.Context, address string, data []byte, kind int) error {
+func validateDevicePayload(data []byte, kind int) error {
 	if (kind == 0 && len(data) != 18432) || (kind == 1 && len(data) != 4608) || (kind == 2 && (len(data) < 32 || len(data) > 8192)) || (kind == 3 && len(data) != 153600) ||
 		(kind == wallpaperGalleryTransfer && ((len(data)-2)%wallpaperThumbSize != 0 || len(data) < 2+4*wallpaperThumbSize || len(data) > 2+(4+maxCustomWallpapers)*wallpaperThumbSize)) || kind < 0 || kind > wallpaperGalleryTransfer {
 		return fmt.Errorf("invalid artwork size")
+	}
+	return nil
+}
+
+func uploadDevicePayloadContext(ctx context.Context, address string, data []byte, kind int) error {
+	if err := validateDevicePayload(data, kind); err != nil {
+		return err
 	}
 	dialer := net.Dialer{Timeout: 3 * time.Second}
 	c, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(address, devicePort))

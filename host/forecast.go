@@ -111,7 +111,7 @@ func registerForecast(mux *http.ServeMux, b *Broker, token string) {
 				return
 			}
 		}
-		if e := uploadDevicePayload(b.device, []byte(f.text()), 2); e != nil {
+		if e := b.uploadPayload([]byte(f.text()), 2); e != nil {
 			http.Error(w, "forecast transfer failed", 502)
 			return
 		}
