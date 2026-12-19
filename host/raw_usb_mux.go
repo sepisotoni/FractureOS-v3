@@ -36,17 +36,18 @@ type rawUSBSession struct {
 }
 
 type rawUSBStream struct {
-	session *rawUSBSession
-	id      uint16
-	mu      sync.Mutex
-	notify  chan struct{}
-	opened  bool
-	closed  bool
-	remote  bool
-	err     error
-	buffer  []byte
-	send    uint32
-	receive uint32
+	session  *rawUSBSession
+	id       uint16
+	mu       sync.Mutex
+	notify   chan struct{}
+	wireGate chan struct{}
+	opened   bool
+	closed   bool
+	remote   bool
+	err      error
+	buffer   []byte
+	send     uint32
+	receive  uint32
 }
 
 func newRawUSBSession(link io.ReadWriteCloser) *rawUSBSession {
@@ -194,7 +195,8 @@ func (s *rawUSBSession) Open(ctx context.Context, port uint16) (*rawUSBStream, e
 	}
 	id := uint16(s.nextID)
 	s.nextID += 2
-	stream := &rawUSBStream{session: s, id: id, notify: make(chan struct{}, 1), buffer: make([]byte, 0, rawUSBWindow)}
+	stream := &rawUSBStream{session: s, id: id, notify: make(chan struct{}), wireGate: make(chan struct{}, 1), buffer: make([]byte, 0, rawUSBWindow)}
+	stream.wireGate <- struct{}{}
 	s.streams[id] = stream
 	s.mu.Unlock()
 	var payload [2]byte
@@ -205,7 +207,7 @@ func (s *rawUSBSession) Open(ctx context.Context, port uint16) (*rawUSBStream, e
 	}
 	for {
 		stream.mu.Lock()
-		opened, err := stream.opened, stream.err
+		opened, err, notify := stream.opened, stream.err, stream.notify
 		stream.mu.Unlock()
 		if err != nil {
 			stream.forget()
@@ -224,7 +226,7 @@ func (s *rawUSBSession) Open(ctx context.Context, port uint16) (*rawUSBStream, e
 		case <-s.done:
 			stream.forget()
 			return nil, io.ErrClosedPipe
-		case <-stream.notify:
+		case <-notify:
 		}
 	}
 }
@@ -292,10 +294,10 @@ func (s *rawUSBSession) readLoop() {
 }
 
 func (s *rawUSBStream) signal() {
-	select {
-	case s.notify <- struct{}{}:
-	default:
-	}
+	// Called with mu held. Every waiter must recheck its own predicate: a
+	// credit update cannot be consumed by an unrelated blocked reader.
+	close(s.notify)
+	s.notify = make(chan struct{})
 }
 
 func (s *rawUSBStream) forget() {
@@ -303,6 +305,19 @@ func (s *rawUSBStream) forget() {
 	delete(s.session.streams, s.id)
 	s.session.mu.Unlock()
 }
+
+func (s *rawUSBStream) acquireWire(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.session.done:
+		return io.ErrClosedPipe
+	case <-s.wireGate:
+		return nil
+	}
+}
+
+func (s *rawUSBStream) releaseWire() { s.wireGate <- struct{}{} }
 
 func (s *rawUSBStream) receiveFrame(frame rawUSBFrame) error {
 	s.mu.Lock()
@@ -355,15 +370,22 @@ func (s *rawUSBStream) Read(ctx context.Context, out []byte) (int, error) {
 			copy(s.buffer, s.buffer[n:])
 			s.buffer = s.buffer[:len(s.buffer)-n]
 			s.receive += uint32(n)
-			remote := s.remote
 			s.mu.Unlock()
-			if !remote {
+			if err := s.acquireWire(ctx); err != nil {
+				s.session.shutdown(err)
+				return n, nil
+			}
+			s.mu.Lock()
+			closed := s.closed || s.remote || s.err != nil
+			s.mu.Unlock()
+			if !closed {
 				var credit [4]byte
 				binary.LittleEndian.PutUint32(credit[:], uint32(n))
 				if err := s.session.sendFrame(ctx, rawUSBFrame{Kind: rawUSBCredit, Stream: s.id, Payload: credit[:]}); err != nil {
 					s.session.shutdown(err)
 				}
 			}
+			s.releaseWire()
 			return n, nil
 		}
 		if s.err != nil || s.closed || s.remote {
@@ -374,13 +396,14 @@ func (s *rawUSBStream) Read(ctx context.Context, out []byte) (int, error) {
 			s.mu.Unlock()
 			return 0, err
 		}
+		notify := s.notify
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return 0, ctx.Err()
 		case <-s.session.done:
 			return 0, io.ErrClosedPipe
-		case <-s.notify:
+		case <-notify:
 		}
 	}
 }
@@ -397,25 +420,49 @@ func (s *rawUSBStream) Write(ctx context.Context, data []byte) (int, error) {
 			s.mu.Unlock()
 			return written, err
 		}
-		n := min(len(data), rawUSBMaxPayload, int(s.send))
-		if n > 0 {
+		if s.send > 0 {
+			s.mu.Unlock()
+			// Serialize each stream's data and credit frames against Close.
+			// Close can still interrupt a writer waiting for credit.
+			if err := s.acquireWire(ctx); err != nil {
+				return written, err
+			}
+			s.mu.Lock()
+			if s.err != nil || s.closed || s.remote {
+				err := s.err
+				if err == nil {
+					err = io.ErrClosedPipe
+				}
+				s.mu.Unlock()
+				s.releaseWire()
+				return written, err
+			}
+			n := min(len(data), rawUSBMaxPayload, int(s.send))
+			if n == 0 {
+				s.mu.Unlock()
+				s.releaseWire()
+				continue
+			}
 			s.send -= uint32(n)
 			s.mu.Unlock()
 			if err := s.session.sendFrame(ctx, rawUSBFrame{Kind: rawUSBData, Stream: s.id, Payload: data[:n]}); err != nil {
+				s.releaseWire()
 				s.session.shutdown(err)
 				return written, err
 			}
+			s.releaseWire()
 			written += n
 			data = data[n:]
 			continue
 		}
+		notify := s.notify
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return written, ctx.Err()
 		case <-s.session.done:
 			return written, io.ErrClosedPipe
-		case <-s.notify:
+		case <-notify:
 		}
 	}
 	return written, nil
@@ -431,6 +478,11 @@ func (s *rawUSBStream) Close(ctx context.Context) error {
 	s.signal()
 	s.mu.Unlock()
 	s.forget()
+	if err := s.acquireWire(ctx); err != nil {
+		s.session.shutdown(err)
+		return err
+	}
+	defer s.releaseWire()
 	err := s.session.sendFrame(ctx, rawUSBFrame{Kind: rawUSBClose, Stream: s.id})
 	if err != nil {
 		s.session.shutdown(err)

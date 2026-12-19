@@ -9,4 +9,10 @@
 int fracture_mux_run(int input_fd, int output_fd, const char *local_address,
                      const uint16_t *ports, size_t port_count);
 
+/* Optional lifecycle guard, called with 1 before reset or worker teardown and
+ * 0 after it finishes. The caller owns any timeout policy. */
+int fracture_mux_run_guarded(int input_fd, int output_fd, const char *local_address,
+                             const uint16_t *ports, size_t port_count,
+                             void (*guard)(int));
+
 #endif

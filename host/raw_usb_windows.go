@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -18,6 +19,17 @@ var (
 	winUSB             = syscall.NewLazyDLL("winusb.dll")
 	usbGUID            = windowsUSBGUID{0xf232e7cd, 0x4322, 0x47c6, [8]byte{0xb1, 0x84, 0x1e, 0x57, 0xb4, 0x1c, 0x6d, 0x09}}
 	errNoWindowsRawUSB = errors.New("no matching FractureOS USB device found")
+	usbSubmitTransfer  = func(op string, usb uintptr, pipe byte, p []byte, ov *syscall.Overlapped) (uintptr, error) {
+		ok, _, err := winUSB.NewProc(op).Call(usb, uintptr(pipe), uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)), 0, uintptr(unsafe.Pointer(ov)))
+		return ok, err
+	}
+	usbTransferResult = func(usb uintptr, ov *syscall.Overlapped, count *uint32) (uintptr, error) {
+		ok, _, err := winUSB.NewProc("WinUsb_GetOverlappedResult").Call(usb, uintptr(unsafe.Pointer(ov)), uintptr(unsafe.Pointer(count)), 1)
+		return ok, err
+	}
+	usbCancelTransfers = func(handle syscall.Handle) { kernel32.NewProc("CancelIoEx").Call(uintptr(handle), 0) }
+	usbFreeInterface   = func(usb uintptr) { winUSB.NewProc("WinUsb_Free").Call(usb) }
+	usbCloseDevice     = syscall.CloseHandle
 )
 
 type windowsUSBGUID struct {
@@ -252,14 +264,47 @@ func openWindowsUSBPath(path string, vendor, product, packetSize uint16) (*windo
 	return link, true, nil
 }
 
-func (w *windowsRawUSB) acquire() (uintptr, error) {
+// transfer submits while holding mu so Close cannot cancel before submission.
+// The OVERLAPPED and buffer stay pinned and owned until completion, including
+// after CancelIoEx: cancellation requests do not themselves complete an I/O.
+func (w *windowsRawUSB) transfer(op string, pipe byte, p []byte) (int, error) {
+	event, _, eventErr := kernel32.NewProc("CreateEventW").Call(0, 1, 0, 0)
+	if event == 0 {
+		return 0, windowsUSBError("create USB completion event", eventErr)
+	}
+	defer syscall.CloseHandle(syscall.Handle(event))
+	overlap := new(syscall.Overlapped)
+	overlap.HEvent = syscall.Handle(event)
+	var pins runtime.Pinner
+	pins.Pin(overlap)
+	pins.Pin(&p[0])
+	defer pins.Unpin()
+	var count uint32
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	if w.closed {
+		w.mu.Unlock()
 		return 0, io.ErrClosedPipe
 	}
 	w.wg.Add(1)
-	return w.usb, nil
+	usb := w.usb
+	ok, callErr := usbSubmitTransfer(op, usb, pipe, p, overlap)
+	w.mu.Unlock()
+	defer w.wg.Done()
+	if ok != 0 || errors.Is(callErr, syscall.Errno(997)) { // immediate completion or ERROR_IO_PENDING
+		ok, callErr = usbTransferResult(usb, overlap, &count)
+	}
+	runtime.KeepAlive(p)
+	runtime.KeepAlive(overlap)
+	if ok == 0 {
+		w.mu.Lock()
+		closed := w.closed
+		w.mu.Unlock()
+		if closed {
+			return int(count), io.ErrClosedPipe
+		}
+		return int(count), windowsUSBError(op, callErr)
+	}
+	return int(count), nil
 }
 
 func (w *windowsRawUSB) Read(p []byte) (int, error) {
@@ -282,17 +327,10 @@ func (w *windowsRawUSB) Read(p []byte) (int, error) {
 		w.readStart += n
 		return n, nil
 	}
-	usb, err := w.acquire()
-	if err != nil {
-		return 0, err
-	}
-	defer w.wg.Done()
 	for {
-		var count uint32
-		ok, _, callErr := winUSB.NewProc("WinUsb_ReadPipe").Call(usb, 0x82,
-			uintptr(unsafe.Pointer(&w.readBuffer[0])), uintptr(w.readPacketSize), uintptr(unsafe.Pointer(&count)), 0)
-		if ok != 0 {
-			if count > uint32(w.readPacketSize) {
+		count, err := w.transfer("WinUsb_ReadPipe", 0x82, w.readBuffer[:w.readPacketSize])
+		if err == nil {
+			if count > w.readPacketSize {
 				return 0, errors.New("invalid USB read length")
 			}
 			w.readStart, w.readEnd = 0, int(count)
@@ -306,10 +344,10 @@ func (w *windowsRawUSB) Read(p []byte) (int, error) {
 		if closed {
 			return int(count), io.ErrClosedPipe
 		}
-		if errors.Is(callErr, syscall.Errno(121)) { // idle transfer timeout
+		if errors.Is(err, syscall.Errno(121)) { // idle transfer timeout
 			continue
 		}
-		return int(count), windowsUSBError("read USB packet", callErr)
+		return count, err
 	}
 }
 
@@ -320,18 +358,7 @@ func (w *windowsRawUSB) Write(p []byte) (int, error) {
 	if len(p) > rawUSBPacketSize {
 		return 0, errors.New("USB packet exceeds full-speed endpoint size")
 	}
-	usb, err := w.acquire()
-	if err != nil {
-		return 0, err
-	}
-	defer w.wg.Done()
-	var count uint32
-	ok, _, callErr := winUSB.NewProc("WinUsb_WritePipe").Call(usb, 0x01,
-		uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)), uintptr(unsafe.Pointer(&count)), 0)
-	if ok == 0 {
-		return int(count), windowsUSBError("write USB packet", callErr)
-	}
-	return int(count), nil
+	return w.transfer("WinUsb_WritePipe", 0x01, p)
 }
 
 func (w *windowsRawUSB) Close() error {
@@ -343,8 +370,8 @@ func (w *windowsRawUSB) Close() error {
 	w.closed = true
 	handle, usb := w.handle, w.usb
 	w.mu.Unlock()
-	kernel32.NewProc("CancelIoEx").Call(uintptr(handle), 0)
+	usbCancelTransfers(handle)
 	w.wg.Wait()
-	winUSB.NewProc("WinUsb_Free").Call(usb)
-	return syscall.CloseHandle(handle)
+	usbFreeInterface(usb)
+	return usbCloseDevice(handle)
 }

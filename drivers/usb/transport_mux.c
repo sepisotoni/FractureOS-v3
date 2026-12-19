@@ -323,8 +323,9 @@ static int reset_session(struct mux *m, const uint8_t *nonce)
     return send_frame(m, FRACTURE_RESET_OK, 0, nonce, 4);
 }
 
-int fracture_mux_run(int input_fd, int output_fd, const char *local_address,
-                     const uint16_t *ports, size_t port_count)
+int fracture_mux_run_guarded(int input_fd, int output_fd, const char *local_address,
+                             const uint16_t *ports, size_t port_count,
+                             void (*guard)(int))
 {
     struct mux *m;
     struct fracture_frame_reader reader;
@@ -359,18 +360,30 @@ int fracture_mux_run(int input_fd, int output_fd, const char *local_address,
                 break;
             }
         } else if (h.kind == FRACTURE_RESET) {
-            if (reset_session(m, payload)) break;
+            int reset_result;
+            if (guard) guard(1);
+            reset_result = reset_session(m, payload);
+            if (guard) guard(0);
+            if (reset_result) break;
         } else if (h.kind == FRACTURE_RESET_OK) {
             break;
         } else if (h.kind == FRACTURE_PING) {
             if (send_frame(m, FRACTURE_PONG, 0, payload, 4)) break;
         } else if (h.kind != FRACTURE_PONG && accept_stream_frame(m, &h, payload)) break;
     }
+    if (guard) guard(1);
     fail_session(m);
     pthread_mutex_lock(&m->lock);
     while (m->active) pthread_cond_wait(&m->stopped, &m->lock);
     pthread_mutex_unlock(&m->lock);
+    if (guard) guard(0);
     pthread_cond_destroy(&m->stopped); pthread_mutex_destroy(&m->output_lock); pthread_mutex_destroy(&m->lock);
     free(m);
     return result;
+}
+
+int fracture_mux_run(int input_fd, int output_fd, const char *local_address,
+                     const uint16_t *ports, size_t port_count)
+{
+    return fracture_mux_run_guarded(input_fd, output_fd, local_address, ports, port_count, NULL);
 }
