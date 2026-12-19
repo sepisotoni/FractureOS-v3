@@ -1,6 +1,6 @@
 # FractureOS v3 task board
 
-Status: v0.1.20.3 remains the latest stable release. v0.1.21.5 is the latest published prerelease. Public package checksums, the Windows in-app upgrade and the installed Linux hub upgrade passed. On 2026-12-19 the TomTom ran the unpublished `v0.1.21.7-menu-test` slot after a candidate update; earlier slots were retained. See [release validation](docs/RELEASE-VALIDATION.md).
+Status: v0.1.20.3 remains the latest stable release. v0.1.21.7 is the latest published prerelease. All public package checksums, the Windows in-app upgrade and matching device-tools retrieval, and the Linux hub upgrade passed. On 2026-12-19 the TomTom ran the `v0.1.21.7-menu-test` slot; earlier slots were retained. See [release validation](docs/RELEASE-VALIDATION.md).
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 

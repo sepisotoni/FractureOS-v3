@@ -416,7 +416,7 @@ jobs:
           if (!$tools.WaitForExit(75000)) { throw 'Portable tools smoke timed out' }
           $stdout=Get-Content $toolsOut -Raw
           $stderr=Get-Content $toolsErr -Raw
-          if ($tools.ExitCode -eq 0 -or $stdout -notmatch 'Downloading verified TomTom device tools' -or $stderr -notmatch 'deploy-device\.py' -or $stderr -notmatch 'ConnectionRefusedError|WinError 10061') {
+          if ($tools.ExitCode -eq 0 -or $stdout -notmatch 'Downloading verified TomTom device tools|Downloading and verifying TomTom update' -or $stderr -notmatch 'deploy-device\.py' -or $stderr -notmatch 'ConnectionRefusedError|WinError 10061') {
             Get-Content $toolsOut,$toolsErr
             throw 'The installed app did not reach the expected loopback USB connection refusal after obtaining the portable tools'
           }

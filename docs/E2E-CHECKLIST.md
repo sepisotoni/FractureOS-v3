@@ -9,7 +9,7 @@
 | Windows installer and dashboard | PASS (Windows CI) | Workflow 50468450085 built both architectures, exercised the redesigned dashboard, upgraded from v0.1.21.5 and checked settings preservation and uninstall. Owner interaction on Windows remains separate. |
 | Update and settings preservation | PASS (test-slot deployment) | The candidate was staged and activated on the ONE v6; settings matched byte for byte, the previous slot was retained and the hub link returned. This used the command-line deployer, not the Windows dashboard button. |
 | USB, media, wallpaper and physical device | PARTIAL | The owner reported that Clock, Weather, Media, Agenda and Settings opened and looked okay on the initial test slot; a later menu reorder needs its own physical check. Candidate media and wallpaper end-to-end flows and direct Windows raw USB require further hardware checks. |
-| Packages, checksums and public updater | NOT YET TESTED | Candidate installers and release assets have not been produced or published. |
+| Packages, checksums and public updater | PASS | All eight public checksum entries passed after download. Windows workflow 50470149898 exercised the v0.1.21.5-to-v0.1.21.7 Update button, retained connection settings and fetched the matching device tools. The first run failed a stale progress-text assertion, which was corrected before this rerun. |
 
 ## Toolbar confirmation follow-up — 2026-12-03
 
