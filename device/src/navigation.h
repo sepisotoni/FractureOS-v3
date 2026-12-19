@@ -7,6 +7,13 @@ enum {PAGE_CLOCK, PAGE_APPS, PAGE_TIMER, PAGE_TIMER_CUSTOM, PAGE_WATCH, PAGE_ALA
 enum {SETTING_OPEN, SETTING_PREVIEW, SETTING_BRIGHTNESS, SETTING_OFFSET, SETTING_APPEARANCE,
  SETTING_HOLD, SETTING_MENU_TIMEOUT, SETTING_NOTICE_TIME, SETTING_HOUR_ONLY, SETTING_CONTRAST, SETTING_CLOCK_FORMAT};
 typedef struct {const char *label; int symbol, page, action;} SettingsRow;
+typedef struct {const char *label; int symbol, page;} AppEntry;
+static const AppEntry app_entries[]={
+ {"Home",9,PAGE_CLOCK},{"Clock",0,PAGE_CLOCK_TOOLS},
+ {"Agenda",8,PAGE_AGENDA},{"Media",11,PAGE_MEDIA},
+ {"Weather",6,PAGE_WEATHER},{"GPS",7,PAGE_GPS},
+ {"Settings",12,PAGE_SETTINGS}
+};
 
 static const SettingsRow *settings_rows(int page,int *count){
  static const SettingsRow root[]={
@@ -120,9 +127,9 @@ static void apply_style_option(void){
 }
 
 static const char *page_title(void){switch(menu){case PAGE_APPS:return "Apps";case PAGE_CLOCK_TOOLS:return "Clock";case PAGE_QUICK:case PAGE_QUICK_MORE:return "Quick settings";case PAGE_QUIET:return "Quiet hours";case PAGE_TIMER:return "Timer";case PAGE_TIMER_CUSTOM:return "Custom timer";case PAGE_WATCH:return "Stopwatch";case PAGE_ALARM:return "Alarm";case PAGE_ALARM_CUSTOM:return "Custom alarm";case PAGE_SETTINGS:return "Settings";case PAGE_SETTINGS_CLOCK:return "Clock";case PAGE_SETTINGS_DISPLAY:return "Display";case PAGE_SETTINGS_ALERTS:return "Apps & alerts";case PAGE_SETTINGS_SYSTEM:return "System";case PAGE_WALLPAPER:return "Wallpaper";case PAGE_HUB_WALLPAPER:return "Wallpaper style";case PAGE_HUB_AUDIO:return "Hub settings";case PAGE_FACES:return "Faces";case PAGE_THEMES:return "Themes";case PAGE_FEATURES:return "Features";case PAGE_MODES:return "Clock mode";case PAGE_POWER:return "Power";case PAGE_CONFIRM:return pending_power==1?"Suspend?":pending_power==2?"Restart?":"Shut down?";case PAGE_MEDIA:return "Media";case PAGE_MEDIA_MORE:return "Spotify options";case PAGE_AGENDA:return "Agenda";case PAGE_PRESETS:return "Quick presets";case PAGE_EDIT:return edit_label;default:return "Information";}}
-static int page_count(void){int count;if(settings_rows(menu,&count))return count;switch(menu){case PAGE_APPS:return 7;case PAGE_CLOCK_TOOLS:return 4;case PAGE_QUICK:case PAGE_QUICK_MORE:return 4;case PAGE_QUIET:return cfg.quiet_mode?6:2;case PAGE_AGENDA:return agenda_count?agenda_count:1;case PAGE_PRESETS:return sizeof clock_presets/sizeof clock_presets[0];case PAGE_STYLE_PREVIEW:return preview_style==SETTING_CONTRAST?2:3;case PAGE_WEATHER:return 3;case PAGE_WEATHER_HOURS:return forecast?forecast->nhours:1;case PAGE_WEATHER_DAYS:return forecast?forecast->ndays:1;case PAGE_TIMER:return 6;case PAGE_TIMER_CUSTOM:return 4;case PAGE_WATCH:return 4;case PAGE_ALARM:return 5;case PAGE_ALARM_CUSTOM:return 3;case PAGE_HUB_WALLPAPER:return 4;case PAGE_HUB_AUDIO:return 2;case PAGE_WALLPAPER:return 4+wallpaper_option_count;case PAGE_FACES:return 10;case PAGE_THEMES:return 4;case PAGE_FEATURES:return 4;case PAGE_MODES:return 3;case PAGE_POWER:return 3;case PAGE_CONFIRM:return 2;case PAGE_MEDIA:return 1;case PAGE_PLAYER:return 5;case PAGE_MEDIA_MORE:return 3;default:return 1;}}
+static int page_count(void){int count;if(settings_rows(menu,&count))return count;switch(menu){case PAGE_APPS:return sizeof app_entries/sizeof app_entries[0];case PAGE_CLOCK_TOOLS:return 4;case PAGE_QUICK:case PAGE_QUICK_MORE:return 4;case PAGE_QUIET:return cfg.quiet_mode?6:2;case PAGE_AGENDA:return agenda_count?agenda_count:1;case PAGE_PRESETS:return sizeof clock_presets/sizeof clock_presets[0];case PAGE_STYLE_PREVIEW:return preview_style==SETTING_CONTRAST?2:3;case PAGE_WEATHER:return 3;case PAGE_WEATHER_HOURS:return forecast?forecast->nhours:1;case PAGE_WEATHER_DAYS:return forecast?forecast->ndays:1;case PAGE_TIMER:return 6;case PAGE_TIMER_CUSTOM:return 4;case PAGE_WATCH:return 4;case PAGE_ALARM:return 5;case PAGE_ALARM_CUSTOM:return 3;case PAGE_HUB_WALLPAPER:return 4;case PAGE_HUB_AUDIO:return 2;case PAGE_WALLPAPER:return 4+wallpaper_option_count;case PAGE_FACES:return 10;case PAGE_THEMES:return 4;case PAGE_FEATURES:return 4;case PAGE_MODES:return 3;case PAGE_POWER:return 3;case PAGE_CONFIRM:return 2;case PAGE_MEDIA:return 1;case PAGE_PLAYER:return 5;case PAGE_MEDIA_MORE:return 3;default:return 1;}}
 static void page_open(int page){menu_activity=mono();if(menu==PAGE_GPS&&page!=PAGE_GPS)gps_close_page();if(page==PAGE_GPS&&menu!=PAGE_GPS)gps_open_page();if(page!=PAGE_LYRICS)lyrics_release();else if(menu!=PAGE_LYRICS){lyrics_reset("Looking up lyrics...");lyrics_page=0;lyrics_generation++;}
- if(page==PAGE_SETTINGS&&(menu==PAGE_APPS||menu==PAGE_QUICK_MORE))settings_parent=menu;
+ if(page==PAGE_SETTINGS&&(menu==PAGE_APPS||menu==PAGE_QUICK||menu==PAGE_QUICK_MORE))settings_parent=menu;
  if(page==PAGE_QUIET&&(menu==PAGE_QUICK||menu==PAGE_SETTINGS_ALERTS))quiet_parent=menu;
  if(page!=PAGE_WALLPAPER)wallpaper_gallery_release();
  if(page!=PAGE_FACES&&page!=PAGE_THEMES&&page!=PAGE_PRESETS)preview_cancel();
@@ -225,13 +232,13 @@ static void choose(void){
  const SettingsRow *rows=settings_rows(menu,&count);
  if(rows)choose_setting(&rows[selected]);
  else switch(menu){
- case PAGE_APPS:{static const int pages[]={PAGE_CLOCK,PAGE_CLOCK_TOOLS,PAGE_MEDIA,PAGE_WEATHER,PAGE_AGENDA,PAGE_SETTINGS,PAGE_GPS};page_open(pages[selected]);break;}
+ case PAGE_APPS:page_open(app_entries[selected].page);break;
  case PAGE_CLOCK_TOOLS:{static const int pages[]={PAGE_TIMER,PAGE_WATCH,PAGE_ALARM,PAGE_APPS};page_open(pages[selected]);break;}
  case PAGE_QUICK:
   if(selected==0){int bedside=effective_profile()==2;editor(bedside,"Brightness",bedside?cfg.bedside_brightness:cfg.brightness,1,100,1);}
   else if(selected==1)cfg.muted=!cfg.muted;
   else if(selected==2){if(cfg.profile==2)set_profile(cfg.previous_profile);else if(effective_profile()==2)page_open(PAGE_QUIET);else set_profile(2);}
-  else page_open(PAGE_QUICK_MORE);
+  else page_open(PAGE_SETTINGS);
   break;
  case PAGE_QUICK_MORE:
   if(selected==0)preview_open(PAGE_THEMES);
@@ -338,13 +345,13 @@ static void page_label(int i,char *s,size_t cap,int *symbol){
   return;
  }
  *symbol=9;switch(menu){
- case PAGE_APPS:{static const char *labels[]={"Home","Clock","Media","Weather","Agenda","Settings","GPS"};static const int icons[]={9,0,11,6,8,12,7};v=labels[i];*symbol=icons[i];break;}
+ case PAGE_APPS:v=app_entries[i].label;*symbol=app_entries[i].symbol;break;
  case PAGE_CLOCK_TOOLS:{static const char *labels[]={"Timer","Stopwatch","Alarm","Back"};static const int icons[]={3,5,8,9};v=labels[i];*symbol=icons[i];break;}
  case PAGE_QUICK:
   if(i==0){v="Brightness";*symbol=6;}
   else if(i==1){v=cfg.muted?"Muted":notifications_muted()?"Quiet hours":"Mute";*symbol=8;}
   else if(i==2){v=effective_profile()==2?"Bedside on":"Bedside";*symbol=2;}
-  else{v="More";*symbol=12;}
+  else{v="Settings";*symbol=12;}
   break;
  case PAGE_QUICK_MORE:{static const char *labels[]={"Theme","Weather","Agenda","Settings"};static const int icons[]={2,6,0,12};v=labels[i];*symbol=icons[i];break;}
  case PAGE_QUIET:

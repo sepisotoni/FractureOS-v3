@@ -8,7 +8,7 @@
 | Device and recovery fixtures | PASS (local) | 61 Python tests, including disposable FAT images and boot rollback; nine shared-renderer comparisons matched. These do not demonstrate a physical power interruption or image boot. |
 | Windows installer and dashboard | NOT YET TESTED | Candidate installer workflow and real Windows interaction have not yet run. |
 | Update and settings preservation | PASS (test-slot deployment) | The candidate was staged and activated on the ONE v6; settings matched byte for byte, the previous slot was retained and the hub link returned. This used the command-line deployer, not the Windows dashboard button. |
-| USB, media, wallpaper and physical device | PARTIAL | The owner reported that Clock, Weather, Media, Agenda and Settings opened and looked okay on the test slot. Candidate media and wallpaper end-to-end flows and direct Windows raw USB require further hardware checks. |
+| USB, media, wallpaper and physical device | PARTIAL | The owner reported that Clock, Weather, Media, Agenda and Settings opened and looked okay on the initial test slot; a later menu reorder needs its own physical check. Candidate media and wallpaper end-to-end flows and direct Windows raw USB require further hardware checks. |
 | Packages, checksums and public updater | NOT YET TESTED | Candidate installers and release assets have not been produced or published. |
 
 ## Toolbar confirmation follow-up — 2026-12-03

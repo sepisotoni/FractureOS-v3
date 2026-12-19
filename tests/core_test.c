@@ -23,7 +23,23 @@ static void test_settings_groups(void){
  char label[40];
  int i,symbol;
  static const char *groups[]={"Clock","Display","Apps & alerts","System"};
+ static const char *apps[]={"Home","Clock","Agenda","Media","Weather","GPS","Settings"};
 
+ page_open(PAGE_APPS);
+ assert(page_count()==7);
+ for(i=0;i<7;i++){
+  page_label(i,label,sizeof label,&symbol);
+  assert(!strcmp(label,apps[i]));
+ }
+ page_open(PAGE_QUICK);
+ assert(page_count()==4);
+ for(i=0;i<4;i++){
+  page_label(i,label,sizeof label,&symbol);
+  if(i==0)assert(!strcmp(label,"Brightness"));
+  if(i==1)assert(!strcmp(label,"Mute")||!strcmp(label,"Muted")||!strcmp(label,"Quiet hours"));
+  if(i==2)assert(!strcmp(label,"Bedside")||!strcmp(label,"Bedside on"));
+  if(i==3)assert(!strcmp(label,"Settings"));
+ }
  page_open(PAGE_APPS);
  select_item("Settings");
  assert(menu==PAGE_SETTINGS&&page_count()==4);
@@ -111,17 +127,13 @@ static void test_settings_groups(void){
  select_item("Power");
  assert(menu==PAGE_POWER);
  event("hold");event("hold");event("hold");
- assert(menu==PAGE_APPS&&selected==5);
+ assert(menu==PAGE_APPS&&selected==6);
 
  event("home");event("tap");
- select_item("More");
- select_item("Theme");
- event("hold");
- assert(menu==PAGE_QUICK_MORE);
  select_item("Settings");
  select_item("Display");
  event("hold");event("hold");
- assert(menu==PAGE_QUICK_MORE&&selected==3);
+ assert(menu==PAGE_QUICK&&selected==3);
  event("home");
  cfg=before;
  assert(!save());
@@ -457,7 +469,7 @@ int main(void){static const char *preset_faces[]={"blue-outline","sunset","aqua"
  page_open(PAGE_LYRICS);menu_activity=10;menu_timeout_tick(20);assert(menu==PAGE_LYRICS);
  strcpy(line,"ui-timeout menu 0");command(line,reply,sizeof reply);assert(!strcmp(reply,"OK\n"));
  page_open(PAGE_APPS);menu_activity=10;menu_timeout_tick(20);assert(menu==PAGE_APPS);
- menu=PAGE_APPS;selected=4;strcpy(line,"event power");command(line,reply,sizeof reply);assert(menu==PAGE_AGENDA);
+ menu=PAGE_APPS;selected=2;strcpy(line,"event power");command(line,reply,sizeof reply);assert(menu==PAGE_AGENDA);
  strcpy(line,"agenda-item 0,31343a3330,4d656574696e67,4f6666696365");command(line,reply,sizeof reply);assert(!strcmp(reply,"OK\n"));assert(agenda_count==1&&!strcmp(agenda_title[0],"Meeting")&&!strcmp(agenda_time[0],"14:30")&&!strcmp(agenda_location[0],"Office"));
  strcpy(line,"status");command(line,reply,sizeof reply);assert(strstr(reply,"\"agenda_view\":true"));
  strcpy(line,"event power");command(line,reply,sizeof reply);assert(menu==PAGE_APPS);

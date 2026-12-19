@@ -137,7 +137,7 @@ The next Windows layout is available in source. The published builds still use t
 
 ## Everyday Device Controls
 
-- **Home Screen**: Short **Power** press opens **Apps** (`Home`, `Clock`, `Media`, `Weather`, `Today`, `Settings`). Tap screen opens **Quick settings** (brightness, theme, battery/charging & hub link state).
+- **Home Screen**: Short **Power** press opens **Apps** (`Home`, `Clock`, `Agenda`, `Media`, `Weather`, `GPS`, `Settings`). Tap screen opens **Quick settings**, with battery/charging and hub link status.
 - **Power Hold Gestures** *(acts on release)*: `< 1.5s` selects · `1.5–3s` goes back · `3–4.5s` returns Home · `4.5–7s` cancels · `7s+` requests suspend. Double Power press returns Home.
 
 ### New in v0.1.20.3
@@ -148,7 +148,7 @@ The next Windows layout is available in source. The published builds still use t
 
 - **Time format** is available under TomTom **Settings → Clock**, web **Device**, and Windows **Clock & faces**. Choose 12-hour with AM/PM, 24-hour, or each face's own format. This preserves the hour-only display at `:00`.
 - **Windows dashboard** opens from the tray or Start menu. Closing the window releases its controls and preview and leaves the tray running. Use **Exit** in the tray menu to stop the app.
-- **TomTom Quick settings** opens with a tap from Home. Adjust brightness, mute notifications, or toggle Bedside. **More** opens Theme, Weather, Agenda, and Settings. Tap to move between tiles and press Power to select.
+- **TomTom Quick settings** opens with a tap from Home. Its four tiles adjust brightness, mute notifications, toggle Bedside, and open Settings. Tap to move between tiles and press Power to select.
 - **TomTom Settings** groups controls under **Clock**, **Display**, **Apps & alerts**, and **System**. Hold the screen to go back one level.
 - **Device → Quiet hours and bedside** sets a schedule in TomTom local time. Choose notification mute or automatic Bedside. Bedside uses its own brightness and a clean face. Timers and alarms still show visual alerts. On Windows, open **Clock & faces → Quiet hours and bedside**.
 - **Weather** shows a warning for a current condition or one expected within six hours. **Unusual conditions only** limits the home weather display to warnings. The warnings are based on Open-Meteo conditions and configured thresholds. Consult local authorities for official alerts.
