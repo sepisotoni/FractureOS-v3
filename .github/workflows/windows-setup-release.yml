@@ -37,7 +37,8 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version "$env:VERSION.0" --product-version "$env:VERSION.0"
+          $resourceVersion = if (($env:VERSION -split '\.').Count -eq 3) { "$env:VERSION.0" } else { $env:VERSION }
+          go-winres make --arch amd64,arm64 --file-version $resourceVersion --product-version $resourceVersion
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
           $env:CGO_ENABLED='0'; $env:GOOS='windows'
