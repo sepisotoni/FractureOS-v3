@@ -500,11 +500,10 @@ func TestLiveWindowsRawUSBAudio(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	link, err := waitForWindowsRawUSB(ctx, 0x1209, 0x0002)
+	session, err := waitForWindowsRawUSBSession(ctx, 0x1209, 0x0002)
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := newRawUSBSession(link)
 	defer session.Close()
 	broker := &Broker{ctx: ctx, rawUSB: session}
 	var key [16]byte
