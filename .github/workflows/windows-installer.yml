@@ -185,16 +185,16 @@ jobs:
             Get-Process fracture | Select-Object Id, Path, MainWindowTitle | Format-Table
             throw "Window owners differ: launch $($p.Id), dashboard $dashboardOwner, tray $trayOwner"
           }
-          [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]104,[IntPtr]::Zero)
-          $inputHandle=[FractureWindow]::GetDlgItem($p.MainWindowHandle,230)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]107,[IntPtr]::Zero)
+          $inputHandle=[FractureWindow]::GetDlgItem($dashboard,230)
           if (!$inputHandle) { throw 'Connection input is missing' }
           $changed=[FractureWindow]::SetText($inputHandle,0x0c,[IntPtr]::Zero,'https://127.0.0.1:47833')
           if (!$changed) { throw 'Cross-process WM_SETTEXT failed' }
-          [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]235,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]235,[IntPtr]::Zero)
           $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
           if ($saved.hub -ne 'https://127.0.0.1:47833') { throw "Native connection settings did not persist: $($saved.hub)" }
-          foreach ($tab in @(101,102,103,104,105,100)) {
-            [void][FractureWindow]::SendMessage($p.MainWindowHandle,0x111,[IntPtr]$tab,[IntPtr]::Zero)
+          foreach ($tab in @(101,102,103,104,105,106,107,108,100)) {
+            [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]$tab,[IntPtr]::Zero)
             Start-Sleep -Milliseconds 300
             $p.Refresh(); if ($p.HasExited) { throw "Dashboard crashed on tab $tab" }
           }
