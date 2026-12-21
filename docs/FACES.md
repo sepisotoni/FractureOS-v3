@@ -1,4 +1,28 @@
-# Editable legacy faces
+# Clock faces
+
+## Horizon development preview
+
+On a device with the Horizon test build, choose `fracture face horizon` through the hub. Select the previous face by name, for example `fracture face nunito`, to return to the configured wallpaper. The installed desktop app may have an older face list.
+
+Horizon starts its dawn and sunset scenes at the sunrise and sunset times for the hub's configured weather location. Day follows dawn by up to 45 minutes, and night follows sunset by 45 minutes. The hub gets these times from Open-Meteo with the weather forecast. The TomTom caches up to seven days of times and can use them offline. If the cache has no solar times for the current day, Horizon uses 05:00, 08:00, 17:00 and 20:00 local time.
+
+The default uses 24-hour Roboto digits. The date and current weather sit above the time. Weather follows the existing visibility setting. With music playing, the bottom line shows the title, artist when space allows, and progress when duration is available. The animated bars indicate playback. Notifications, timers and active telemetry take priority over that line. Bedside mode uses the plain clock.
+
+Horizon animates the landscape at up to eight frames per second on the home screen. Tail lights follow the bend in the road. Night adds twinkling stars, and the lake lights shimmer in fair weather. When current weather is visible, fog, rain, snow and storms add their own effects behind the digits. The TomTom dissolves from one landscape into the next over four seconds at the scheduled boundaries. Bedside mode and screen sharing use their own renderers.
+
+Live drizzle, rain and storms use painted cloud cover and wet asphalt. Tail lights reflect in the wet road as they pass. Overcast, fog and snow use the clouded sky with the dry foreground. Weather changes dissolve over four seconds on the TomTom, and the face returns to the clear artwork when the weather reading expires or is hidden by its visibility setting.
+
+With Horizon selected, Apps, Settings, Quick Settings, Weather, Agenda and Media use a tinted version of the current landscape. Menu icons and selected controls use peach at dawn, gold during the day, orange at sunset and blue at night. The colours are adjusted for light or dark appearance and blend with the scene. The landscape changes with the weather and time, and the motion effects stay on the clock face. The wallpaper gallery and face previews retain their own canvases. Your saved wallpaper stays available to the other faces.
+
+Notifications appear immediately in a translucent card below the time. The card takes its colour from the scene and shows the app name, title, up to two lines of message text, and a thin bar for the remaining display time. It uses the app icon when available. Mute, Quiet Hours and the configured notification timeout still apply. The music footer returns when the card leaves.
+
+With dynamic brightness enabled, the backlight ramps with the landscape. It uses 65% of the manual brightness setting at dawn, 100% during the day, 55% at sunset and 18% at night. The ONE v6 uses its local clock for this because it has no ambient-light sensor. Bedside mode takes priority and uses its own brightness.
+
+On the development build, run `python3 tools/tomtom.py exec '/bin/sh /mnt/sdcard/fracture-v3/control.sh dynamic-brightness 1'` from the Linux hub to enable it. Use `0` to return to fixed brightness. The `status` command reports the configured ceiling as `brightness` and reads the current level as `backlight`.
+
+The [face file](../assets/faces/horizon.face) uses the existing Roboto atlas. The clear and wet sheets each contain four 150 KiB RGB565 landscapes in sunset, night, dawn and day order. Each frame is 320×240 little-endian pixels. The renderer caches the active landscape and retains the outgoing one during a dissolve. The desktop preview receives the active scene through the existing wallpaper preview channel. An updated preview renderer draws the same atmospheric effects and switches landscapes when it receives the next asset. A custom Studio layout uses the standard widget renderer. [Clear sheet](../assets/ui/horizon.bin), [wet sheet](../assets/ui/horizon-wet.bin), [renderer](../device/src/horizon.h).
+
+## Editable legacy faces
 
 The owner requested reuse of the existing face artwork while replacing the previous application. Nine preset clock designs are included: Blue Outline, Aqua, Lavender, Sunset, Weather Blue, Numerals Duo, Roboto, Ubuntu and Nunito. Weather Blue preserves the clock palette only; no weather provider or sidebar is part of this port. Aqua is a static palette in this release, without wave animation.
 

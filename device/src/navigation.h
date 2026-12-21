@@ -69,7 +69,7 @@ static int custom_timer[3]={0,25,0},custom_alarm[2]={7,0},pending_power;
 static double watch_lap;
 static const char *edit_label="Value",*info_text="";
 static void power_action(int action);
-static const char *face_names[]={"nunito","neon","roboto","ubuntu","numerals-duo","weather-blue","blue-outline","aqua","sunset","lavender"};
+static const char *face_names[]={"nunito","neon","roboto","ubuntu","numerals-duo","weather-blue","blue-outline","aqua","sunset","lavender","horizon"};
 static const char *theme_names[]={"midnight","teal","amber","blue"};
 static const struct {const char *face,*theme,*label;int layout;} clock_presets[]={
  {"blue-outline","blue","Blue outline",1},{"sunset","amber","Sunset",1},
@@ -127,7 +127,7 @@ static void apply_style_option(void){
 }
 
 static const char *page_title(void){switch(menu){case PAGE_APPS:return "Apps";case PAGE_CLOCK_TOOLS:return "Clock";case PAGE_QUICK:case PAGE_QUICK_MORE:return "Quick settings";case PAGE_QUIET:return "Quiet hours";case PAGE_TIMER:return "Timer";case PAGE_TIMER_CUSTOM:return "Custom timer";case PAGE_WATCH:return "Stopwatch";case PAGE_ALARM:return "Alarm";case PAGE_ALARM_CUSTOM:return "Custom alarm";case PAGE_SETTINGS:return "Settings";case PAGE_SETTINGS_CLOCK:return "Clock";case PAGE_SETTINGS_DISPLAY:return "Display";case PAGE_SETTINGS_ALERTS:return "Apps & alerts";case PAGE_SETTINGS_SYSTEM:return "System";case PAGE_WALLPAPER:return "Wallpaper";case PAGE_HUB_WALLPAPER:return "Wallpaper style";case PAGE_HUB_AUDIO:return "Hub settings";case PAGE_FACES:return "Faces";case PAGE_THEMES:return "Themes";case PAGE_FEATURES:return "Features";case PAGE_MODES:return "Clock mode";case PAGE_POWER:return "Power";case PAGE_CONFIRM:return pending_power==1?"Suspend?":pending_power==2?"Restart?":"Shut down?";case PAGE_MEDIA:return "Media";case PAGE_MEDIA_MORE:return "Spotify options";case PAGE_AGENDA:return "Agenda";case PAGE_PRESETS:return "Quick presets";case PAGE_EDIT:return edit_label;default:return "Information";}}
-static int page_count(void){int count;if(settings_rows(menu,&count))return count;switch(menu){case PAGE_APPS:return sizeof app_entries/sizeof app_entries[0];case PAGE_CLOCK_TOOLS:return 4;case PAGE_QUICK:case PAGE_QUICK_MORE:return 4;case PAGE_QUIET:return cfg.quiet_mode?6:2;case PAGE_AGENDA:return agenda_count?agenda_count:1;case PAGE_PRESETS:return sizeof clock_presets/sizeof clock_presets[0];case PAGE_STYLE_PREVIEW:return preview_style==SETTING_CONTRAST?2:3;case PAGE_WEATHER:return 3;case PAGE_WEATHER_HOURS:return forecast?forecast->nhours:1;case PAGE_WEATHER_DAYS:return forecast?forecast->ndays:1;case PAGE_TIMER:return 6;case PAGE_TIMER_CUSTOM:return 4;case PAGE_WATCH:return 4;case PAGE_ALARM:return 5;case PAGE_ALARM_CUSTOM:return 3;case PAGE_HUB_WALLPAPER:return 4;case PAGE_HUB_AUDIO:return 2;case PAGE_WALLPAPER:return 4+wallpaper_option_count;case PAGE_FACES:return 10;case PAGE_THEMES:return 4;case PAGE_FEATURES:return 4;case PAGE_MODES:return 3;case PAGE_POWER:return 3;case PAGE_CONFIRM:return 2;case PAGE_MEDIA:return 1;case PAGE_PLAYER:return 5;case PAGE_MEDIA_MORE:return 3;default:return 1;}}
+static int page_count(void){int count;if(settings_rows(menu,&count))return count;switch(menu){case PAGE_APPS:return sizeof app_entries/sizeof app_entries[0];case PAGE_CLOCK_TOOLS:return 4;case PAGE_QUICK:case PAGE_QUICK_MORE:return 4;case PAGE_QUIET:return cfg.quiet_mode?6:2;case PAGE_AGENDA:return agenda_count?agenda_count:1;case PAGE_PRESETS:return sizeof clock_presets/sizeof clock_presets[0];case PAGE_STYLE_PREVIEW:return preview_style==SETTING_CONTRAST?2:3;case PAGE_WEATHER:return 3;case PAGE_WEATHER_HOURS:return forecast?forecast->nhours:1;case PAGE_WEATHER_DAYS:return forecast?forecast->ndays:1;case PAGE_TIMER:return 6;case PAGE_TIMER_CUSTOM:return 4;case PAGE_WATCH:return 4;case PAGE_ALARM:return 5;case PAGE_ALARM_CUSTOM:return 3;case PAGE_HUB_WALLPAPER:return 4;case PAGE_HUB_AUDIO:return 2;case PAGE_WALLPAPER:return 4+wallpaper_option_count;case PAGE_FACES:return sizeof face_names/sizeof face_names[0];case PAGE_THEMES:return 4;case PAGE_FEATURES:return 4;case PAGE_MODES:return 3;case PAGE_POWER:return 3;case PAGE_CONFIRM:return pending_power==3?3:2;case PAGE_MEDIA:return 1;case PAGE_PLAYER:return 5;case PAGE_MEDIA_MORE:return 3;default:return 1;}}
 static void page_open(int page){menu_activity=mono();if(menu==PAGE_GPS&&page!=PAGE_GPS)gps_close_page();if(page==PAGE_GPS&&menu!=PAGE_GPS)gps_open_page();if(page!=PAGE_LYRICS)lyrics_release();else if(menu!=PAGE_LYRICS){lyrics_reset("Looking up lyrics...");lyrics_page=0;lyrics_generation++;}
  if(page==PAGE_SETTINGS&&(menu==PAGE_APPS||menu==PAGE_QUICK||menu==PAGE_QUICK_MORE))settings_parent=menu;
  if(page==PAGE_QUIET&&(menu==PAGE_QUICK||menu==PAGE_SETTINGS_ALERTS))quiet_parent=menu;
@@ -286,7 +286,11 @@ static void choose(void){
  case PAGE_FEATURES:if(selected==0){cfg.telemetry=!cfg.telemetry;stats_at=0;}else if(selected==1){cfg.weather=(cfg.weather+1)%3;if(!cfg.weather){weather_at=0;weather_warning=weather_ahead=0;}}else if(selected==2){cfg.notifications=!cfg.notifications;notice_until=0;}else{cfg.media=!cfg.media;media_at=0;media_release_art();}break;
  case PAGE_MODES:set_profile(selected);page_open(PAGE_CLOCK);break;
  case PAGE_POWER:pending_power=selected+1;page_open(PAGE_CONFIRM);break;
- case PAGE_CONFIRM:if(selected==1)power_action(pending_power);else page_back();break;
+ case PAGE_CONFIRM:
+  if(selected==1)power_action(pending_power);
+  else if(selected==2&&pending_power==3){pending_power=1;page_open(PAGE_CONFIRM);}
+  else page_back();
+  break;
  case PAGE_GPS:if(!gps_wanted)gps_open_page();break;
  case PAGE_MEDIA:page_open(PAGE_PLAYER);break;
  case PAGE_PLAYER:if(selected==0&&media_can_prev)media_send("previous",0);else if(selected==1&&media_can_play)media_send(media_playing?"pause":"play",0);else if(selected==2&&media_can_next)media_send("next",0);else if(selected==3){if(media_live()&&media_volume_ok)editor(0,"Windows volume",media_volume<0?50:media_volume,0,100,5);else{info_text="Volume unavailable on this player";page_open(PAGE_INFO);}}else if(selected==4)page_open(PAGE_MEDIA_MORE);break;
@@ -379,27 +383,27 @@ static void page_label(int i,char *s,size_t cap,int *symbol){
  case PAGE_FEATURES:snprintf(s,cap,"%s / %s",i==0?"Telemetry":i==1?"Weather":i==2?"Notifications":"Media",i==1?(cfg.weather==0?"off":cfg.weather==1?"unusual":"always"):(i==0?cfg.telemetry:i==2?cfg.notifications:cfg.media)?"on":"off");*symbol=i==0?1:i==1?6:i==2?8:11;return;
  case PAGE_MODES:{static const char *labels[]={"Minimal","Desk","Bedside"};v=labels[i];*symbol=i;break;}
  case PAGE_POWER:v=i==0?"Suspend":i==1?"Restart":"Shut down";*symbol=13;break;
- case PAGE_CONFIRM:v=i==0?"Cancel":pending_power==1?"Suspend now":pending_power==2?"Restart now":"Shut down now";*symbol=i?13:9;break;
+ case PAGE_CONFIRM:v=i==0?"Cancel":i==2?"Suspend instead":pending_power==1?"Suspend now":pending_power==2?"Restart now":"Shut down now";*symbol=i?13:9;break;
  case PAGE_MEDIA:v="Spotify";*symbol=SYM_SPOTIFY;break;
  case PAGE_MEDIA_MORE:v=i==0?"Lyrics / subtitles":i==1?"Audio output":"Back";*symbol=11;break;
  default:break;}snprintf(s,cap,"%s",v);}
-static void weather_draw(void){char s[80],label[32],value[40];int i,start=(selected/4)*4;struct tm clock;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=theme_color(theme.accent);text(16,7,menu==PAGE_WEATHER_HOURS?"Hourly":menu==PAGE_WEATHER_DAYS?"7 days":"Weather",3,fg);localtime_now(&clock);clock_label(s,sizeof s,&clock);text(W-14-measured(s),13,s,1,muted);forecast_age(s,sizeof s);text_fit(16,43,s,288,1,muted);
- if(wallpaper)glass_rounded(8,65,W-16,148,12,rgb(10,14,24),160);
+static void weather_draw(void){char s[80],label[32],value[40];int i,start=(selected/4)*4;struct tm clock;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent();text(16,7,menu==PAGE_WEATHER_HOURS?"Hourly":menu==PAGE_WEATHER_DAYS?"7 days":"Weather",3,fg);localtime_now(&clock);clock_label(s,sizeof s,&clock);text(W-14-measured(s),13,s,1,muted);forecast_age(s,sizeof s);text_fit(16,43,s,288,1,muted);
+ if(menu_backdrop_active())glass_rounded(8,65,W-16,148,12,menu_backdrop_panel(rgb(10,14,24)),160);
  if(menu==PAGE_WEATHER){if(forecast||weather_live()){int temp=weather_live()?weather_temp:forecast->hour[0].temp,code=weather_live()?weather_code:forecast->hour[0].code;weather_icon(30,83,code,accent,theme_color(theme.background));snprintf(s,sizeof s,"%d C",temp/10);text(73,73,s,4,fg);text_fit(24,126,weather_label(code),274,1,muted);
  if(weather_live()&&weather_warning){
   snprintf(s,sizeof s,"%s: %s",weather_ahead?"Next 6 hours":"Now",weather_warning_label());
   text_fit(24,151,s,272,1,accent);
  }}else{text_lines(18,85,"Enable weather in app settings. Stored forecasts appear here after a hub refresh.",284,3,1,muted);}
- {const char *items[]={"Hourly","7 days","Back"};for(i=0;i<3;i++){rounded(12+i*102,183,94,31,11,i==selected?theme_color(theme.surface):theme_color(theme.background));text_fit(22+i*102,189,items[i],76,1,i==selected?fg:muted);}}center(221,"Tap: browse / power: select",1,muted);return;}
+ {const char *items[]={"Hourly","7 days","Back"};for(i=0;i<3;i++){rounded(12+i*102,183,94,31,11,i==selected?menu_selection():theme_color(theme.background));text_fit(22+i*102,189,items[i],76,1,i==selected?fg:muted);}}center(221,"Tap: browse / power: select",1,muted);return;}
  if(!forecast){text_lines(18,95,"No stored forecast. Connect the hub with weather enabled.",284,3,1,muted);return;}
- for(i=start;i<start+4&&i<page_count();i++){int y=72+(i-start)*32,code,rain,temp,low=0;if(i==selected)rounded(9,y-3,302,31,10,theme_color(theme.surface));if(menu==PAGE_WEATHER_HOURS){ForecastHour *h=&forecast->hour[i];forecast_time(label,sizeof label,h->when,"%H:%M");code=h->code;rain=h->rain;temp=h->temp;}else{ForecastDay *d=&forecast->day[i];forecast_time(label,sizeof label,d->when,"%a %d");code=d->code;rain=d->rain;temp=d->high;low=d->low;}
+ for(i=start;i<start+4&&i<page_count();i++){int y=72+(i-start)*32,code,rain,temp,low=0;if(i==selected)rounded(9,y-3,302,31,10,menu_selection());if(menu==PAGE_WEATHER_HOURS){ForecastHour *h=&forecast->hour[i];forecast_time(label,sizeof label,h->when,"%H:%M");code=h->code;rain=h->rain;temp=h->temp;}else{ForecastDay *d=&forecast->day[i];forecast_time(label,sizeof label,d->when,"%a %d");code=d->code;rain=d->rain;temp=d->high;low=d->low;}
  text(19,y,label,1,fg);weather_icon(105,y-1,code,accent,theme_color(theme.background));if(menu==PAGE_WEATHER_DAYS)snprintf(value,sizeof value,"%d / %d C",low/10,temp/10);else snprintf(value,sizeof value,"%d C",temp/10);text_fit(142,y,value,101,1,fg);if(rain>=0){snprintf(value,sizeof value,"%d%%",rain);text(262,y,value,1,muted);}}
  snprintf(s,sizeof s,"%d/%d  Tap next / power %s",selected+1,page_count(),menu==PAGE_WEATHER_HOURS?"week":"hourly");center(221,s,1,muted);}
 static void agenda_draw(void){
  int i,start=(selected/4)*4;char time_label[12],clock_s[16];struct tm clock;
- uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=theme_color(theme.accent),surface=theme_color(theme.surface);
+ uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent(),surface=menu_selection();
  text(16,7,"Agenda",3,fg);localtime_now(&clock);clock_label(clock_s,sizeof clock_s,&clock);text(W-14-measured(clock_s),13,clock_s,1,muted);text_fit(16,39,"Times use host local timezone",288,1,muted);
- if(wallpaper)glass_rounded(8,62,W-16,152,12,rgb(10,14,24),160);
+ if(menu_backdrop_active())glass_rounded(8,62,W-16,152,12,menu_backdrop_panel(rgb(10,14,24)),160);
  if(!agenda_count){text_lines(20,94,"Agenda is off or no upcoming events were found. Configure an HTTPS ICS feed in host Settings.",280,3,1,muted);center(221,"Tap: browse / power: back",1,muted);return;}
  for(i=start;i<start+4&&i<agenda_count;i++){
   int y=68+(i-start)*37;
@@ -411,11 +415,11 @@ static void agenda_draw(void){
  }
  center(221,"Tap: next event / power: back",1,muted);
 }
-static void quick_settings_draw(void){char label[64];int symbol;static const int xs[]={26,166,26,166},ys[]={68,68,132,132};int i;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=theme_color(theme.accent),bg=theme_color(theme.background),active=theme_color(theme.surface),battery;
+static void quick_settings_draw(void){char label[64];int symbol;static const int xs[]={26,166,26,166},ys[]={68,68,132,132};int i;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent(),bg=theme_color(theme.background),active=menu_selection(),battery;
  battery_refresh();battery=battery_state==1||battery_state==2?accent:muted;
  icon(244,7,14,battery,bg);if(battery_state==2){stroke(254,9,250,14,fg);stroke(250,14,255,14,fg);stroke(255,14,252,19,fg);}
  rounded(282,14,16,9,5,link_live()?accent:muted);rounded(284,16,12,5,3,bg);rounded(292,8,16,9,5,link_live()?accent:muted);rounded(294,10,12,5,3,bg);if(link_live())stroke(291,17,299,13,accent);else rect(288,13,8,5,bg);
- for(i=0;i<4;i++){int x=xs[i],y=ys[i];uint16_t tile_bg=wallpaper?rgb(12,17,28):bg;if(wallpaper)glass_rounded(x,y,128,54,12,i==selected?active:tile_bg,i==selected?210:155);else rounded(x,y,128,54,12,i==selected?active:bg);page_label(i,label,sizeof label,&symbol);icon(x+10,y+16,symbol,i==selected?accent:muted,i==selected?active:tile_bg);text_fit(x+41,y+19,label,78,1,i==selected?fg:muted);}
+ for(i=0;i<4;i++){int x=xs[i],y=ys[i];uint16_t tile_bg=menu_backdrop_active()?menu_backdrop_panel(rgb(12,17,28)):bg;if(menu_backdrop_active())glass_rounded(x,y,128,54,12,i==selected?active:tile_bg,i==selected?210:155);else rounded(x,y,128,54,12,i==selected?active:bg);page_label(i,label,sizeof label,&symbol);icon(x+10,y+16,symbol,(horizon_menu_active||i==selected)?accent:muted,i==selected?active:tile_bg);text_fit(x+41,y+19,label,78,1,i==selected?fg:muted);}
  center(211,"Tap: browse / power: select",1,muted);}
 static void wallpaper_gallery_draw(void){
  const uint16_t *thumb=NULL;
@@ -439,7 +443,7 @@ static void wallpaper_gallery_draw(void){
  if(status)text_fit(12,210,status,296,1,fg);
  center(225,"Tap next / Power apply / Hold back",1,muted);
 }
-static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4)*4;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=theme_color(theme.accent),bg=theme_color(theme.background);double now=mono();
+static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4)*4;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent(),bg=theme_color(theme.background),active=menu_selection();double now=mono();
  if(menu==PAGE_FACES||menu==PAGE_THEMES||menu==PAGE_PRESETS||menu==PAGE_STYLE_PREVIEW){
   struct tm t;
   int preview_page=menu;
@@ -463,7 +467,12 @@ static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4
   if(menu==PAGE_STYLE_PREVIEW)apply_style_option();
   localtime_now(&t);appearance_apply(t.tm_hour);
   menu=PAGE_CLOCK;
-  if(face_ready)face_draw_height(&t,193);
+  if(horizon_enabled()){
+   time_t epoch;
+   unsigned int phase=horizon_clock(&t,&epoch);
+   horizon_draw(&t,phase,epoch);
+  }
+  else if(face_ready)face_draw_height(&t,193);
   else wallpaper_bg(theme_color(theme.background));
   menu=preview_page;
   rounded(8,194,304,46,10,theme_color(theme.surface));
@@ -485,7 +494,8 @@ static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4
  if(menu==PAGE_INFO){text_fit(16,90,info_text,288,1,fg);center(185,"Power to go back",1,muted);return;}
  if(menu==PAGE_QUICK||menu==PAGE_QUICK_MORE){quick_settings_draw();return;}
  else if(menu==PAGE_WATCH){duration_text(a,sizeof a,(int)(watch_elapsed+(watch_start?now-watch_start:0)));duration_text(b,sizeof b,(int)watch_lap);snprintf(s,sizeof s,"%s   /   Lap %s",a,b);text(20,43,s,1,accent);}
- else if(menu==PAGE_CONFIRM)text(20,43,pending_power==1?"Alarms cannot wake the device":"Clock will stop until restarted",1,muted);
+ else if(menu==PAGE_CONFIRM)text_fit(20,43,pending_power==1?"Alarms cannot wake the device":
+  pending_power==3?"Unplug USB before shutting down":"Clock will stop until restarted",280,1,muted);
  else if(menu==PAGE_ALARM)text(20,43,"Daily / silent visual alerts",1,muted);
  else if(menu==PAGE_MEDIA)text(20,43,"Controls your connected Spotify player",1,muted);
  else if(hub_settings_page(menu)){
@@ -493,9 +503,9 @@ static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4
   text_fit(20,43,message,280,1,muted);
  }
  else if(page_count()>4){snprintf(s,sizeof s,"%d / %d",selected+1,page_count());text(255,43,s,1,muted);}
- if(wallpaper)glass_rounded(8,63,W-16,138,12,rgb(10,14,24),150);
- {double progress=menu_anim_start?(now-menu_anim_start)/0.18:1;int y;if(progress>1)progress=1;if(progress<0)progress=0;progress=1-(1-progress)*(1-progress);y=menu_anim_start?(int)(menu_anim_from+(menu_anim_to-menu_anim_from)*progress):69+(selected%4)*32;if(wallpaper)glass_rounded(12,y,296,30,11,theme_color(theme.surface),210);else rounded(12,y,296,30,11,theme_color(theme.surface));}
- for(i=start;i<start+4&&i<page_count();i++){int y=73+(i-start)*32,symbol;uint16_t surface=i==selected?theme_color(theme.surface):(wallpaper?rgb(10,14,24):bg);page_label(i,s,sizeof s,&symbol);if(symbol==SYM_SPOTIFY)spotify_mark(23,y-2,23);else icon(23,y-2,symbol,accent,surface);text_fit(57,y-2,s,238,2,i==selected?fg:muted);}
+ if(menu_backdrop_active())glass_rounded(8,63,W-16,138,12,menu_backdrop_panel(rgb(10,14,24)),150);
+ {double progress=menu_anim_start?(now-menu_anim_start)/0.18:1;int y;if(progress>1)progress=1;if(progress<0)progress=0;progress=1-(1-progress)*(1-progress);y=menu_anim_start?(int)(menu_anim_from+(menu_anim_to-menu_anim_from)*progress):69+(selected%4)*32;if(menu_backdrop_active())glass_rounded(12,y,296,30,11,active,210);else rounded(12,y,296,30,11,active);}
+ for(i=start;i<start+4&&i<page_count();i++){int y=73+(i-start)*32,symbol;uint16_t surface=i==selected?active:(menu_backdrop_active()?menu_backdrop_panel(rgb(10,14,24)):bg);page_label(i,s,sizeof s,&symbol);if(symbol==SYM_SPOTIFY)spotify_mark(23,y-2,23);else icon(23,y-2,symbol,accent,surface);text_fit(57,y-2,s,238,2,i==selected?fg:muted);}
  if(menu==PAGE_SETTINGS||(menu>=PAGE_SETTINGS_CLOCK&&menu<=PAGE_SETTINGS_SYSTEM))
   center(221,"Tap next / Power select / Hold back",1,muted);
  else center(221,"Tap: browse / power: select",1,muted);}

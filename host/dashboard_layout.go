@@ -3,6 +3,7 @@ package main
 const (
 	dashboardLayoutBaseWidth = 906
 	dashboardMinimumWidth    = 760
+	dashboardCanvasHeight    = 692
 )
 
 type dashboardBounds struct {
@@ -47,11 +48,10 @@ var dashboardNav = [...]dashboardDestination{
 	{"Home", "See your TomTom and choose what to do next.", 0, 0},
 	{"My TomTom", "Adjust brightness, set quiet hours or start a timer.", dashboardDevicePage, 1},
 	{"Personalise", "Try changes here first. Apply them when you're ready.", 1, 2},
-	{"Share screen", "Show a display, a window or part of your desktop on the TomTom.", dashboardScreenPage, 6},
-	{"Audio", "Play computer audio through your TomTom speaker.", dashboardAudioPage, 7},
+	{"Forwarding", "Share your screen, browser or PC audio with the TomTom.", dashboardScreenPage, 6},
 	{"Notifications", "Choose which Windows alerts appear on your TomTom.", 4, 8},
 	{"Apps", "Browse built-in apps and choose what appears on your TomTom.", dashboardAppsPage, 3},
-	{"Connection", "Connect directly by USB or through your Linux hub.", 2, 4},
+	{"Connection", "Connect directly by USB or through a Windows or Linux hub.", 2, 4},
 	{"Updates", "Update the Windows app or TomTom and read about recent changes.", 5, 5},
 }
 
@@ -61,7 +61,7 @@ func dashboardNavIndex(page int) int {
 		page = dashboardDevicePage
 	case 3, dashboardMediaPage, dashboardAgendaPage, dashboardSensorsPage, dashboardEnabledPage:
 		page = dashboardAppsPage
-	case dashboardExtensionPage:
+	case dashboardExtensionPage, dashboardAudioPage:
 		page = dashboardScreenPage
 	case dashboardNewsPage:
 		page = 5
@@ -79,7 +79,7 @@ func dashboardTabBounds(index, _ int) dashboardBounds {
 	if index >= 3 {
 		y += 38
 	}
-	if index >= 7 {
+	if index >= 6 {
 		y += 38
 	}
 	return dashboardBounds{x: 12, y: y, width: dashboardSidebarWidth - 24, height: 39}

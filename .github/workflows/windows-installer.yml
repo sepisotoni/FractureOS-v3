@@ -2,6 +2,10 @@ name: Windows installers
 on:
   workflow_dispatch:
     inputs:
+      developer:
+        description: Build the manual-only developer edition with the standalone hub
+        type: boolean
+        default: false
       published_release:
         description: Published candidate tag to test with the previous app's Update button
         type: string
@@ -9,13 +13,15 @@ on:
       previous_release:
         description: Previous published tag for the in-app update smoke test
         type: string
-        default: v0.1.21.5
+        default: v0.1.21.7
 permissions:
   contents: read
 jobs:
   build:
     if: inputs.published_release == ''
     runs-on: windows-latest
+    env:
+      DEVELOPER_KIT: ${{ inputs.developer }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -26,7 +32,7 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.21.7 --product-version 0.1.21.7
+          go-winres make --arch amd64,arm64 --file-version 0.1.22.1 --product-version 0.1.22.1
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
       - name: Compile native Windows apps
@@ -36,7 +42,13 @@ jobs:
           foreach ($arch in @('amd64','arm64')) {
             $env:GOARCH=$arch
             New-Item -ItemType Directory -Force "build/windows-$arch" | Out-Null
-            go build -mod=readonly -trimpath -ldflags '-s -w -H=windowsgui' -o "build/windows-$arch/fracture.exe" ./host
+            $flags = '-s -w -H=windowsgui'
+            if ($env:DEVELOPER_KIT -eq 'true') {
+              $flags += ' -X main.releaseChannel=developer'
+              go build -mod=readonly -trimpath -ldflags '-s -w -X main.executableRole=hub -X main.releaseChannel=developer' -o "build/windows-$arch/fracture-hub.exe" ./host
+              if ($LASTEXITCODE) { throw 'Hub build failed' }
+            }
+            go build -mod=readonly -trimpath -ldflags $flags -o "build/windows-$arch/fracture.exe" ./host
             if ($LASTEXITCODE) { throw 'Go build failed' }
           }
       - name: Test Windows capture and dashboard close behavior
@@ -46,6 +58,11 @@ jobs:
         run: |
           go test -mod=readonly -v ./host -run '^TestWindowsForwarding(Sources|ContinuesWhenDashboardCloses)$'
           if ($LASTEXITCODE) { throw 'Windows screen forwarding capture failed' }
+      - name: Verify the dashboard fits the virtual monitor without switching pages
+        shell: pwsh
+        env:
+          FRACTURE_TEST_RESIZE: '1'
+        run: go test -mod=readonly -v ./host -run '^TestNativeDashboardResize$'
       - name: Compile shared home renderer for both architectures
         shell: pwsh
         run: |
@@ -84,13 +101,24 @@ jobs:
           if (@($pixels | Where-Object {$_ -ne 0 -and $_ -ne 255}).Count -lt 1000) {throw 'Renderer produced an empty face'}
           if (![FracturePreview]::FracturePreviewRender($model,1250,$pixels,$pixels.Length)) {throw 'Renderer could not advance the clock locally'}
           [FracturePreview]::FracturePreviewClose()
+      - name: Prepare bundled Windows drivers
+        shell: pwsh
+        run: |
+          python tools/prepare-windows-drivers.py
+          if ($LASTEXITCODE) { throw 'Driver packaging failed' }
+          foreach ($arch in @('amd64','arm64')) {
+            $cat = Get-AuthenticodeSignature "build/windows-$arch/driver-kit/display/MttVDD.cat"
+            if ($cat.Status -ne 'Valid') { throw "Display catalog signature failed on $arch" }
+          }
       - name: Compile Inno Setup installers
         shell: pwsh
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $compiler)) { throw 'Inno Setup 6 is missing from runner' }
           foreach ($arch in @('amd64','arm64')) {
-            & $compiler "/DArch=$arch" install/fracture.iss
+            $defines = @("/DArch=$arch")
+            if ($env:DEVELOPER_KIT -eq 'true') { $defines += '/DDeveloperKit' }
+            & $compiler @defines install/fracture.iss
             if ($LASTEXITCODE) { throw 'Inno Setup failed' }
           }
       - name: Exercise installer, native window and uninstaller
@@ -100,9 +128,9 @@ jobs:
         run: |
           $dest = Join-Path $env:RUNNER_TEMP 'FractureOS-acceptance'
           $installer = Get-ChildItem build/inno/*-amd64-setup.exe | Select-Object -First 1
-          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0215-baseline'
-          $oldName = 'fracture-v0.1.21.5-windows-amd64-setup.exe'
-          gh release download v0.1.21.5 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
+          $baseline = Join-Path $env:RUNNER_TEMP 'FractureOS-v0217-baseline'
+          $oldName = 'fracture-v0.1.21.7-windows-amd64-setup.exe'
+          gh release download v0.1.21.7 --repo $env:GITHUB_REPOSITORY --dir $baseline --pattern $oldName --pattern SHA256SUMS
           if ($LASTEXITCODE) { throw 'Could not download the published baseline' }
           $oldManifest = @(Get-Content "$baseline/SHA256SUMS" | Where-Object { ($_ -split '\s+')[1] -eq $oldName })
           if ($oldManifest.Count -ne 1 -or ($oldManifest[0] -split '\s+')[0] -ne (Get-FileHash "$baseline/$oldName" -Algorithm SHA256).Hash) { throw 'Baseline installer checksum mismatch' }
@@ -112,11 +140,19 @@ jobs:
           Start-Sleep -Seconds 5
           $previousApp.Refresh()
           if ($previousApp.HasExited -or !$previousApp.MainWindowHandle) { throw 'Baseline dashboard did not open' }
-          "v0.1.21.5 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
+          "v0.1.21.7 dashboard working set: $($previousApp.WorkingSet64) bytes" | Tee-Object build/inno/validation.txt
           $p = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$dest`"" -Wait -PassThru
           if ($p.ExitCode) { throw "Installer exit $($p.ExitCode)" }
           if (!$previousApp.WaitForExit(5000)) { throw 'Setup left the old dashboard running' }
           if (!(Test-Path "$dest/assets/wallpaper-packs/tomtom-one-v6/wallpapers/ai-generated/01-purple-blue-ribbon-flow.jpg")) { throw 'Wallpapers missing from the Windows installer' }
+          foreach ($file in @('driver-kit/display/MttVDD.inf','driver-kit/display/MttVDD.cat','driver-kit/display/LICENSE','driver-kit/VBCABLE_Driver_Pack46.zip')) {
+            if (!(Test-Path "$dest/$file")) { throw "Missing bundled driver file $file" }
+          }
+          if ($env:DEVELOPER_KIT -eq 'true') {
+            foreach ($file in @('fracture-hub.exe','one-v6.cmd','assets/ui/horizon-wet.bin','assets/faces/horizon.face')) {
+              if (!(Test-Path "$dest/$file")) {throw "Missing beta file $file"}
+            }
+          }
           $p = Start-Process "$dest/fracture.exe" -ArgumentList dashboard -PassThru -RedirectStandardError "$pwd/build/inno/dashboard-stderr.txt"
           Start-Sleep -Seconds 5
           $p.Refresh()
@@ -185,7 +221,7 @@ jobs:
             Get-Process fracture | Select-Object Id, Path, MainWindowTitle | Format-Table
             throw "Window owners differ: launch $($p.Id), dashboard $dashboardOwner, tray $trayOwner"
           }
-          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]107,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]106,[IntPtr]::Zero)
           $inputHandle=[FractureWindow]::GetDlgItem($dashboard,230)
           if (!$inputHandle) { throw 'Connection input is missing' }
           $changed=[FractureWindow]::SetText($inputHandle,0x0c,[IntPtr]::Zero,'https://127.0.0.1:47833')
@@ -193,7 +229,7 @@ jobs:
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]235,[IntPtr]::Zero)
           $saved=Get-Content "$env:APPDATA/fracture-v3/config.json" -Raw | ConvertFrom-Json
           if ($saved.hub -ne 'https://127.0.0.1:47833') { throw "Native connection settings did not persist: $($saved.hub)" }
-          foreach ($tab in @(101,102,103,104,105,106,107,108,100)) {
+          foreach ($tab in @(101,102,103,104,105,106,107,100)) {
             [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]$tab,[IntPtr]::Zero)
             Start-Sleep -Milliseconds 300
             $p.Refresh(); if ($p.HasExited) { throw "Dashboard crashed on tab $tab" }
@@ -212,7 +248,7 @@ jobs:
             try { $graphics.CopyFromScreen($rect.X,$rect.Y,0,0,$image.Size); $image.Save("$pwd/build/inno/$name.png") } finally { $graphics.Dispose(); $image.Dispose() }
           }
           Save-DashboardImage $dashboard 'dashboard'
-          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]106,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]105,[IntPtr]::Zero)
           Start-Sleep -Milliseconds 200
           foreach ($id in @(3003,3010,3007,3016,3017,4503)) {
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Apps control $id is missing" }
@@ -259,7 +295,8 @@ jobs:
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]2214,[IntPtr]::Zero)
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]2209,[IntPtr]::Zero)
           Save-DashboardImage $dashboard 'theme-menu'
-          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]104,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3011,[IntPtr]::Zero)
           foreach ($id in @(4050,4052,4054,4057)) {
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Audio control $id is missing" }
           }

@@ -18,18 +18,31 @@ func deviceManagement(args []string) error {
 	return deviceManagementWithIO(context.Background(), args, os.Stdout, os.Stderr, os.Stdin)
 }
 
-func platformDeviceUpdate(_ string, _ io.Writer) error {
-	return errors.New("TomTom updates through the hub require a Linux hub")
+func platformDeviceUpdate(address string, output io.Writer) error {
+	return runDeviceTool(context.Background(), []string{"install"}, address, output, output, nil)
 }
 
 func deviceManagementWithIO(ctx context.Context, args []string, stdout, stderr io.Writer, stdin io.Reader) error {
-	if len(args) != 1 || (args[0] != "install" && args[0] != "restore") {
-		return errors.New("usage: fracture device install|restore")
+	usbTrial := len(args) == 4 && args[0] == "usb-trial" && releaseChannel == "developer"
+	if usbTrial {
+		if _, _, err := parseExperimentalUSBIDs(args[1:3]); err != nil {
+			return err
+		}
+	} else if len(args) != 1 || (args[0] != "install" && args[0] != "restore" && args[0] != "card-setup") {
+		return errors.New("usage: fracture device install|restore|card-setup")
 	}
 	c, err := readConfig()
 	if err != nil {
 		return err
 	}
+	address := c.Device
+	if usbTrial {
+		address = args[3] // the dashboard may use a different config from the standalone hub
+	}
+	return runDeviceTool(ctx, args, address, stdout, stderr, stdin)
+}
+
+func runDeviceTool(ctx context.Context, args []string, address string, stdout, stderr io.Writer, stdin io.Reader) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -46,6 +59,9 @@ func deviceManagementWithIO(ctx context.Context, args []string, stdout, stderr i
 		tag := "v" + version
 		name := fmt.Sprintf("fracture-%s-windows-%s.zip", tag, runtime.GOARCH)
 		fmt.Fprintln(stdout, "FRACTURE_PROGRESS Downloading and verifying TomTom update")
+		if releaseChannel == "developer" {
+			tag = "dev-" + tag
+		}
 		archive, stage, err := downloadReleaseFile(ctx, tag, name)
 		if err != nil {
 			return fmt.Errorf("cannot get TomTom device tools: %w", err)
@@ -57,7 +73,13 @@ func deviceManagementWithIO(ctx context.Context, args []string, stdout, stderr i
 		root = stage
 	}
 	script := filepath.Join(root, "tools", "deploy-device.py")
-	cmdArgs := append(prefix, script, args[0], "--host", c.Device, "--package", root)
+	cmdArgs := append(prefix, script, args[0], "--host", address, "--package", root)
+	switch args[0] {
+	case "card-setup":
+		cmdArgs = append(prefix, filepath.Join(root, "tools", "card_setup.py"), "--wizard")
+	case "usb-trial":
+		cmdArgs = append(prefix, filepath.Join(root, "tools", "usb_trial.py"), "--host", address, args[1], args[2])
+	}
 	cmd := exec.CommandContext(ctx, python, cmdArgs...)
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, stdin
 	return cmd.Run()
@@ -74,7 +96,7 @@ func extractDeviceTools(bundle, stage string) error {
 	for _, entry := range archive.File {
 		name := entry.Name
 		if !strings.HasPrefix(name, "tools/") && !strings.HasPrefix(name, "device/scripts/") &&
-			!strings.HasPrefix(name, "build/") && !strings.HasPrefix(name, "assets/faces/") &&
+			name != "drivers/usb/run-test-gadget.sh" && !strings.HasPrefix(name, "build/") && !strings.HasPrefix(name, "assets/faces/") &&
 			!strings.HasPrefix(name, "assets/themes/") && !strings.HasPrefix(name, "assets/ui/") &&
 			name != "assets/branding/fracture.ico" {
 			continue

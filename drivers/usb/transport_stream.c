@@ -15,8 +15,14 @@ static int read_exact(struct fracture_frame_reader *r, uint8_t *out, size_t leng
     while (length) {
         size_t n;
         if (r->start == r->end) {
+            /* GadgetFS completes a read on a short packet or a full buffer.
+             * Read whole packets of a known payload directly, without waiting
+             * for the next frame. The scratch packet retains any bytes past
+             * a header or an incomplete final packet. */
+            size_t whole = length - length % FRACTURE_USB_PACKET_SIZE;
             ssize_t got;
-            do { got = read(r->fd, r->packet, sizeof r->packet); }
+            do { got = whole ? read(r->fd, out, whole) :
+                               read(r->fd, r->packet, sizeof r->packet); }
             while (got < 0 && errno == EINTR);
             if (got < 0) return -1;
             if (!got) {
@@ -24,6 +30,11 @@ static int read_exact(struct fracture_frame_reader *r, uint8_t *out, size_t leng
                 continue;
             }
             empty = 0;
+            if (whole) {
+                out += got;
+                length -= (size_t)got;
+                continue;
+            }
             r->start = 0;
             r->end = (size_t)got;
         }
