@@ -36,12 +36,14 @@ import (
 	"time"
 )
 
-const version = "0.1.21.7"
+const version = "0.1.22.2"
 
 //go:embed ui.html
 var page string
 
 type Config struct {
+	RawUSBVendor         uint16             `json:"raw_usb_vendor,omitempty"`
+	RawUSBProduct        uint16             `json:"raw_usb_product,omitempty"`
 	ConnectionMode       string             `json:"connection_mode,omitempty"`
 	LyricsEnabled        bool               `json:"lyrics_enabled"`
 	WindowsTemperature   bool               `json:"windows_temperature"`
@@ -93,10 +95,18 @@ func configDir() string {
 	if err != nil {
 		fatal(err)
 	}
+	if executableRole == "hub" {
+		return filepath.Join(p, "fracture-v3-hub")
+	}
 	return filepath.Join(p, "fracture-v3")
 }
 func readConfig() (Config, error) {
 	c := Config{Device: "192.168.101.115", Hub: "https://127.0.0.1:47831", Listen: "127.0.0.1:47831", Weather: defaultWeather(), Agenda: defaultAgenda(), LyricsEnabled: true, Audio: defaultAudioConfig(), Wallpaper: defaultWallpaper()}
+	if executableRole == "hub" {
+		c.ConnectionMode = "hub"
+		c.Listen = "127.0.0.1:47841"
+		c.Hub = "https://" + c.Listen
+	}
 	b, e := readConfigFile(filepath.Join(configDir(), "config.json"))
 	if errors.Is(e, os.ErrNotExist) {
 		return c, nil
@@ -238,7 +248,7 @@ func validateCommand(cmd string) error {
 		if len(a) == 2 && (a[1] == "0" || a[1] == "12" || a[1] == "24") {
 			return nil
 		}
-	case "mute", "wallpaper-contrast":
+	case "mute", "dynamic-brightness", "wallpaper-contrast":
 		if len(a) == 2 && n(1, 0, 1) {
 			return nil
 		}
@@ -588,7 +598,7 @@ func hubRequestContext(ctx context.Context, c Config, path string, payload any) 
 	}
 	if res.StatusCode == 404 && strings.Contains(string(data), "404 page not found") {
 		// Go's mux 404 body: the hub is running a build that predates this endpoint.
-		return "", fmt.Errorf("the connected hub is older than this app and does not support %s - update the Linux hub (fracture update) or switch to Direct USB", path)
+		return "", fmt.Errorf("the connected hub is older than this app and does not support %s - install the matching hub or switch to Direct USB", path)
 	}
 	if res.StatusCode != 200 {
 		return "", fmt.Errorf("hub: %s", strings.TrimSpace(string(data)))
@@ -1270,6 +1280,20 @@ func settingsPage(open bool, initialPage string) error {
 	return e
 }
 func main() {
+	if executableRole == "hub" {
+		if len(os.Args) == 1 {
+			os.Args = append(os.Args, "serve")
+		}
+		if os.Args[1] == "init" {
+			if err := initDeveloperHub(os.Args[2:]); err != nil {
+				fatal(err)
+			}
+			return
+		}
+		if os.Args[1] == "update" {
+			fatal(errors.New("install the next standalone developer hub manually"))
+		}
+	}
 	if len(os.Args) == 1 {
 		if e := platformDefault(); e != nil {
 			fatal(e)
@@ -1283,8 +1307,12 @@ func main() {
 		fmt.Println("FractureOS", version)
 	case "serve":
 		e = serve()
+	case "driver-setup":
+		e = driverSetup(a[1:])
 	case "serve-usb-experimental":
 		e = serveExperimentalRawUSB(a[1:])
+	case "extend-usb-experimental":
+		e = extendExperimentalRawUSB(a[1:])
 	case "dashboard":
 		e = platformDashboard()
 	case "settings":
@@ -1481,17 +1509,17 @@ func configCommand(a []string) error {
 	return saveConfig(c)
 }
 func help() {
-	fmt.Println(`FractureOS 0.1.21.7
+	fmt.Println(`FractureOS 0.1.22.2
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
   fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset
   fracture face NAME | face-get | face-set KEY VALUE | face-reset
-  fracture brightness 1..100 | offset -720..840 | timer SECONDS
+  fracture brightness 1..100 | dynamic-brightness 0|1 | offset -720..840 | timer SECONDS
   fracture alarm HOUR MINUTE | alarm off
   fracture settings                 Open settings (unloads after idle)
   fracture config get | config set KEY VALUE
   fracture pair-info                Show private hub pairing credentials
-  fracture serve                    Run TLS hub (Linux or Direct USB Windows)
+  fracture serve                    Run TLS hub (Windows or Linux)
   fracture device install|restore   USB host deployment (TomTom at 192.168.101.115)
   fracture mirror [X Y WIDTH HEIGHT]   Share the Windows desktop or a cropped region
   fracture chrome [--no-open]       Prototype: share a Chrome tab (video + PC audio) with the TomTom

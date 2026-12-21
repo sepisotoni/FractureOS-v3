@@ -10,6 +10,35 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.2",
+		Status:  "Horizon dashboard follow-up",
+		Changes: []string{
+			"Both manual Windows editions can retrieve matching TomTom tools.",
+			"Use Forwarding for screen, audio and browser sharing.",
+			"Keep the same dashboard as you resize it to the virtual display.",
+		},
+	},
+	{
+		Version: "v0.1.22.1",
+		Status:  "Horizon dashboard follow-up",
+		Changes: []string{
+			"Scroll the regular dashboard on smaller displays without switching views.",
+			"Find Screen, Audio and Browser pairing together under Forwarding.",
+			"Install the bundled Virtual Display Driver or VB-CABLE from Forwarding.",
+			"The developer edition can connect to the timed WinUSB trial from Connection.",
+		},
+	},
+	{
+		Version: "v0.1.22",
+		Status:  "Developer beta · manual install",
+		Changes: []string{
+			"Horizon reflects local sunrise, sunset and weather across the clock and menus.",
+			"Resize the Windows dashboard for compact quick settings on a second screen.",
+			"Run a Windows hub or try an explicit WinUSB session with a prepared test device.",
+			"Prepare a ONE v6 installation or update offline with the separate developer kit.",
+		},
+	},
+	{
 		Version: "v0.1.21.7",
 		Status:  "Prerelease",
 		Changes: []string{

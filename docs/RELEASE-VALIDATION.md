@@ -1,4 +1,96 @@
+# Development validation — 2026-12-21
+
+## Horizon manual developer beta
+
+[dev-v0.1.22](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22) points to the tested branch commit `a4f55d8` on [PR #32](https://github.com/sepisotoni/FractureOS-v3/pull/32). This opt-in build uses its own tag so the numeric updater skips it. The PR remains in draft pending hardware checks. After publication the v0.1.21.7 Linux client checked the public feed and reported v0.1.21.7 with no update available. All ten public downloads matched the local and published manifests.
+
+On the physical ONE v6, two offscreen 32-frame runs per scene measured mean CPU time per render before and after the changes. Rainy Horizon fell from 18.12 to 15.62 ms and Settings from 38.12 to 28.44 ms. A stress case that changed every digit on every draw rose from 10.62 to 14.06 ms because it continually invalidated the digit cache. These samples do not measure visible frame rate, input latency or USB bandwidth. The active device slot was preserved.
+
+[Windows CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50876047539) built both architectures and tested the dashboard and installer on x64. The sampled dashboard working set increased from 55.8 MB to 72.3 MB. The compact view restored its full controls on resize. An isolated Windows 11 x64 session verified the public setup hash in PowerShell. The released standalone hub binary downloaded and verified the device tools without a local tools directory. Python 3.12 opened the storage wizard and cancelled at the first prompt without writes to a target. The wizard was separately tested with a disposable copy of stock storage and a compatible private OpenTom build, with the pending bootloader file excluded on the copy.
+
+The published Linux x64 installer passed in a separate prefix. Both clients loaded the dashboard, changelog, integrations and live status from the running hub. See [end-to-end results](E2E-CHECKLIST.md#dev-v0122-horizon-developer-beta) for open hardware checks.
+
+## Horizon face on the ONE v6
+
+The first transfer stopped before activation. The original app kept running. A fresh install verified all 29 files and started `v0.1.21.7-horizon-test`, retaining `v0.1.21.7-power-test` as the previous slot. After the hub selected [Horizon](FACES.md#horizon-development-preview), only the face name differed in the settings. The wallpaper and UI font matched their original files byte for byte. A framebuffer capture showed the night scene, date, time, live weather and media footer with sharing stopped.
+
+Offscreen renders from the installed ARM binary matched the native renderer byte for byte at 06:42, 13:42, 18:42 and 21:42 local time. Those checks used simulated times without changing the device clock. The native preview suite passed all 11 comparisons and checked both sides of each scene boundary. Only the night scene was observed on the live framebuffer. This development test did not update the desktop app or publish a release.
+
+The follow-up animation build `v0.1.21.7-horizon-motion3` was deployed to the ONE v6. Two live captures of the dawn scene showed the rain moving. Offscreen ARM checks at zero, two and four seconds matched the expected day-to-sunset RGB565 blend. The shared native preview passed all 11 comparisons and the Windows renderer DLL cross-compiled.
+
+The ARM benchmark for a simulated rainy night with the music footer measured 56 ms of CPU time per frame before optimizing the small text renderer and 19 ms afterward. A 12-second live sample with rain and music measured 22.5% process CPU and 11.7 framebuffer updates per second including hub-triggered redraws. These measurements do not establish battery runtime. Settings matched the pre-test copy except for the brightness, which was 1% at recheck. The wallpaper and UI font matched byte for byte.
+
+The `v0.1.21.7-horizon-brightness` slot adds moving tail lights, stronger drizzle and scene-based backlight control. Dynamic brightness was enabled on the ONE v6 with a 100% manual ceiling, and the PWM readback reported 100% in daylight. An offscreen ARM test verified the brightness targets for all four scenes, the sunset ramp and the Bedside override without changing the system clock. The previous animation slot was retained and the core and 11 preview checks passed.
+
+The `v0.1.21.7-horizon-notice` slot shows notifications in a scene-coloured card. A silent test message appeared beneath the time and live weather on the ONE v6, then expired after its requested eight seconds. The framebuffer capture showed the app label, title, two lines of text and timeout bar. Settings matched byte for byte, and the brightness slot was retained as the previous slot. All 13 native preview comparisons passed, including the card with and without app artwork. The Windows renderer DLL cross-compiled. The physical test injected the notice at the device command boundary.
+
+The follow-up `v0.1.21.7-horizon-notice-direct` slot removes the entrance slide. The preview suite verified that the card is fully visible on its first frame. A silent test appeared in place and expired on the ONE v6 with the settings preserved.
+
+The `v0.1.21.7-horizon-weather` slot adds clouded skies and wet roads to Horizon. The ONE v6 received live drizzle (weather code 51), exported the matching RGB565 wet landscape hash, and showed cloud cover, wet asphalt and moving drizzle in a framebuffer capture. An offscreen ARM test matched the clear-to-wet midpoint and verified continuity when an overcast update interrupted the dissolve. The core suite and all 15 preview comparisons passed, and the Windows renderer DLL cross-compiled. The device settings matched the backup byte for byte.
+
+The `v0.1.21.7-horizon-solar` hub and ONE v6 application slots synced seven dates of Open-Meteo sunrise and sunset times for the configured weather location. The installed ARM app read the cached forecast and produced the expected scenes and blend midpoints around both events in eight offscreen samples. The device clock and settings were preserved. The host tests, core tests and 17 preview comparisons passed, and the Windows renderer DLL cross-compiled. The original hub slot and the preceding device slot remain available.
+
+The `v0.1.21.7-horizon-menus` device slot carries the scene into menus. Framebuffer captures from Settings and Media on the ONE v6 show the tinted wet landscape during live drizzle. The settings matched byte for byte and the saved wallpaper hash matched across the update. The legacy ARM build, core suite and all 19 preview comparisons passed, including Horizon Settings in light and dark appearances. The Windows renderer DLL cross-compiled.
+
+The `v0.1.21.7-horizon-menu-colours` slot applies the solar scene palette to menu icons and selected controls. The live daytime Settings capture contained the expected gold icon colour. The ONE v6 also rendered all four palettes with simulated times in both light and dark appearances. The core suite and all 19 preview comparisons passed, and the Windows renderer DLL cross-compiled. Settings and the saved wallpaper hash matched across the update.
+
+## Direct desktop on the ONE v6
+
+On the test PC the previous timed cleanup had removed the Fracture display adapter but left its package in the Windows driver store. Rebinding the same package restored the enabled display interface and a working virtual monitor. The owner chose to keep the adapter installed. Secure Boot remained enabled and no test certificate was reinstalled. Persistence across reboot or a Windows update remains unverified.
+
+The Windows x64 preview used the hub's latest-frame sender, 2,048-byte screen submissions and a temporary ARM gadget with larger reads and TCP_NODELAY on the screen socket. During the RGB332 trial the device acknowledged over 1,800 changed frames. The owner reported improved motion, a small remaining advantage for the hub and visibly reduced color quality. During a 16.7-second sample the preview client used 1.09 CPU seconds across four logical processors. That sample excludes the driver and the rest of Windows and does not isolate the cause of delays.
+
+A second interactive preview sent RGB565 at the same 320×240 size as the hub and received over 850 changed-frame acknowledgements. The owner confirmed that colors matched the hub and found motion usable, with the hub still smoother. A full RGB565 frame uses 154,206 bytes compared with 77,406 for RGB332. Neither the sample counts nor the subjective comparison isolate the remaining bottleneck. The temporary Windows control negotiates both formats and can switch within the same session. The [development CLI](../drivers/usb/README.md#direct-desktop-preview-on-windows) selects a fixed format at startup. These tests used the shared extension code from a separate launcher. Normal dashboard support for direct USB, automatic gadget startup and long-duration recovery remain open.
+
+The Go host race suite, Linux and Windows x64 vet, Windows x64 test compilation, Windows x64 and ARM64 builds, 16 USB fixtures and the ARM gadget build passed. Tests cover delayed acknowledgements, repainting unchanged pixels on a color mode switch, changes below RGB332 precision and USB reads across payload boundaries.
+
+# Development validation — 2026-12-20
+
+The private ONE v6 bootloader change and the application test slot are separate from published packages. The owner confirmed two silent resets on 5.5003. The full flash readback matched the simulation, including the installed logo. See [physical mute test](BOOT-CHAIN.md#physical-mute-test) for the limits of the result.
+
+The ARM build and native device core tests passed. The deployer verified the `v0.1.21.7-power-test` application on the ONE v6, retained `v0.1.21.7-menu-test` as the previous slot, and the hub link returned. Settings matched the pre-deployment copy. See the [shutdown test](BOOT-CHAIN.md#one-v6-shutdown-test).
+
+The experimental USB host now handles canceled operations while queued and drains buffered data after remote close. The gadget watchdog also covers blocked and failed output. The Go race suite and vet passed, as did 16 USB fixtures and cross-compilation of the Windows x64 tests and ARM gadget. These local checks do not revalidate the physical WinUSB path or establish real-time media performance. See [USB transport](../drivers/usb/PROTOCOL.md).
+
+## Extended display over raw USB
+
+On 2026-12-20 Windows 11 x64 build 22621 built the FractureOS IddCx driver with WDK 26100. A temporary locally trusted test package started with Secure Boot enabled. In the signed-in console, [TestExtendedDisplayUSB](../host/extended_display_usb_windows_test.go) created a secondary 640×480 desktop and verified every pixel of three 320×240 driver frames before encoding them as RGB332. The local check passed. The Windows client then ran against the physical ONE v6 in two configurations.
+
+| Connection | Red | Green | Blue |
+| --- | ---: | ---: | ---: |
+| Windows through the Linux lab bridge | 381 ms | 532 ms | 524 ms |
+| Direct Windows WinUSB | 480 ms | 932 ms | 897 ms |
+
+Times cover encoding, sending a full frame and receiving the app's presentation acknowledgement. They exclude Windows capture time. The first direct attempt expired during the cable move. The retry enumerated with WinUSB and passed with driver sequences 178, 410 and 513. The owner saw red during the short direct run. The test now holds each color for three seconds instead of one to make visual checks easier.
+
+A separate Linux raw USB replay held each color for three seconds. A temporary read-only framebuffer check counted all 76,800 pixels matching red, green and blue for 16, 15 and 15 samples respectively. The owner saw all three. This replay used generated frames. The Windows trials used the actual display adapter. These checks do not establish sustained desktop performance, dashboard operation, or third-party display driver compatibility.
+
+The first temporary launcher restored USB Ethernet but lost the device default route. The route was restored and the updated launcher preserved it in the replay with a shortened timer. The active and previous slots, settings bytes and Ethernet modules matched the pre-test state. The temporary Windows adapter, package, trust entries, signing key, task and files from the color tests were removed. Secure Boot remained enabled.
+
+For a separate interactive preview, the installed v0.1.21.7 Windows dashboard started **Share screen → Extend desktop** through the normal Linux hub with recording off. Windows enumerated the TomTom ONE v6 at 640×480 immediately to the right of the primary display. The physical TomTom reported an active stream. The preview used a fresh temporary driver installation. The test key and trust entries were removed and adapter cleanup scheduled. App movement, sustained performance and recovery still need observation.
+
+A later interactive trial used a temporary Windows client to send the FractureOS virtual desktop directly to the ONE v6 over WinUSB. The first attempt lost the USB read pipe during startup and the TomTom returned to Ethernet. The next attempt added a connection delay, startup heartbeats and extra gadget retries. It observed a 640×480 secondary monitor, a healthy WinUSB device and 107 acknowledged changed frames over roughly one minute using RGB332 tiles. The cause of the first failure remains unknown. This trial used a separate preview window, bypassing the installed dashboard and Linux hub. Sustained speed and reconnection remain open.
+
+SignTool verified both the x64 SYS and INF in [VB-CABLE Pack 46](https://vb-audio.com/Cable/) under kernel policy against a Microsoft Windows Hardware Compatibility Publisher catalog. The cable was not installed. FractureAudio still needs an accepted signature and live playback validation.
+
+### Screen transfer timing
+
+The owner reported lag and freezes during direct extension. One early preview attempt lost its receiver, and a subsequent reset timed out even though Windows still enumerated the USB device. Returning the cable to Linux restored the Ethernet route and the settings matched. The temporary log recorded a local screen service connection reset. Its cause is unresolved.
+
+A fresh Windows x64 direct preview alternated two submission sizes for eight full RGB332 frames of 77,406 bytes each. Elapsed times include encoding, sending and waiting for the device presentation reply. They exclude desktop capture. Each pair of values below is from consecutive frames, with packet writes first.
+
+| Full frame pair | 64-byte writes | Up to 2,048 bytes per write |
+| --- | ---: | ---: |
+| 1 | 1,753 ms | 226 ms |
+| 2 | 226 ms | 260 ms |
+| 3 | 1,174 ms | 232 ms |
+| 4 | 322 ms | 180 ms |
+
+The preview continued with larger writes and passed 1,100 changed-frame acknowledgements. One sampled 522-byte update took 1 ms to write and another 3,281 ms for the reply. The helper process priority was subsequently changed from Below Normal to Normal. The result supports further testing of batching, with no guarantee of smooth playback. The temporary client used a test switch for this comparison. The repository implementation limits batching to screen data, and passed targeted race tests, Windows x64 test compilation and vet. That exact build has not been substituted into the running session.
+
 # Development validation — 2026-12-19
+
+Unreleased raw USB follow-up: three concurrent direct Windows WinUSB trials passed silent audio, screen acknowledgements and status, but audio transfer was slower than real time. An initial physical reconnect failed with Code 10 and generic status `0xC0000001`. After a temporary gadget was given a read-only bus-power disconnect monitor, two physical unplug/replug tests recovered status and another simultaneous silent media/status trial passed. Ethernet modules and the device link returned, active/previous slots were preserved, settings matched their pre-test copy, and temporary device and Windows binaries were removed. See [USB protocol evidence](../drivers/usb/PROTOCOL.md). These results do not establish audible quality, long-duration reliability, interrupted-transfer behavior, automatic startup or a release identity. The [community PID request](https://github.com/pidcodes/pidcodes.github.com/pull/1479) is pending.
 
 v0.1.21.7 was published as a prerelease on merge commit `896e9b3`. All eight downloaded public checksum entries passed. The Linux hub was upgraded from v0.1.21.5 to v0.1.21.7; its config hash was unchanged, its service was active, the settings page and read-only config, changelog, integrations, wallpaper and device status endpoints returned HTTP 200, and the TomTom reported v0.1.21.7 with a live link. A private backup of the hub config, certificate, key and unit was retained. Public Windows workflow 50469947988 updated from v0.1.21.5, reopened the unified app and retained connection settings; its later device-tools smoke failed because the assertion expected an older progress message. After correcting the assertion, workflow 50470149898 passed the complete public upgrade and matching device-tools retrieval, reaching the expected loopback connection refusal. The menu visual check, physical failed-slot rollback and power-loss recovery remain open.
 

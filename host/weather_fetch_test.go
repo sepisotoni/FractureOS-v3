@@ -13,15 +13,20 @@ import (
 
 func weatherFixture(now time.Time, temp string) string {
 	hours, days := make([]string, 3), make([]string, 3)
+	sunrise, sunset := make([]string, 3), make([]string, 3)
+	midnight := now.UTC().Truncate(24 * time.Hour).Add(-2 * time.Hour)
 	for i := range hours {
 		hours[i] = fmt.Sprint(now.Add(time.Duration(i) * time.Hour).Unix())
-		days[i] = fmt.Sprint(now.Add(time.Duration(i) * 24 * time.Hour).Unix())
+		day := midnight.Add(time.Duration(i) * 24 * time.Hour)
+		days[i] = fmt.Sprint(day.Unix())
+		sunrise[i] = fmt.Sprint(day.Add(5*time.Hour + 15*time.Minute).Unix())
+		sunset[i] = fmt.Sprint(day.Add(18*time.Hour + 30*time.Minute).Unix())
 	}
 	return fmt.Sprintf(`{"utc_offset_seconds":7200,
 "current":{"time":%d,"temperature_2m":%s,"weather_code":3,"wind_gusts_10m":18.5},
 "hourly":{"time":[%s],"temperature_2m":[20,21,22],"weather_code":[1,2,3],"precipitation_probability":[0,10,20]},
-"daily":{"time":[%s],"temperature_2m_min":[10,11,12],"temperature_2m_max":[22,23,24],"weather_code":[1,2,3],"precipitation_probability_max":[5,10,15]}}`,
-		now.Unix(), temp, strings.Join(hours, ","), strings.Join(days, ","))
+"daily":{"time":[%s],"temperature_2m_min":[10,11,12],"temperature_2m_max":[22,23,24],"weather_code":[1,2,3],"precipitation_probability_max":[5,10,15],"sunrise":[%s],"sunset":[%s]}}`,
+		now.Unix(), temp, strings.Join(hours, ","), strings.Join(days, ","), strings.Join(sunrise, ","), strings.Join(sunset, ","))
 }
 
 func useWeatherServer(t *testing.T, h http.HandlerFunc) {
@@ -52,6 +57,14 @@ func TestFetchWeatherParsesAndSendsCoordinates(t *testing.T) {
 	if got.Forecast == nil || len(got.Forecast.Hours) != 3 || len(got.Forecast.Days) != 3 || got.Forecast.Offset != 7200 {
 		t.Fatalf("forecast not built: %+v", got.Forecast)
 	}
+	day := got.Forecast.Days[0]
+	if !day.hasSolar() || day.Sunrise-day.When != 18900 || day.Sunset-day.When != 66600 {
+		t.Fatalf("solar times not parsed: %+v", day)
+	}
+	line := fmt.Sprintf("S %d %d %d\n", day.When, day.Sunrise, day.Sunset)
+	if !strings.Contains(got.Forecast.text(true), line) || strings.Contains(got.Forecast.text(false), line) {
+		t.Fatal("solar rows must be sent only to compatible devices")
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if !strings.Contains(gotQuery, "latitude=-26.2041") || !strings.Contains(gotQuery, "longitude=28.0473") || !strings.Contains(gotQuery, "forecast_days=7") {
@@ -59,6 +72,9 @@ func TestFetchWeatherParsesAndSendsCoordinates(t *testing.T) {
 	}
 	if !strings.HasPrefix(gotUA, "FractureOS/") {
 		t.Fatalf("User-Agent = %q", gotUA)
+	}
+	if !strings.Contains(gotQuery, "sunrise%2Csunset") {
+		t.Fatalf("missing solar query: %s", gotQuery)
 	}
 }
 

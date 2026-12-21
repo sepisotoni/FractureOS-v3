@@ -1,12 +1,14 @@
 #!/bin/sh
 # FractureOS per-user installer. No root privileges or package-manager changes.
 set -eu
-version=${FRACTURE_VERSION:-v0.1.21.7}
+version=${FRACTURE_VERSION:-v0.1.22.2}
 case "$version" in v[0-9]*.[0-9]*.[0-9]*|v[0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; *) echo 'Invalid version' >&2; exit 1;; esac
 case "$version" in *[!a-zA-Z0-9._-]*) exit 1;; esac
+tag=$version
+if test "${FRACTURE_CHANNEL:-}" = developer; then tag=dev-$version; fi
 os=$(uname -s)
 case "$os" in
- MINGW*|MSYS*|CYGWIN*) exec powershell.exe -NoProfile -Command "\$env:FRACTURE_VERSION='$version'; Invoke-RestMethod 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/$version/install/install.ps1' | Invoke-Expression";;
+ MINGW*|MSYS*|CYGWIN*) exec powershell.exe -NoProfile -Command "\$env:FRACTURE_VERSION='$version'; Invoke-RestMethod 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/$tag/install/install.ps1' | Invoke-Expression";;
  Linux) ;;
  *) echo 'Supported: Linux x86-64/ARM64 and Windows x64/ARM64. Use PowerShell on Windows.' >&2; exit 1;;
 esac
@@ -18,7 +20,7 @@ case "$prefix" in *'"'*|*'%'*|*'\'*) echo 'Unsupported characters in installatio
 root="$prefix/share/fracture-v3"
 if test -e "$root" && test ! -f "$root/.fracture-owned"; then echo "Refusing to replace unmanaged directory: $root" >&2; exit 1; fi
 if test -e "$prefix/bin/fracture" && test ! -f "$root/.fracture-owned"; then echo 'Existing unmanaged fracture command; choose another prefix.' >&2; exit 1; fi
-base=${FRACTURE_RELEASE_BASE:-"https://github.com/sepisotoni/FractureOS-v3/releases/download/$version"}
+base=${FRACTURE_RELEASE_BASE:-"https://github.com/sepisotoni/FractureOS-v3/releases/download/$tag"}
 case "$base" in https://*) ;; file://*) test "${FRACTURE_TESTING:-0}" = 1 || exit 1;; *) echo 'HTTPS release URL required' >&2; exit 1;; esac
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT HUP INT TERM

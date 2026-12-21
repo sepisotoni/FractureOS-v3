@@ -36,10 +36,13 @@ int main(void) {
             def frame(kind, stream, payload):
                 return struct.pack('<4sBBHI', b'FUSB', 1, kind, stream, len(payload)) + payload
 
-            wire = frame(3, 12, bytes(range(180))) + frame(5, 12, b'')
-            result = subprocess.run([str(exe)], input=wire, capture_output=True, timeout=5)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout, wire)
+            for size in (52, 64, 180, 2036, 2047, 2048):
+                with self.subTest(size=size):
+                    wire = frame(3, 12, (bytes(range(256)) * 8)[:size])
+                    wire += frame(3, 13, bytes(range(67))) if size != 180 else frame(5, 12, b'')
+                    result = subprocess.run([str(exe)], input=wire, capture_output=True, timeout=5)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, wire)
             invalid = struct.pack('<4sBBHI', b'FUSB', 1, 3, 12, 2049)
             result = subprocess.run([str(exe)], input=invalid, capture_output=True, timeout=5)
             self.assertNotEqual(result.returncode, 0)

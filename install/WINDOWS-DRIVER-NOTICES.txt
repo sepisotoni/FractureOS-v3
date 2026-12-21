@@ -1,0 +1,10 @@
+Optional Windows drivers
+
+Virtual Display Driver by VirtualDrivers / MikeTheTech
+MIT licence in display/LICENSE.
+https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/26.12.3
+
+VB-CABLE by VB-Audio Software
+VB-CABLE is donationware. All participations are welcome.
+https://www.vb-cable.com/
+The original Pack 46 ZIP contains the publisher's licence and setup.
