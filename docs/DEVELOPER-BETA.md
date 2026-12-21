@@ -1,23 +1,35 @@
 # FractureOS Developer Beta
 
-This opt-in edition uses a separate GitHub tag prefixed with `dev-`. Published clients only offer numeric version tags. The Windows installer uses its own folder and Start menu group. Quit the normal tray before opening the beta because both use the same tray instance and companion settings. Back up your existing configuration before testing. To go back, quit the beta and reopen the normal companion. The beta does not change Secure Boot or install a driver.
+This opt-in edition uses a separate GitHub tag prefixed with `dev-`. Published clients only offer numeric version tags. The Windows installer uses its own folder and Start menu group. Quit the normal tray before opening the beta because both use the same tray instance and companion settings. Back up your existing configuration before testing. To go back, quit the beta and reopen the normal companion. The companion installer includes optional drivers. Windows asks for administrator consent when you install one from Forwarding.
 
 ## Windows
 
-[Download the manual prerelease](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22). On Windows x64, quit the tray app and run the following in PowerShell.
+Quit the current FractureOS tray, then run this in PowerShell to download and run the developer installer for your architecture.
 
 ```powershell
-$setup = Join-Path $env:TEMP 'fracture-v0.1.22-windows-amd64-setup.exe'
-Invoke-WebRequest -UseBasicParsing 'https://github.com/sepisotoni/FractureOS-v3/releases/download/dev-v0.1.22/fracture-v0.1.22-windows-amd64-setup.exe' -OutFile $setup -ErrorAction Stop
-if ((Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash -ne '5f37d1cd7e3e81686485ffe6ceb962dd03d7f2ab215c7a0c16e2150f45d31965') { throw 'Installer checksum mismatch' }
-Start-Process -FilePath $setup -Wait
+& {
+    $env:FRACTURE_CHANNEL = 'developer'
+    $env:FRACTURE_VERSION = 'v0.1.22.1'
+    $script = Join-Path $env:TEMP 'fracture-dev-install.ps1'
+    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.1/install/install.ps1' -OutFile $script -ErrorAction Stop
+    & ([scriptblock]::Create([IO.File]::ReadAllText($script)))
+}
 ```
 
-On ARM64 use the ARM64 installer and its own entry in `SHA256SUMS`.
+The dashboard keeps its pages and settings on the virtual 640×480 display. Use the scrollbars to reach controls and **Win + Shift + Right Arrow** to move the window between displays. **Forwarding** contains Screen, Audio and Browser pairing. From Screen select **Existing second display** and choose **Install Virtual Display Driver…** to add the bundled vendor driver. After installing, use Windows Display settings to extend the desktop and refresh the source list. The existing FractureOS adapter has its own sharing mode when detected.
 
-Windows setup contains the dashboard, renderer, Horizon assets, ONE v6 wizard launcher and the console program `fracture-hub.exe`. TomTom installation and updates require Python 3.11+. The installed companion downloads the matching portable ZIP on demand and verifies its published SHA-256. Extract the portable ZIP instead for offline use. The dashboard's Update button cannot install this edition.
+In Audio, **Install VB-CABLE…** runs the bundled VB-Audio installer. VB-CABLE is donationware and contributions are welcome. Reboot after installing, route an app to **CABLE Input** in Windows Volume Mixer and select it under Forwarding → Audio. [VB-Audio](https://www.vb-cable.com/)
 
-Choose **Home → Quick settings** or shrink the window to see brightness, automatic light, alerts and profiles. Enlarge the window to return to the editor. Win + Shift + Right Arrow can move the small window to an extended desktop. The driver exposes a 640×480 monitor scaled to the TomTom panel. Automatic light uses the Horizon scene and treats the brightness setting as a ceiling.
+Windows setup contains the dashboard, renderer, Horizon assets, driver kit, ONE v6 wizard launcher and `fracture-hub.exe`. The device tools require Python 3.11+. They verify the matching portable ZIP when first requested. Extract the ZIP instead to work offline.
+
+## Linux hub installer
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.1/install/install.sh |
+  env FRACTURE_CHANNEL=developer FRACTURE_VERSION=v0.1.22.1 sh
+```
+
+This runs the per-user installer and restarts an existing managed Linux hub. Stop your share first.
 
 ## Optional Windows hub
 
@@ -32,14 +44,12 @@ This is a foreground Go server. Ctrl+C stops it. Running the executable without 
 
 ## Raw USB trial
 
-The [ONE v6 module archive](https://github.com/sepisotoni/FractureOS-v3/releases/download/dev-v0.1.22/fracture-v0.1.22-one-v6-usb-modules.zip) includes the kernel sources and build notes. Verify its hash against `SHA256SUMS` and extract its `build/usb-beta` directory into the matching portable package. Keep the portable package’s `echo` executable.
+The portable developer packages contain the ARM multiplexer, matching ONE v6 `controller.ko` and `gadgetfs.ko` modules, and the staging tool. Use them only with the ONE v6's matching OpenTom kernel. Windows uses its inbox WinUSB driver. The transport still uses an explicit test identity.
 
-This is an explicit developer transport. Normal Direct USB still expects the Ethernet gadget. The driver source ZIP contains both Windows driver projects, build instructions, GadgetFS patches and transport sources. The portable packages contain the ARM multiplexer and staging tool. They require separate matching `controller.ko` and `gadgetfs.ko` in `build/usb-beta` for the ONE v6's 2.6.13-LeddaZ kernel. Use only modules you have verified against that kernel. No private test ID, driver certificate, bootloader or full OpenTom image is installed.
-
-1. Stop audio and screen sharing. Have a recovery plan for USB Ethernet. Use only an allocated pair of IDs in hexadecimal form with a 0x prefix. Keep both ends on the same pair.
-2. On Windows run `fracture-hub.exe serve-usb-experimental VID PID` instead of the ordinary serve command. Pair the dashboard to that hub. WinUSB and the optional extended display adapter are separate.
-3. From the extracted package on the trusted Ethernet host, run `python3 tools/usb_trial.py VID PID` with the beta device app running. Confirm only when ready to lose Ethernet. The device stages files in RAM, waits ten seconds and attempts to restore Ethernet after at most three minutes of test time. Move the cable to Windows for the trial. Return it to the original host afterward and check status. A failed restoration may require a reset.
-4. The session carries commands, preview, files, screen and audio. Firmware and application updates over raw USB remain disabled. Reconnect, audio timing and sustained transfer are experimental. Use the Ethernet path for ordinary use and updates.
+1. Stop audio and screen sharing. Keep the original USB Ethernet host available for recovery. Use an allocated VID/PID in hexadecimal form with a `0x` prefix.
+2. Under Windows **Connection** select **WinUSB (experimental)** and enter the IDs. If you already have working direct USB Ethernet on that PC, **Prepare USB trial…** opens the staging console. Otherwise use `python3 tools/usb_trial.py VID PID` from the extracted developer package on the Linux host currently connected to the TomTom.
+3. Confirm the trial, save the connection in Windows and move the cable if needed. The dashboard shows WinUSB connection status. The device stages files in RAM and attempts to restore Ethernet at the end of the timed test. Bring the cable back to the original host and verify Ethernet. A failed restore may require a reset.
+4. Use Forwarding for screen, browser and Windows audio. Device updates require USB Ethernet. Select the original connection mode and save when you finish. A standalone Windows developer hub can still use `fracture-hub.exe serve-usb-experimental VID PID`.
 
 ## ONE v6 storage setup
 

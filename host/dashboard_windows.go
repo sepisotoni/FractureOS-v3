@@ -674,7 +674,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			if releaseChannel == "developer" {
 				show(4070, mode == 2)
 				show(4071, mode == 2)
-				show(4072, mode == 2 && c.ConnectionMode == "direct")
+				show(4072, mode == 2 && effectiveConnectionMode(c) == "direct")
 			}
 		} else if pageIndex == 3 {
 			for i := 241; i <= 245; i++ {
@@ -1148,9 +1148,14 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			button(4065, "Back to sharing", 42, 420, 210)
 
 		case 5:
-			button(270, "Check for updates", 42, 202, 220)
-			button(271, "Update FractureOS", 280, 202, 230)
-			labelWide("Windows app updates verify downloads and reopen the app when ready.", 42, 261, 820)
+			if releaseChannel == "developer" {
+				button(270, "Browse developer releases", 42, 202, 266)
+				labelWide("Install developer builds manually from GitHub.", 42, 261, 820)
+			} else {
+				button(270, "Check for updates", 42, 202, 220)
+				button(271, "Update FractureOS", 280, 202, 230)
+				labelWide("Windows app updates verify downloads and reopen the app when ready.", 42, 261, 820)
+			}
 			button(272, "Update TomTom", 42, 322, 220)
 			labelWide("Install the TomTom software matching this Windows app. Keep your TomTom connected.", 42, 374, 820)
 		}

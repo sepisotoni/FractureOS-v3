@@ -78,6 +78,19 @@ if developer:
   for name in tracked.splitlines():
    archive.write(ROOT/name,name)
  packages.append(driver_package)
+ # Ship the corresponding GPL kernel source and application patches with the
+ # same release as the compiled controller and GadgetFS modules.
+ kernel_source=OUT/f'fracture-{VERSION}-one-v6-usb-source.zip'
+ with zipfile.ZipFile(kernel_source,'w',zipfile.ZIP_DEFLATED) as archive:
+  for name in ('linux-cc70c3ea.tar.gz','local-changes.patch','kernel.config','README.md'):
+   source=Path('vendor/tomtom-kernel')/name
+   archive.write(ROOT/source,source)
+  for patch in sorted((ROOT/'drivers/usb').glob('*.patch')):
+   archive.write(patch,patch.relative_to(ROOT))
+  archive.write(ROOT/'tools/build-usb-modules.sh','tools/build-usb-modules.sh')
+  sdk=Path(os.environ.get('FRACTURE_SDK',str(Path.home()/'projects/LeddaZ-OpenTom')))
+  archive.write(sdk/'kernel/COPYING','COPYING')
+ packages.append(kernel_source)
 manifest={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in packages}
 build_info=OUT/'build-info.json'
 build_info.write_text(json.dumps({'version':VERSION,'tag':('dev-' if developer else '')+VERSION,'go':subprocess.check_output(['go','version'],text=True).strip(),'packages':manifest},indent=2)+'\n')

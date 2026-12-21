@@ -4,6 +4,8 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -61,11 +63,18 @@ func driverSetup(args []string) (result error) {
 }
 
 func runBundledAudioSetup() error {
-	archive, err := zip.OpenReader(filepath.Join(windowsDriverKit(), "VBCABLE_Driver_Pack46.zip"))
+	const checksum = "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90"
+	payload, err := os.ReadFile(filepath.Join(windowsDriverKit(), "VBCABLE_Driver_Pack46.zip"))
 	if err != nil {
 		return err
 	}
-	defer archive.Close()
+	if fmt.Sprintf("%x", sha256.Sum256(payload)) != checksum {
+		return errors.New("the bundled VB-CABLE archive failed verification")
+	}
+	archive, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
+	if err != nil {
+		return err
+	}
 	stage, err := os.MkdirTemp("", "fracture-vbcable-")
 	if err != nil {
 		return err
