@@ -1,5 +1,9 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## dev-v0.1.22.2 manual follow-up
+
+[The published follow-up](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22.2) fixes the manual standard edition's device-tools lookup. [Developer CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50905281761) and [standard CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50905287205) passed for the packaged commit. All twelve downloads matched their public checksums. The Windows 11 test PC ran the public PowerShell script through download and checksum verification with setup launch intercepted. An isolated standard build retrieved the matching device-tools ZIP, launched the wizard and cancelled before selecting storage. The Linux installer succeeded in a private prefix. The regular v0.1.21.7 client skipped both manual tags. See the hardware limits below.
+
 ## v0.1.22.1 dashboard and driver follow-up
 
 | Area | Result | Evidence and limits |
