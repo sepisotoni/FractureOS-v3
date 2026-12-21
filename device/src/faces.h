@@ -73,18 +73,35 @@ static int face_save(const Face *f){char path[640],tmp[650];FILE *fp;int i,ok;fa
  for(i=0;i<FACE_WIDGET_COUNT;i++){FaceWidget w=face_widget_at(f,i);fprintf(fp,"#widget%d=%d,%d,%d,%d,%d\n",i,w.kind,w.x,w.y,w.w,w.h);}
  ok=fflush(fp)==0&&fsync(fileno(fp))==0;if(fclose(fp))ok=0;if(!ok||rename(tmp,path)){unlink(tmp);return 0;}return 1;}
 static uint16_t face_color(unsigned long c){int scale=effective_profile()==2?45:100;return rgb(((c>>16)&255)*scale/100,((c>>8)&255)*scale/100,(c&255)*scale/100);}
-/* Round a weighted 5- or 6-bit channel divided by 255. The weighted sum is
- * at most 63*255, so the shifts give the same result as division. */
-static unsigned int face_channel(unsigned int weighted){
-    unsigned int biased=weighted+128;
-    return (biased+(biased>>8))>>8;
-}
-
 static void face_digit(int digit,int rx,int ry,int rw,int rh,uint16_t color,int smooth){
     int x,y;
     unsigned char left[W],right[W];
+#ifndef FRACTURE_RENDER_ONLY
+    /* Cache coverage, never the underlying moving sky. Only the four
+     * standard Horizon cells use this small, bounded fast path. */
+    static struct {
+        unsigned long hash;
+        int value;
+        unsigned char mask[78*110];
+    } cells[4];
+    int cell=rx==8?0:rx==73?1:rx==169?2:rx==234?3:-1;
+    unsigned char *mask=NULL;
+    int cached=0;
+#else
+    unsigned char *mask=NULL;
+    int cached=0;
+#endif
     if(rx<0 || ry<0 || rw<1 || rh<1 || rx>W-rw || ry>H-rh) return;
-    if(smooth){
+#ifndef FRACTURE_RENDER_ONLY
+    if(smooth&&rw==78&&rh==110&&cell>=0&&atlas_hash){
+        mask=cells[cell].mask;
+        cached=cells[cell].hash==atlas_hash&&cells[cell].value==digit;
+        cells[cell].hash=atlas_hash;
+        cells[cell].value=digit;
+    }
+#endif
+
+    if(smooth&&!cached){
         /* Four coverage samples per pixel, with division outside the inner loop. */
         for(x=0;x<rw;x++){
             left[x]=(4*x+1)*100/(4*rw);
@@ -92,16 +109,18 @@ static void face_digit(int digit,int rx,int ry,int rw,int rh,uint16_t color,int 
         }
     }
     for(y=0;y<rh;y++){
-        int top=smooth?(4*y+1)*170/(4*rh):0;
-        int bottom=smooth?(4*y+3)*170/(4*rh):0;
+        int top=smooth&&!cached?(4*y+1)*170/(4*rh):0;
+        int bottom=smooth&&!cached?(4*y+3)*170/(4*rh):0;
         const unsigned char *a=face_pixels+digit*100+top*1000;
         const unsigned char *b=face_pixels+digit*100+bottom*1000;
         for(x=0;x<rw;x++){
             int at=(ry+y)*W+rx+x;
             uint16_t dst=pixels[at];
             unsigned int alpha=0,inv;
-            if(smooth){
+            if(cached) alpha=mask[y*rw+x];
+            else if(smooth){
                 alpha=(a[left[x]]+a[right[x]]+b[left[x]]+b[right[x]]+2)/4;
+                if(mask)mask[y*rw+x]=alpha;
             }else{
                 /* Preserve the original face's 0..2px expansion within the cell. */
                 int ox,oy;
@@ -116,9 +135,9 @@ static void face_digit(int digit,int rx,int ry,int rw,int rh,uint16_t color,int 
             if(!alpha) continue;
             if(alpha==255){pixels[at]=color;continue;}
             inv=255-alpha;
-            pixels[at]=(uint16_t)((face_channel((dst>>11)*inv+(color>>11)*alpha)<<11) |
-                (face_channel(((dst>>5)&63)*inv+((color>>5)&63)*alpha)<<5) |
-                face_channel((dst&31)*inv+(color&31)*alpha));
+            pixels[at]=(uint16_t)((blend_channel((dst>>11)*inv+(color>>11)*alpha)<<11) |
+                (blend_channel(((dst>>5)&63)*inv+((color>>5)&63)*alpha)<<5) |
+                blend_channel((dst&31)*inv+(color&31)*alpha));
         }
     }
 }

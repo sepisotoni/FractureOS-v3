@@ -19,8 +19,11 @@ int main(int argc,char **argv){
   o=fopen(path,"wb");assert(o&&fwrite(buf,1,sizeof buf,o)==sizeof buf);fclose(o);wallpaper_load();assert(wallpaper);unlink(path);}
  wall_override=1767268800; /* fixed instant: 2026-01-01 12:00:00 UTC */
  int settings_sample=argc>5&&!strcmp(argv[5],"settings");
- if(settings_sample){menu=PAGE_SETTINGS;selected=1;}
- else if(argc>5){
+ int notice_sample=argc>5&&!strcmp(argv[5],"notice");
+ int cloudy_sample=argc>5&&!strcmp(argv[5],"cloudy");
+ int solar_sample=argc>5&&!strcmp(argv[5],"solar");
+ if(settings_sample){selected=1;}
+ else if(argc>5&&!notice_sample&&!cloudy_sample&&!solar_sample){
   snprintf(path,sizeof path,"%s/faces",root);
   assert(!mkdir(path,0700));
   snprintf(model,sizeof model,"face-layout %s 84,26,2,1|8,65,62,120|78,65,62,120|176,65,62,120|246,65,62,120|1,4,199,88,20|5,100,199,92,20|7,200,199,114,20",cfg.face);
@@ -28,6 +31,18 @@ int main(int argc,char **argv){
   face_path(path,sizeof path,1);unlink(path);
   snprintf(path,sizeof path,"%s/faces",root);assert(!rmdir(path));
   wall_override+=34*60;
+ }
+ if(notice_sample){
+  char push[]="notice-push 8,0,0000000000000029 43616c656e646172,44657369676e20726576696577,5468652064657369676e207265766965772073746172747320696e2074656e206d696e757465732e";
+  command(push,reply,sizeof reply);
+  assert(!strcmp(reply,"OK\n")&&notice_live()&&notice_span==8);
+  /* Check the fully visible card immediately after receipt. */
+  notice_until-=0.02;
+  if(wallpaper){
+   notice_art=malloc(4608);
+   assert(notice_art);
+   for(int i=0;i<48*48;i++)notice_art[i]=i%48<24?0xfc08:0x079f;
+  }
  }
  if(!strcmp(cfg.face,"horizon")){
   /* Also exercise night-time weather and the now-playing footer over an
@@ -54,6 +69,13 @@ int main(int argc,char **argv){
    render();
    assert(!horizon_departing);
    cfg.weather=2;weather_code=63;weather_temp=246;weather_at=mono();
+   render();
+   assert(horizon_loaded_look==HORIZON_WET&&horizon_hash!=hashes[0]);
+   assert(horizon_departing&&horizon_weather_fade_until>mono());
+   assert(memcmp(horizon_departing+200*W,horizon_image+200*W,(H-200)*W*2));
+   horizon_weather_fade_until=mono()-1;
+   render();
+   assert(!horizon_departing);
    cfg.media=1;media_at=media_clock_at=mono();media_duration=200;media_position_ms=75000;
    strcpy(media_title,"Midnight City");strcpy(media_artist,"M83");
    {
@@ -67,8 +89,50 @@ int main(int argc,char **argv){
     wall_override_usec=0;
    }
   }
+  if(cloudy_sample){
+   unsigned long clear_hash;
+   weather_at=0;
+   render();
+   if(horizon_weather_fade_until){
+    horizon_weather_fade_until=mono()-1;
+    render();
+   }
+   clear_hash=horizon_hash;
+   cfg.weather=2;
+   weather_code=3;
+   weather_at=mono();
+   render();
+   assert(horizon_loaded_look==HORIZON_CLOUDY&&horizon_hash!=clear_hash);
+   assert(horizon_departing&&horizon_weather_fade_until>mono());
+   assert(!memcmp(horizon_departing+200*W,horizon_image+200*W,(H-200)*W*2));
+   horizon_weather_fade_until=mono()-1;
+  }
+  if(solar_sample){
+   wall_override=1767268800;
+   weather_at=0;
+   horizon_solar[0]=(HorizonSolarDay){1767225600,1767243900,wall_override-600};
+   horizon_solar_count=1;
+  }
+  if(settings_sample){
+   cfg.appearance=wallpaper?1:0;
+   cfg.weather=2;
+   weather_code=51;
+   weather_at=mono();
+   horizon_release();
+  }
  }
- render();
+ if(settings_sample) menu=PAGE_SETTINGS;
+ if(notice_sample){
+  double expiry=notice_until;
+  int top_border=(H-92)*W+W/2;
+  uint16_t background;
+  notice_until=0;
+  render();
+  background=pixels[top_border];
+  notice_until=expiry;
+  render();
+  assert(pixels[top_border]!=background);
+ }else render();
  home_model(model,sizeof model);
  if(settings_sample){
   char *end=strstr(model,"\nEND\n");
@@ -79,11 +143,13 @@ int main(int argc,char **argv){
  dump(argv[2],"dev565",pixels,sizeof pixels);
  dump(argv[2],"atlas",face_pixels,170000);
  dump(argv[2],"font",ui_font,ui_font?45699:0);
+ if(notice_sample) dump(argv[2],"notice",notice_art,notice_art?4608:0);
  unsigned long image_hash;
  uint16_t *image=home_wallpaper(&image_hash);
  if(!strcmp(cfg.face,"horizon")){
   assert(image && image!=wallpaper && image_hash);
-  assert(horizon_loaded==(wallpaper?HORIZON_NIGHT:HORIZON_DAY));
+  assert(horizon_loaded==(solar_sample?HORIZON_SUNSET:wallpaper?HORIZON_NIGHT:HORIZON_DAY));
+  if(settings_sample) assert(horizon_menu_active&&horizon_loaded_look==HORIZON_WET);
  }
  dump(argv[2],"wallpaper",image,image?sizeof pixels:0);
  unlink(config_path);rmdir(root);return 0;}

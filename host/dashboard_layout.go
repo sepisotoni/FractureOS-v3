@@ -51,7 +51,7 @@ var dashboardNav = [...]dashboardDestination{
 	{"Audio", "Play computer audio through your TomTom speaker.", dashboardAudioPage, 7},
 	{"Notifications", "Choose which Windows alerts appear on your TomTom.", 4, 8},
 	{"Apps", "Browse built-in apps and choose what appears on your TomTom.", dashboardAppsPage, 3},
-	{"Connection", "Connect directly by USB or through your Linux hub.", 2, 4},
+	{"Connection", "Connect directly by USB or through a Windows or Linux hub.", 2, 4},
 	{"Updates", "Update the Windows app or TomTom and read about recent changes.", 5, 5},
 }
 
@@ -138,4 +138,15 @@ func dashboardFullCardBounds(clientWidth, y, height int) dashboardBounds {
 		width:  clientWidth - 50,
 		height: height,
 	}
+}
+
+// The extended monitor advertises 640x480. Leave space for the taskbar
+// and resize border, and keep the editor controls alive while tucked away.
+func dashboardCompact(w, h int) bool {
+	return w < dashboardMinimumWidth+dashboardSidebarWidth || h < 670
+}
+
+func quickBounds(index, width int) dashboardBounds {
+	col := (width - 44) / 2
+	return dashboardBounds{16 + (index%2)*(col+12), 84 + (index/2)*52, col, 42}
 }

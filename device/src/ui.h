@@ -7,12 +7,78 @@ static void ui_font_load(void){char path[640];const char *slash;FILE *f;unsigned
  for(user=1;user>=0;user--){const char *base=user?config_path:assets_path;slash=strrchr(base,'/');snprintf(path,sizeof path,"%.*s/%s",slash?(int)(slash-base):1,slash?base:".",user?"ui-font.bin":"ui/default.bin");f=fopen(path,"rb");if(!f)continue;data=malloc(45699);if(!data){fclose(f);return;}if(fread(data,1,45699,f)==45699&&!memcmp(data,"FUI1",4)&&fgetc(f)==EOF){int i,ok=1;for(i=0;i<95;i++)if(data[4+i]<1||data[4+i]>20)ok=0;if(ok){ui_font=data;ui_font_hash=content_hash(data,45699);fclose(f);return;}}free(data);fclose(f);}}
 static int ui_height(int scale){return scale==1?16:scale*9+3;}
 static int ui_width(const char *s,int scale){int w=0,height=ui_height(scale);for(;*s;s++){int c=(unsigned char)*s;if(c<32||c>126)c='?';w+=ui_font[4+c-32]*height/24+1;}return w;}
-/* Area sampling preserves thin strokes when a 24px atlas becomes small text. */
-static void ui_text(int x,int y,const char *s,int scale,uint16_t color){int h=ui_height(scale),w=20*h/24,px,py;for(;*s;s++){int c=(unsigned char)*s;if(c<32||c>126)c='?';for(py=0;py<h;py++)for(px=0;px<w;px++){int dx=x+px,dy=y+py,sx,sy,count=0;unsigned int a=0,inv;uint16_t dst;if(dx<0||dx>=W||dy<0||dy>=H)continue;
- for(sy=py*24/h;sy<((py+1)*24/h>py*24/h?(py+1)*24/h:py*24/h+1);sy++)for(sx=px*20/w;sx<((px+1)*20/w>px*20/w?(px+1)*20/w:px*20/w+1);sx++){a+=ui_font[99+sy*1900+(c-32)*20+sx];count++;}if(!count)continue;a/=count;if(!a)continue;inv=255-a;dst=pixels[dy*W+dx];pixels[dy*W+dx]=(uint16_t)((((((dst>>11)&31)*inv+((color>>11)&31)*a+127)/255)<<11)|(((((dst>>5)&63)*inv+((color>>5)&63)*a+127)/255)<<5)|(((dst&31)*inv+(color&31)*a+127)/255));}x+=ui_font[4+c-32]*h/24+1;}}
+/* A 20 by 24 atlas cell maps to a glyph at least 13 by 16. Each
+ * destination coordinate therefore samples one or two source coordinates. */
+static void ui_glyph_samples(int target,int source,unsigned char *start,unsigned char *pair){
+ for(int i=0;i<target;i++){
+  start[i]=i*source/target;
+  pair[i]=(i+1)*source/target-start[i]==2;
+ }
+}
+
+static void ui_text(int x,int y,const char *s,int scale,uint16_t color){
+ int h=ui_height(scale),w=20*h/24,px,py;
+ unsigned char col[W],row[H],col_pair[W],row_pair[H];
+ if(h<16||h>H||w>W) return;
+ ui_glyph_samples(w,20,col,col_pair);
+ ui_glyph_samples(h,24,row,row_pair);
+ for(;*s;s++){
+  int c=(unsigned char)*s;
+  const unsigned char *glyph;
+  if(c<32||c>126)c='?';
+  glyph=ui_font+99+(c-32)*20;
+  for(py=0;py<h;py++){
+   int dy=y+py;
+   const unsigned char *top=glyph+row[py]*1900;
+   const unsigned char *bottom=top+row_pair[py]*1900;
+   if(dy<0||dy>=H)continue;
+   for(px=0;px<w;px++){
+    int dx=x+px,sx=col[px];
+    unsigned int alpha=top[sx]+top[sx+col_pair[px]]+
+                       bottom[sx]+bottom[sx+col_pair[px]];
+    unsigned int inv;
+    uint16_t dst;
+    /* Repeating a sample along a one-pixel axis gives the same average. */
+    alpha>>=2;
+    if((unsigned int)dx>=W||!alpha)continue;
+    if(alpha==255){pixels[dy*W+dx]=color;continue;}
+    inv=255-alpha;
+    dst=pixels[dy*W+dx];
+    pixels[dy*W+dx]=(uint16_t)((blend_channel((dst>>11)*inv+(color>>11)*alpha)<<11) |
+        (blend_channel(((dst>>5)&63)*inv+((color>>5)&63)*alpha)<<5) |
+        blend_channel((dst&31)*inv+(color&31)*alpha));
+   }
+  }
+  x+=ui_font[4+c-32]*h/24+1;
+ }
+}
 static void text_fit(int x,int y,const char *s,int width,int scale,uint16_t color);
 static void rounded(int x,int y,int w,int h,int r,uint16_t color){int row,inset,dy;for(row=0;row<h;row++){dy=row<r?r-1-row:row>=h-r?row-(h-r):0;inset=0;if(dy)while(inset<r&&(r-inset)*(r-inset)+dy*dy>r*r)inset++;rect(x+inset,y+row,w-2*inset,1,color);}}
-static void glass_rounded(int x,int y,int w,int h,int r,uint16_t tint,int alpha){int row,inset,dy,i;unsigned int a,inv;uint16_t tr=(tint>>11)&31,tg=(tint>>5)&63,tb=tint&31;alpha=alpha*(60+glass_blur_pct*4/5)/100;if(alpha<40)alpha=40;if(alpha>245)alpha=245;a=(unsigned int)alpha;inv=255-a;for(row=0;row<h;row++){int py=y+row;if(py<0||py>=H)continue;dy=row<r?r-1-row:row>=h-r?row-(h-r):0;inset=0;if(dy)while(inset<r&&(r-inset)*(r-inset)+dy*dy>r*r)inset++;for(i=x+inset;i<x+w-inset;i++){if(i<0||i>=W)continue;{uint16_t d=pixels[py*W+i];pixels[py*W+i]=(uint16_t)((((((d>>11)&31)*inv+tr*a+127)/255)<<11)|(((((d>>5)&63)*inv+tg*a+127)/255)<<5)|(((d&31)*inv+tb*a+127)/255));}}}}
+static void glass_rounded(int x,int y,int w,int h,int r,uint16_t tint,int alpha){
+ int row,inset,dy,i;
+ unsigned int a,inv;
+ uint16_t tr=tint>>11,tg=(tint>>5)&63,tb=tint&31;
+ alpha=alpha*(60+glass_blur_pct*4/5)/100;
+ if(alpha<40)alpha=40;
+ if(alpha>245)alpha=245;
+ a=(unsigned int)alpha;
+ inv=255-a;
+ for(row=0;row<h;row++){
+  int py=y+row;
+  if(py<0||py>=H)continue;
+  dy=row<r?r-1-row:row>=h-r?row-(h-r):0;
+  inset=0;
+  if(dy)while(inset<r&&(r-inset)*(r-inset)+dy*dy>r*r)inset++;
+  for(i=x+inset;i<x+w-inset;i++){
+   uint16_t dst;
+   if(i<0||i>=W)continue;
+   dst=pixels[py*W+i];
+   pixels[py*W+i]=(uint16_t)((blend_channel((dst>>11)*inv+tr*a)<<11) |
+       (blend_channel(((dst>>5)&63)*inv+tg*a)<<5) |
+       blend_channel((dst&31)*inv+tb*a));
+  }
+ }
+}
 static void stroke(int x,int y,int x2,int y2,uint16_t color){int dx=abs(x2-x),sx=x<x2?1:-1,dy=-abs(y2-y),sy=y<y2?1:-1,e=dx+dy,t;for(;;){rect(x,y,2,2,color);if(x==x2&&y==y2)break;t=2*e;if(t>=dy){e+=dy;x+=sx;}if(t<=dx){e+=dx;y+=sy;}}}
 static void icon(int x,int y,int kind,uint16_t c,uint16_t bg){int i;
  if(kind==16){rounded(x+8,y,7,17,3,c);rounded(x+10,y+2,3,13,1,bg);rounded(x+5,y+13,13,10,5,c);rect(x+11,y+7,1,11,c);rect(x+18,y+4,3,2,c);rect(x+18,y+9,3,2,c);return;}
