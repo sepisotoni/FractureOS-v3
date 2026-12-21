@@ -10,6 +10,16 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.1",
+		Status:  "Horizon dashboard follow-up",
+		Changes: []string{
+			"Scroll the regular dashboard on smaller displays without switching views.",
+			"Find Screen, Audio and Browser pairing together under Forwarding.",
+			"Install the bundled Virtual Display Driver or VB-CABLE from Forwarding.",
+			"The developer edition can connect to the timed WinUSB trial from Connection.",
+		},
+	},
+	{
 		Version: "v0.1.22",
 		Status:  "Developer beta · manual install",
 		Changes: []string{

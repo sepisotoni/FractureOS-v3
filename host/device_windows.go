@@ -23,7 +23,12 @@ func platformDeviceUpdate(address string, output io.Writer) error {
 }
 
 func deviceManagementWithIO(ctx context.Context, args []string, stdout, stderr io.Writer, stdin io.Reader) error {
-	if len(args) != 1 || (args[0] != "install" && args[0] != "restore" && args[0] != "card-setup") {
+	usbTrial := len(args) == 3 && args[0] == "usb-trial" && releaseChannel == "developer"
+	if usbTrial {
+		if _, _, err := parseExperimentalUSBIDs(args[1:]); err != nil {
+			return err
+		}
+	} else if len(args) != 1 || (args[0] != "install" && args[0] != "restore" && args[0] != "card-setup") {
 		return errors.New("usage: fracture device install|restore|card-setup")
 	}
 	c, err := readConfig()
@@ -65,8 +70,11 @@ func runDeviceTool(ctx context.Context, args []string, address string, stdout, s
 	}
 	script := filepath.Join(root, "tools", "deploy-device.py")
 	cmdArgs := append(prefix, script, args[0], "--host", address, "--package", root)
-	if args[0] == "card-setup" {
+	switch args[0] {
+	case "card-setup":
 		cmdArgs = append(prefix, filepath.Join(root, "tools", "card_setup.py"), "--wizard")
+	case "usb-trial":
+		cmdArgs = append(prefix, filepath.Join(root, "tools", "usb_trial.py"), "--host", address, args[1], args[2])
 	}
 	cmd := exec.CommandContext(ctx, python, cmdArgs...)
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, stdin
@@ -84,7 +92,7 @@ func extractDeviceTools(bundle, stage string) error {
 	for _, entry := range archive.File {
 		name := entry.Name
 		if !strings.HasPrefix(name, "tools/") && !strings.HasPrefix(name, "device/scripts/") &&
-			!strings.HasPrefix(name, "build/") && !strings.HasPrefix(name, "assets/faces/") &&
+			name != "drivers/usb/run-test-gadget.sh" && !strings.HasPrefix(name, "build/") && !strings.HasPrefix(name, "assets/faces/") &&
 			!strings.HasPrefix(name, "assets/themes/") && !strings.HasPrefix(name, "assets/ui/") &&
 			name != "assets/branding/fracture.ico" {
 			continue

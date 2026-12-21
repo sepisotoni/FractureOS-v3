@@ -9,9 +9,30 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
+
+var winUSBConnectionStatus atomic.Value // string, written by the direct hub supervisor
+
+func experimentalWinUSB(c Config) bool {
+	return releaseChannel == "developer" && effectiveConnectionMode(c) == "direct" &&
+		c.RawUSBVendor != 0 && c.RawUSBProduct != 0
+}
+
+func serveWindowsRawUSBHub(ctx context.Context, c Config) error {
+	defer winUSBConnectionStatus.Store("")
+	err := runRawUSBHub(ctx, func(ctx context.Context) (*rawUSBSession, error) {
+		winUSBConnectionStatus.Store("Waiting for the TomTom WinUSB interface")
+		return waitForWindowsRawUSBSession(ctx, c.RawUSBVendor, c.RawUSBProduct)
+	}, func(ctx context.Context, session *rawUSBSession) error {
+		winUSBConnectionStatus.Store("TomTom connected by WinUSB")
+		// The interactive tray already owns Windows audio capture.
+		return serveWithRawUSBContext(ctx, false, session)
+	})
+	return err
+}
 
 // The private test mode requires an explicit identity; no shared test VID/PID
 // is selected by default. The gadget and OS discovery are still experimental.

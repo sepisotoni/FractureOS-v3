@@ -1,6 +1,6 @@
 ; Build with Inno Setup 6.3+ on Windows. No configuration wizard: use app Settings.
 #ifndef AppVersion
-#define AppVersion "0.1.22"
+#define AppVersion "0.1.22.1"
 #endif
 #ifndef Arch
 #define Arch "amd64"
@@ -43,6 +43,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 [Files]
+Source: "..\build\windows-{#Arch}\driver-kit\*"; DestDir: "{app}\driver-kit"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "WINDOWS-DRIVER-NOTICES.txt"; DestDir: "{app}\driver-kit"; Flags: ignoreversion
 Source: "..\build\windows-{#Arch}\fracture.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\windows-{#Arch}\fracture-preview.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\wallpaper-packs\*"; DestDir: "{app}\assets\wallpaper-packs"; Flags: ignoreversion recursesubdirs createallsubdirs

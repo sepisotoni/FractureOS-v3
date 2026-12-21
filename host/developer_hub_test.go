@@ -16,21 +16,7 @@ func TestDeveloperHubConfiguration(t *testing.T) {
 		}
 	}
 }
-func TestDashboardCompactSettings(t *testing.T) {
-	if dashboardCompact(1000, 703) {
-		t.Fatal("desktop unexpectedly compact")
-	}
-	for _, width := range []int{370, 534, 624, 640} {
-		if !dashboardCompact(width, 380) {
-			t.Fatal("expected quick controls")
-		}
-		for i := 0; i < 8; i++ {
-			b := quickBounds(i, width)
-			if b.width < 150 || b.x < 0 || b.x+b.width > width || b.y+b.height > 292 {
-				t.Fatal(b)
-			}
-		}
-	}
+func TestDynamicBrightnessValidation(t *testing.T) {
 	for _, v := range []string{"0", "1", "-1", "2", "1 0"} {
 		if (validateCommand("dynamic-brightness "+v) == nil) != (v == "0" || v == "1") {
 			t.Fatal(v)

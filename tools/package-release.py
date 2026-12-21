@@ -3,17 +3,19 @@
 import hashlib,json,os,shutil,subprocess,tarfile,tempfile,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
-VERSION='v0.1.22'
+VERSION='v0.1.22.1'
 OUT=ROOT/'build/release'
 developer=os.environ.get('FRACTURE_CHANNEL')=='developer'
 if developer:
  subprocess.run(['sh','tools/build-usb-beta.sh'],cwd=ROOT,check=True)
+ subprocess.run(['sh','tools/build-usb-modules.sh'],cwd=ROOT,check=True)
 setups=[ROOT/'build/inno'/f'fracture-{VERSION}-windows-{arch}-setup.exe' for arch in ('amd64','arm64')]
 for setup in setups:
  if not setup.is_file(): raise RuntimeError('Build both Windows installers from the release source first: '+str(setup))
 OUT.mkdir(parents=True,exist_ok=True)
 subprocess.run(['sh','tools/build-device.sh'],cwd=ROOT,check=True)
 subprocess.run(['sh','tools/build-windows-resources.sh'],cwd=ROOT,check=True)
+subprocess.run(['python3','tools/prepare-windows-drivers.py'],cwd=ROOT,check=True)
 packages=[]
 for system in ('linux','windows'):
  for arch in ('amd64','arm64'):
@@ -26,7 +28,7 @@ for system in ('linux','windows'):
    flags='-s -w'+(' -H=windowsgui' if system=='windows' else '')
    if developer:
     flags+=' -X main.releaseChannel=developer'
-    for file in ('tools/card_setup.py','tools/make-portable-image.py','tools/inspect-ttbl.py','docs/DEVELOPER-BETA.md','docs/PORTABLE-IMAGE.md','tools/usb_trial.py','drivers/usb/run-test-gadget.sh','build/usb-beta/echo','LICENSE'):
+    for file in ('tools/card_setup.py','tools/make-portable-image.py','tools/inspect-ttbl.py','docs/DEVELOPER-BETA.md','docs/PORTABLE-IMAGE.md','tools/usb_trial.py','drivers/usb/run-test-gadget.sh','build/usb-beta/echo','build/usb-beta/controller.ko','build/usb-beta/gadgetfs.ko','LICENSE'):
      target=staging/file;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/file,target)
     if system=='windows':
      shutil.copy2(ROOT/'install/one-v6.cmd',staging/'one-v6.cmd')
@@ -45,6 +47,8 @@ for system in ('linux','windows'):
      for child in sorted(staging.iterdir()):archive.add(child,arcname=child.name)
    else:
     shutil.copy2(ROOT/'install/uninstall.ps1',staging/'uninstall.ps1')
+    shutil.copytree(ROOT/'build'/f'windows-{arch}'/'driver-kit',staging/'driver-kit')
+    shutil.copy2(ROOT/'install/WINDOWS-DRIVER-NOTICES.txt',staging/'driver-kit/WINDOWS-DRIVER-NOTICES.txt')
     renderer=ROOT/'build'/f'windows-{arch}'/'fracture-preview.dll'
     if not renderer.is_file(): raise RuntimeError('Missing Windows shared renderer: '+str(renderer))
     shutil.copy2(renderer,staging/'fracture-preview.dll')
@@ -70,7 +74,7 @@ packages.append(extension_package)
 if developer:
  driver_package=OUT/f'fracture-{VERSION}-developer-drivers.zip'
  with zipfile.ZipFile(driver_package,'w',zipfile.ZIP_DEFLATED) as archive:
-  tracked=subprocess.check_output(['git','ls-files','drivers/display','drivers/audio','drivers/usb','docs/WINDOWS-DRIVERS.md','docs/DEVELOPER-BETA.md','tools/build-usb-beta.sh','LICENSE'],cwd=ROOT,text=True)
+  tracked=subprocess.check_output(['git','ls-files','drivers/display','drivers/audio','drivers/usb','docs/WINDOWS-DRIVERS.md','docs/DEVELOPER-BETA.md','tools/build-usb-beta.sh','tools/build-usb-modules.sh','LICENSE'],cwd=ROOT,text=True)
   for name in tracked.splitlines():
    archive.write(ROOT/name,name)
  packages.append(driver_package)

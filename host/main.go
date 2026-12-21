@@ -36,12 +36,14 @@ import (
 	"time"
 )
 
-const version = "0.1.22"
+const version = "0.1.22.1"
 
 //go:embed ui.html
 var page string
 
 type Config struct {
+	RawUSBVendor         uint16             `json:"raw_usb_vendor,omitempty"`
+	RawUSBProduct        uint16             `json:"raw_usb_product,omitempty"`
 	ConnectionMode       string             `json:"connection_mode,omitempty"`
 	LyricsEnabled        bool               `json:"lyrics_enabled"`
 	WindowsTemperature   bool               `json:"windows_temperature"`
@@ -1305,6 +1307,8 @@ func main() {
 		fmt.Println("FractureOS", version)
 	case "serve":
 		e = serve()
+	case "driver-setup":
+		e = driverSetup(a[1:])
 	case "serve-usb-experimental":
 		e = serveExperimentalRawUSB(a[1:])
 	case "extend-usb-experimental":
@@ -1505,7 +1509,7 @@ func configCommand(a []string) error {
 	return saveConfig(c)
 }
 func help() {
-	fmt.Println(`FractureOS 0.1.22
+	fmt.Println(`FractureOS 0.1.22.1
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
   fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset
