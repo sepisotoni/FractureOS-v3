@@ -155,7 +155,7 @@ func downloadUpdate(ctx context.Context, offer updateOffer) (string, string, err
 func downloadReleaseFile(ctx context.Context, tag, name string) (string, string, error) {
 	// Only the explicitly installed developer build can fetch its matching
 	// device payload. The release list and Update button remain numeric-only.
-	manual := releaseChannel == "developer" && tag == "dev-v"+version
+	manual := tag == deviceToolsTag() && tag == "dev-v"+version
 	if (!manual && !releaseTag.MatchString(tag)) || name == "" || name != filepath.Base(name) {
 		return "", "", errors.New("invalid release asset")
 	}

@@ -11,6 +11,19 @@ import (
 // Set only on the console build. Worker subprocesses inherit the same role
 // because they start the same executable, even when launched by a scheduler.
 var releaseChannel = "standard"
+
+// Manual standard previews use the developer release to get device tools,
+// while retaining the standard dashboard and normal future update checks.
+var deviceToolsChannel = "standard"
+
+func deviceToolsTag() string {
+	tag := "v" + version
+	if releaseChannel == "developer" || deviceToolsChannel == "developer" {
+		return "dev-" + tag
+	}
+	return tag
+}
+
 var executableRole = "companion"
 
 func hubConfiguration(c Config, args []string) (Config, error) {

@@ -9,9 +9,9 @@ Quit the current FractureOS tray, then run this in PowerShell to download and ru
 ```powershell
 & {
     $env:FRACTURE_CHANNEL = 'developer'
-    $env:FRACTURE_VERSION = 'v0.1.22.1'
+    $env:FRACTURE_VERSION = 'v0.1.22.2'
     $script = Join-Path $env:TEMP 'fracture-dev-install.ps1'
-    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.1/install/install.ps1' -OutFile $script -ErrorAction Stop
+    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.2/install/install.ps1' -OutFile $script -ErrorAction Stop
     & ([scriptblock]::Create([IO.File]::ReadAllText($script)))
 }
 ```
@@ -25,8 +25,8 @@ Windows setup contains the dashboard, renderer, Horizon assets, driver kit, ONE 
 ## Linux hub installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.1/install/install.sh |
-  env FRACTURE_CHANNEL=developer FRACTURE_VERSION=v0.1.22.1 sh
+curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.2/install/install.sh |
+  env FRACTURE_CHANNEL=developer FRACTURE_VERSION=v0.1.22.2 sh
 ```
 
 This runs the per-user installer and restarts an existing managed Linux hub. Stop your share first.

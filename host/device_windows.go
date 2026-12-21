@@ -56,13 +56,9 @@ func runDeviceTool(ctx context.Context, args []string, address string, stdout, s
 	}
 	root := filepath.Dir(executable)
 	if _, err := os.Stat(filepath.Join(root, "tools", "deploy-device.py")); err != nil {
-		tag := "v" + version
-		name := fmt.Sprintf("fracture-%s-windows-%s.zip", tag, runtime.GOARCH)
+		name := fmt.Sprintf("fracture-v%s-windows-%s.zip", version, runtime.GOARCH)
 		fmt.Fprintln(stdout, "FRACTURE_PROGRESS Downloading and verifying TomTom update")
-		if releaseChannel == "developer" {
-			tag = "dev-" + tag
-		}
-		archive, stage, err := downloadReleaseFile(ctx, tag, name)
+		archive, stage, err := downloadReleaseFile(ctx, deviceToolsTag(), name)
 		if err != nil {
 			return fmt.Errorf("cannot get TomTom device tools: %w", err)
 		}

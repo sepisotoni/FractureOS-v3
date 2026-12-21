@@ -29,3 +29,18 @@ func TestDashboardHorizonSample(t *testing.T) {
 		t.Fatal("missing scenery", err)
 	}
 }
+
+func TestDeviceToolsTagUsesManualChannelOnlyWhenRequested(t *testing.T) {
+	originalRelease, originalTools := releaseChannel, deviceToolsChannel
+	t.Cleanup(func() { releaseChannel, deviceToolsChannel = originalRelease, originalTools })
+	for _, tc := range []struct{ release, tools, prefix string }{
+		{"standard", "standard", "v"},
+		{"standard", "developer", "dev-v"},
+		{"developer", "standard", "dev-v"},
+	} {
+		releaseChannel, deviceToolsChannel = tc.release, tc.tools
+		if tag := deviceToolsTag(); tag != tc.prefix+version {
+			t.Fatalf("channel %s/%s returned %q", tc.release, tc.tools, tag)
+		}
+	}
+}

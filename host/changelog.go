@@ -10,6 +10,15 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.2",
+		Status:  "Horizon dashboard follow-up",
+		Changes: []string{
+			"Both manual Windows editions can retrieve matching TomTom tools.",
+			"Use Forwarding for screen, audio and browser sharing.",
+			"Keep the same dashboard as you resize it to the virtual display.",
+		},
+	},
+	{
 		Version: "v0.1.22.1",
 		Status:  "Horizon dashboard follow-up",
 		Changes: []string{
