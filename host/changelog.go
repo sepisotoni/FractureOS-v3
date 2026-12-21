@@ -10,6 +10,16 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22",
+		Status:  "Developer beta · manual install",
+		Changes: []string{
+			"Horizon reflects local sunrise, sunset and weather across the clock and menus.",
+			"Resize the Windows dashboard for compact quick settings on a second screen.",
+			"Run a Windows hub or try an explicit WinUSB session with a prepared test device.",
+			"Prepare a ONE v6 installation or update offline with the separate developer kit.",
+		},
+	},
+	{
 		Version: "v0.1.21.7",
 		Status:  "Prerelease",
 		Changes: []string{

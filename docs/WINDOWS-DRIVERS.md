@@ -2,9 +2,9 @@
 
 | Component | Current development state |
 | --- | --- |
-| TomTom extended desktop | Windows 11 x64 and ARM64 UMDF/IddCx source, WDK project, local frame interface, and a Windows probe. Windows 11 x64 installation and frame tests passed in a local trial. ARM64 runtime and physical TomTom acceptance remain open. |
-| Virtual audio endpoint | The companion can capture the default playback endpoint or an installed output through WASAPI. A separate [x64 virtual speaker driver](../drivers/audio/README.md) passed native build and timing checks. Windows rejected the lab signature under kernel policy. Installation and playback are untested. A signed virtual cable can also provide an app-specific route. |
-| Direct USB | The existing device link uses CDC ECM at `0525:a4a1`. A temporary raw WinUSB prototype passed a Windows-to-TomTom command test; app integration and release USB identity remain open. |
+| TomTom extended desktop | Windows 11 x64 and ARM64 UMDF/IddCx source, WDK project, local frame interface, and a Windows probe. Interactive extension ran on a physical ONE v6 through the Linux hub and a separate [direct WinUSB preview](../drivers/usb/README.md#direct-desktop-preview-on-windows). ARM64 runtime, sustained performance and production signing remain open. |
+| Virtual audio endpoint | The companion can capture the default playback endpoint or an installed output through WASAPI. A separate [x64 virtual speaker driver](../drivers/audio/README.md) passed native build and timing checks. The FractureAudio test signature failed the kernel policy check. Its installation and playback are untested. A signed virtual cable can also provide an app-specific route. |
+| Direct USB | The normal device link uses CDC ECM at `0525:a4a1`. The experimental WinUSB path supports interactive desktop trials. Dashboard integration and release USB identity remain open. |
 
 ## Extended desktop
 
@@ -87,17 +87,25 @@ Run `go test -mod=readonly ./host -run 'TestDisplayDriverToMirror|TestDisplayFra
 - In an unlocked, ordinary user session on this PC, the x64 probe accepted changing frames and rejected a second owner. Both explicit Disable and closing the handle returned the display count to one. The opt-in Go client test also received changing images, converted them to RGB565 and passed the packet through the mirror parser. Neither test contacted the TomTom. See [Windows validation](RELEASE-VALIDATION.md#native-windows-driver-trial).
 - For a live Go client check from an unlocked Windows console with the test driver installed, set `FRACTURE_TEST_EXTENDED_DISPLAY=1` for the test process and run `go test -mod=readonly ./host -count=1 -run '^TestExtendedDisplayOnWindows$' -v`. Move a window onto the new display during the test. It reads two different RGB565 images, encodes the change and parses the packet in memory. No pixels are saved or transmitted.
 
+### Testing extended desktop over raw USB
+
+[The hardware test](../host/extended_display_usb_windows_test.go) requires the FractureOS display adapter, an unlocked Windows console and one active primary monitor. It creates a temporary second desktop and checks every pixel against each expected solid color before sending. It never sends an unmatched desktop frame. The [hardware results](RELEASE-VALIDATION.md#extended-display-over-raw-usb) cover the test client and device receiver. The usual installer still omits the adapter.
+
+Set `FRACTURE_TEST_DISPLAY_USB` for the test process and run `go test -mod=readonly ./host -count=1 -run '^TestExtendedDisplayUSB$' -v`. Use `local` for the Windows fixture only, `direct` for the private WinUSB gadget, or `bridge` with the authenticated [lab bridge](../drivers/usb/lab_bridge.py) on loopback port 34719 and its 32-byte token hex-encoded in `FRACTURE_USB_BRIDGE_TOKEN`. The two USB modes require a timed test gadget with the mirror port enabled. The [private launcher](../drivers/usb/run-test-gadget.sh) accepts `--display` after its staging directory to select loopback port 18747 in place of audio port 18745. Normal startup does not expose this interface.
+
 ### Using an existing virtual display
 
 [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) publishes signed Windows x64 and ARM64 packages under the MIT licence. Its project recommends Virtual Driver Control for x64. Release 26.12.3 lists a signed driver and Control app. The x64 driver archive matched the published SHA-256 digest and its catalog contains a SignPath Foundation certificate. Verify the publisher and compatibility before installation. Installing the driver requires administrator rights.
 
-In the development companion choose **Share screen → Existing second display**. Install and enable a virtual display using its vendor's instructions, select **Extend** in Windows Display settings, return to the companion and choose **Refresh list**. Select the display explicitly and start sharing. Physical secondary displays appear in the same list, so check the Windows arrangement before sharing. Stop sharing in the companion and use the vendor's controls to remove the virtual display when finished. This path uses the ordinary display capture code. It does not create or remove a display automatically.
+In the development companion choose **Share screen → Existing second display**. The **Get virtual display driver…** button opens the vendor release page. Install and enable a virtual display using its vendor's instructions, select **Extend** in Windows Display settings, return to the companion and choose **Refresh list**. Select the display explicitly and start sharing. Physical secondary displays appear in the same list, so check the Windows arrangement before sharing. Stop sharing in the companion and use the vendor's controls to remove the virtual display when finished. This path uses the ordinary display capture code. It does not create or remove a display automatically.
 
 The integration has been cross-compiled. This vendor driver, its signature on the owner's PC, real display capture and TomTom reception have not yet been tested together. The existing FractureOS display driver has its own separate **Extend desktop** option.
 
 ## Virtual audio endpoint
 
 A playback endpoint gives Windows an output that users can choose for individual applications under **Settings → System → Sound → Volume mixer**. Install a signed virtual cable separately, route the application to the cable's playback endpoint, and select that endpoint under **Audio** in the development app or **Integrations → Forwarding** in v0.1.21.5. The companion consumes Windows WASAPI loopback and sends the existing audio stream to the TomTom. The selected endpoint must expose working loopback under the installed Windows audio stack. [Microsoft WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)
+
+On the Windows 11 x64 test PC with Secure Boot enabled, SignTool verified the [VB-CABLE Pack 46](https://vb-audio.com/Cable/) x64 SYS and INF against the Microsoft-signed catalog under kernel policy. This was a signature check only. No cable was installed or routed. The custom kernel driver needs its own accepted package. [Microsoft attestation signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings) is an option for testing.
 
 **Refresh outputs** re-enumerates playback endpoints in the native app. Selection follows the Windows endpoint ID when list order changes. A missing output stays marked unavailable until you reconnect it or choose another. The app checks a named endpoint again when enabling Windows capture. Saving Linux audio preserves the Windows selection.
 

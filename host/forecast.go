@@ -18,6 +18,7 @@ type forecastHour struct {
 type forecastDay struct {
 	When                  int64
 	Low, High, Code, Rain int
+	Sunrise, Sunset       int64
 }
 type weatherForecast struct {
 	Saved  int64
@@ -33,6 +34,23 @@ type forecastArrays struct {
 	Low       []*float64 `json:"temperature_2m_min"`
 	High      []*float64 `json:"temperature_2m_max"`
 	DailyRain []*int     `json:"precipitation_probability_max"`
+	Sunrise   []*int64   `json:"sunrise"`
+	Sunset    []*int64   `json:"sunset"`
+}
+
+func (d forecastDay) hasSolar() bool {
+	return d.When >= 1700000000 && d.When <= 2147483647 &&
+		d.Sunrise >= d.When && d.Sunset > d.Sunrise &&
+		d.Sunset <= 2147483647 && d.Sunset-d.When < 86400
+}
+
+func (f *weatherForecast) hasSolar() bool {
+	for _, day := range f.Days {
+		if day.hasSolar() {
+			return true
+		}
+	}
+	return false
 }
 
 func buildForecast(hours, days forecastArrays, offset int) (*weatherForecast, error) {
@@ -65,14 +83,21 @@ func buildForecast(hours, days forecastArrays, offset int) (*weatherForecast, er
 		if low < -100 || high > 70 || low > high || code < 0 || code > 99 {
 			continue
 		}
-		f.Days = append(f.Days, forecastDay{t, int(math.Round(low * 10)), int(math.Round(high * 10)), code, probability(days.DailyRain, i)})
+		day := forecastDay{When: t, Low: int(math.Round(low * 10)), High: int(math.Round(high * 10)), Code: code, Rain: probability(days.DailyRain, i)}
+		if i < len(days.Sunrise) && i < len(days.Sunset) && days.Sunrise[i] != nil && days.Sunset[i] != nil {
+			day.Sunrise, day.Sunset = *days.Sunrise[i], *days.Sunset[i]
+			if !day.hasSolar() {
+				day.Sunrise, day.Sunset = 0, 0
+			}
+		}
+		f.Days = append(f.Days, day)
 	}
 	if len(f.Hours) == 0 || len(f.Days) == 0 {
 		return nil, errors.New("forecast data unavailable")
 	}
 	return f, nil
 }
-func (f *weatherForecast) text() string {
+func (f *weatherForecast) text(solar bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "FWE1 %d %d\n", f.Saved, f.Offset)
 	for _, h := range f.Hours {
@@ -80,6 +105,9 @@ func (f *weatherForecast) text() string {
 	}
 	for _, d := range f.Days {
 		fmt.Fprintf(&b, "D %d %d %d %d %d\n", d.When, d.Low, d.High, d.Code, d.Rain)
+		if solar && d.hasSolar() {
+			fmt.Fprintf(&b, "S %d %d %d\n", d.When, d.Sunrise, d.Sunset)
+		}
 	}
 	return b.String()
 }
@@ -111,7 +139,16 @@ func registerForecast(mux *http.ServeMux, b *Broker, token string) {
 				return
 			}
 		}
-		if e := b.uploadPayload([]byte(f.text()), 2); e != nil {
+		includeSolar := false
+		if f.hasSolar() {
+			var status struct {
+				Supported bool `json:"horizon_solar_supported"`
+			}
+			if raw, err := b.call("status"); err == nil && json.Unmarshal([]byte(raw), &status) == nil {
+				includeSolar = status.Supported
+			}
+		}
+		if e := b.uploadPayload([]byte(f.text(includeSolar)), 2); e != nil {
 			http.Error(w, "forecast transfer failed", 502)
 			return
 		}
