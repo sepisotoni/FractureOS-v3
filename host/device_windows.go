@@ -23,9 +23,9 @@ func platformDeviceUpdate(address string, output io.Writer) error {
 }
 
 func deviceManagementWithIO(ctx context.Context, args []string, stdout, stderr io.Writer, stdin io.Reader) error {
-	usbTrial := len(args) == 3 && args[0] == "usb-trial" && releaseChannel == "developer"
+	usbTrial := len(args) == 4 && args[0] == "usb-trial" && releaseChannel == "developer"
 	if usbTrial {
-		if _, _, err := parseExperimentalUSBIDs(args[1:]); err != nil {
+		if _, _, err := parseExperimentalUSBIDs(args[1:3]); err != nil {
 			return err
 		}
 	} else if len(args) != 1 || (args[0] != "install" && args[0] != "restore" && args[0] != "card-setup") {
@@ -35,7 +35,11 @@ func deviceManagementWithIO(ctx context.Context, args []string, stdout, stderr i
 	if err != nil {
 		return err
 	}
-	return runDeviceTool(ctx, args, c.Device, stdout, stderr, stdin)
+	address := c.Device
+	if usbTrial {
+		address = args[3] // the dashboard may use a different config from the standalone hub
+	}
+	return runDeviceTool(ctx, args, address, stdout, stderr, stdin)
 }
 
 func runDeviceTool(ctx context.Context, args []string, address string, stdout, stderr io.Writer, stdin io.Reader) error {

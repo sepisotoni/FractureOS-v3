@@ -1365,6 +1365,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					return "Paired hub found. Review the address and save the connection.", nil
 				})
 			case 4072:
+				address := c.Device
 				vendor, product, err := parseExperimentalUSBIDs([]string{strings.TrimSpace(get(4070)), strings.TrimSpace(get(4071))})
 				async(func() (string, error) {
 					if err != nil {
@@ -1376,7 +1377,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 					// Open a console for the staging tool's confirmation and progress.
 					cmd := exec.Command(filepath.Join(filepath.Dir(exe), "fracture-hub.exe"),
-						"device", "usb-trial", fmt.Sprintf("0x%04x", vendor), fmt.Sprintf("0x%04x", product))
+						"device", "usb-trial", fmt.Sprintf("0x%04x", vendor), fmt.Sprintf("0x%04x", product), address)
 					cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x10}
 					if err := cmd.Start(); err != nil {
 						return "", err

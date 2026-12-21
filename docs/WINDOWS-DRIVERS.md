@@ -6,6 +6,12 @@
 | Virtual audio endpoint | The companion can capture the default playback endpoint or an installed output through WASAPI. A separate [x64 virtual speaker driver](../drivers/audio/README.md) passed native build and timing checks. The FractureAudio test signature failed the kernel policy check. Its installation and playback are untested. A signed virtual cable can also provide an app-specific route. |
 | Direct USB | The normal device link uses CDC ECM at `0525:a4a1`. The experimental WinUSB path supports interactive desktop trials. Dashboard integration and release USB identity remain open. |
 
+## Bundled Windows drivers in the dashboard follow-up
+
+**Forwarding → Screen → Existing second display** offers the bundled signed Virtual Display Driver from VirtualDrivers. Use Display settings to enter Extend mode, then refresh the list. The companion's own Fracture display adapter remains available when Windows detects it. **Forwarding → Audio** includes the original VB-CABLE Pack 46 installer from VB-Audio Software. VB-CABLE is donationware and contributions are welcome. Both installers request administrator consent separately from the companion. The test FractureAudio build stays in development. [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/tag/26.12.3) · [VB-Audio](https://www.vb-cable.com/)
+
+The developer edition can select **WinUSB (experimental)** under Connection. The TomTom must first run the matching timed gadget trial. The Microsoft descriptors let Windows select the inbox WinUSB driver. The Windows companion and portable kit use the same USB IDs explicitly. [Developer beta setup](DEVELOPER-BETA.md#raw-usb-trial)
+
 ## Extended desktop
 
 The adapter starts without an attached monitor. A client in the active local console session opens the device interface and requests monitor arrival. Windows then sees a `TomTom ONE v6` target with a single advertised mode of 640×480 at 60 Hz. In **Settings → System → Display**, choose **Extend desktop to this display** for the TomTom target if Windows has selected a different topology. Try 100% scale and landscape orientation for the initial test. Windows owns the choice of primary display and placement. The 320×240 panel resolution is the frame handoff size. Windows support for a native 320×240 desktop mode has yet to be validated. [Microsoft IddCx model](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/indirect-display-driver-model-overview)
@@ -89,7 +95,7 @@ Run `go test -mod=readonly ./host -run 'TestDisplayDriverToMirror|TestDisplayFra
 
 ### Testing extended desktop over raw USB
 
-[The hardware test](../host/extended_display_usb_windows_test.go) requires the FractureOS display adapter, an unlocked Windows console and one active primary monitor. It creates a temporary second desktop and checks every pixel against each expected solid color before sending. It never sends an unmatched desktop frame. The [hardware results](RELEASE-VALIDATION.md#extended-display-over-raw-usb) cover the test client and device receiver. The usual installer still omits the adapter.
+[The hardware test](../host/extended_display_usb_windows_test.go) requires the FractureOS display adapter, an unlocked Windows console and one active primary monitor. It creates a temporary second desktop and checks every pixel against each expected solid color before sending. It never sends an unmatched desktop frame. The [hardware results](RELEASE-VALIDATION.md#extended-display-over-raw-usb) cover the test client and device receiver. The companion’s Fracture adapter used by this test still needs its own trusted driver package.
 
 Set `FRACTURE_TEST_DISPLAY_USB` for the test process and run `go test -mod=readonly ./host -count=1 -run '^TestExtendedDisplayUSB$' -v`. Use `local` for the Windows fixture only, `direct` for the private WinUSB gadget, or `bridge` with the authenticated [lab bridge](../drivers/usb/lab_bridge.py) on loopback port 34719 and its 32-byte token hex-encoded in `FRACTURE_USB_BRIDGE_TOKEN`. The two USB modes require a timed test gadget with the mirror port enabled. The [private launcher](../drivers/usb/run-test-gadget.sh) accepts `--display` after its staging directory to select loopback port 18747 in place of audio port 18745. Normal startup does not expose this interface.
 
