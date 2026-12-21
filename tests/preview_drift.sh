@@ -20,7 +20,7 @@ PY
 fail=0
 for scenario in "none:" "wallpaper:$work/wp.rgb"; do
   name=${scenario%%:*}; wp=${scenario#*:}
-  for fixture in aqua neon sunset neon-studio settings; do
+  for fixture in aqua neon sunset horizon neon-studio settings; do
     face=${fixture%-studio}
     if [ "$fixture" = settings ]; then
       [ -z "$wp" ] || continue

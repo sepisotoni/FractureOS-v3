@@ -17,7 +17,7 @@ const (
 )
 
 // rawUSBSession is an experimental, bounded client-side multiplexer. It has
-// been tested with WinUSB but is not yet used by the application.
+// been tested with WinUSB and is available through the experimental hub.
 type rawUSBSession struct {
 	link       io.ReadWriteCloser
 	writer     rawUSBPacketWriter
@@ -36,17 +36,18 @@ type rawUSBSession struct {
 }
 
 type rawUSBStream struct {
-	session *rawUSBSession
-	id      uint16
-	mu      sync.Mutex
-	notify  chan struct{}
-	opened  bool
-	closed  bool
-	remote  bool
-	err     error
-	buffer  []byte
-	send    uint32
-	receive uint32
+	session  *rawUSBSession
+	id       uint16
+	mu       sync.Mutex
+	notify   chan struct{}
+	wireGate chan struct{}
+	opened   bool
+	closed   bool
+	remote   bool
+	err      error
+	buffer   []byte
+	send     uint32
+	receive  uint32
 }
 
 func newRawUSBSession(link io.ReadWriteCloser) *rawUSBSession {
@@ -121,7 +122,7 @@ func (s *rawUSBSession) Close() error {
 	return nil
 }
 
-func (s *rawUSBSession) sendFrame(ctx context.Context, frame rawUSBFrame) error {
+func (s *rawUSBSession) acquireSender(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -129,14 +130,31 @@ func (s *rawUSBSession) sendFrame(ctx context.Context, frame rawUSBFrame) error 
 		return io.ErrClosedPipe
 	case <-s.sendLock:
 	}
-	defer func() { s.sendLock <- struct{}{} }()
+	// Cancellation and an available sender can become ready together.
+	if err := ctx.Err(); err != nil {
+		s.releaseSender()
+		return err
+	}
 	select {
-	case <-ctx.Done():
-		return ctx.Err()
 	case <-s.done:
+		s.releaseSender()
 		return io.ErrClosedPipe
 	default:
+		return nil
 	}
+}
+
+func (s *rawUSBSession) releaseSender() { s.sendLock <- struct{}{} }
+
+func (s *rawUSBSession) sendFrame(ctx context.Context, frame rawUSBFrame) error {
+	if err := s.acquireSender(ctx); err != nil {
+		return err
+	}
+	defer s.releaseSender()
+	return s.writeFrameLocked(ctx, frame, s.writer)
+}
+
+func (s *rawUSBSession) writeFrameLocked(ctx context.Context, frame rawUSBFrame, writer rawUSBPacketWriter) error {
 	// Once any part of a frame may have reached the peer, a cancelled write
 	// cannot safely leave the session open. Closing the link also gives the
 	// transport a chance to interrupt a blocked endpoint write.
@@ -151,7 +169,7 @@ func (s *rawUSBSession) sendFrame(ctx context.Context, frame rawUSBFrame) error 
 			s.shutdown(ctx.Err())
 		}
 	})
-	err := writeRawUSBFrame(s.writer, frame)
+	err := writeRawUSBFrame(writer, frame)
 	writeMu.Lock()
 	writing = false
 	cancelErr := ctx.Err()
@@ -194,7 +212,8 @@ func (s *rawUSBSession) Open(ctx context.Context, port uint16) (*rawUSBStream, e
 	}
 	id := uint16(s.nextID)
 	s.nextID += 2
-	stream := &rawUSBStream{session: s, id: id, notify: make(chan struct{}, 1), buffer: make([]byte, 0, rawUSBWindow)}
+	stream := &rawUSBStream{session: s, id: id, notify: make(chan struct{}), wireGate: make(chan struct{}, 1), buffer: make([]byte, 0, rawUSBWindow)}
+	stream.wireGate <- struct{}{}
 	s.streams[id] = stream
 	s.mu.Unlock()
 	var payload [2]byte
@@ -205,7 +224,7 @@ func (s *rawUSBSession) Open(ctx context.Context, port uint16) (*rawUSBStream, e
 	}
 	for {
 		stream.mu.Lock()
-		opened, err := stream.opened, stream.err
+		opened, err, notify := stream.opened, stream.err, stream.notify
 		stream.mu.Unlock()
 		if err != nil {
 			stream.forget()
@@ -224,7 +243,7 @@ func (s *rawUSBSession) Open(ctx context.Context, port uint16) (*rawUSBStream, e
 		case <-s.done:
 			stream.forget()
 			return nil, io.ErrClosedPipe
-		case <-stream.notify:
+		case <-notify:
 		}
 	}
 }
@@ -292,10 +311,10 @@ func (s *rawUSBSession) readLoop() {
 }
 
 func (s *rawUSBStream) signal() {
-	select {
-	case s.notify <- struct{}{}:
-	default:
-	}
+	// Called with mu held. Every waiter must recheck its own predicate: a
+	// credit update cannot be consumed by an unrelated blocked reader.
+	close(s.notify)
+	s.notify = make(chan struct{})
 }
 
 func (s *rawUSBStream) forget() {
@@ -303,6 +322,19 @@ func (s *rawUSBStream) forget() {
 	delete(s.session.streams, s.id)
 	s.session.mu.Unlock()
 }
+
+func (s *rawUSBStream) acquireWire(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.session.done:
+		return io.ErrClosedPipe
+	case <-s.wireGate:
+		return nil
+	}
+}
+
+func (s *rawUSBStream) releaseWire() { s.wireGate <- struct{}{} }
 
 func (s *rawUSBStream) receiveFrame(frame rawUSBFrame) error {
 	s.mu.Lock()
@@ -351,20 +383,23 @@ func (s *rawUSBStream) Read(ctx context.Context, out []byte) (int, error) {
 	for {
 		s.mu.Lock()
 		if len(s.buffer) > 0 {
-			n := copy(out, s.buffer)
-			copy(s.buffer, s.buffer[n:])
-			s.buffer = s.buffer[:len(s.buffer)-n]
-			s.receive += uint32(n)
-			remote := s.remote
-			s.mu.Unlock()
-			if !remote {
-				var credit [4]byte
-				binary.LittleEndian.PutUint32(credit[:], uint32(n))
-				if err := s.session.sendFrame(ctx, rawUSBFrame{Kind: rawUSBCredit, Stream: s.id, Payload: credit[:]}); err != nil {
-					s.session.shutdown(err)
-				}
+			// No credit is owed after termination. Drain final data even
+			// when the link is gone or the caller canceled the wire wait.
+			if s.closed || s.remote || s.err != nil {
+				n := s.consumeLocked(out)
+				s.mu.Unlock()
+				return n, nil
 			}
-			return n, nil
+			s.mu.Unlock()
+			if err := s.acquireWire(ctx); err != nil {
+				return 0, err
+			}
+			n, err := s.readBuffered(ctx, out)
+			s.releaseWire()
+			if n != 0 || err != nil {
+				return n, err
+			}
+			continue // Another reader drained the buffer.
 		}
 		if s.err != nil || s.closed || s.remote {
 			err := s.err
@@ -374,18 +409,63 @@ func (s *rawUSBStream) Read(ctx context.Context, out []byte) (int, error) {
 			s.mu.Unlock()
 			return 0, err
 		}
+		notify := s.notify
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return 0, ctx.Err()
 		case <-s.session.done:
 			return 0, io.ErrClosedPipe
-		case <-s.notify:
+		case <-notify:
 		}
 	}
 }
 
+func (s *rawUSBStream) consumeLocked(out []byte) int {
+	n := copy(out, s.buffer)
+	copy(s.buffer, s.buffer[n:])
+	s.buffer = s.buffer[:len(s.buffer)-n]
+	s.receive += uint32(n)
+	return n
+}
+
+// Hold the stream gate throughout. Before consuming bytes, reserve the
+// session writer for their credit. A canceled wait can then leave both the
+// data and window untouched, even if another stream is using the link.
+func (s *rawUSBStream) readBuffered(ctx context.Context, out []byte) (int, error) {
+	s.mu.Lock()
+	if len(s.buffer) == 0 {
+		s.mu.Unlock()
+		return 0, nil
+	}
+	if !s.closed && !s.remote && s.err == nil {
+		s.mu.Unlock()
+		if err := s.session.acquireSender(ctx); err != nil {
+			return 0, err
+		}
+		defer s.session.releaseSender()
+		s.mu.Lock()
+	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return 0, err
+	}
+	n := s.consumeLocked(out)
+	closed := s.closed || s.remote || s.err != nil
+	s.mu.Unlock()
+	if closed {
+		return n, nil
+	}
+	var credit [4]byte
+	binary.LittleEndian.PutUint32(credit[:], uint32(n))
+	return n, s.session.writeFrameLocked(ctx, rawUSBFrame{Kind: rawUSBCredit, Stream: s.id, Payload: credit[:]}, s.session.writer)
+}
+
 func (s *rawUSBStream) Write(ctx context.Context, data []byte) (int, error) {
+	return s.write(ctx, data, s.session.writer)
+}
+
+func (s *rawUSBStream) write(ctx context.Context, data []byte, writer rawUSBPacketWriter) (int, error) {
 	written := 0
 	for len(data) > 0 {
 		s.mu.Lock()
@@ -397,28 +477,61 @@ func (s *rawUSBStream) Write(ctx context.Context, data []byte) (int, error) {
 			s.mu.Unlock()
 			return written, err
 		}
-		n := min(len(data), rawUSBMaxPayload, int(s.send))
-		if n > 0 {
-			s.send -= uint32(n)
+		if s.send > 0 {
 			s.mu.Unlock()
-			if err := s.session.sendFrame(ctx, rawUSBFrame{Kind: rawUSBData, Stream: s.id, Payload: data[:n]}); err != nil {
-				s.session.shutdown(err)
+			// Serialize each stream's data and credit frames against Close.
+			// Close can still interrupt a writer waiting for credit.
+			if err := s.acquireWire(ctx); err != nil {
+				return written, err
+			}
+			n, err := s.writeChunk(ctx, data, writer)
+			s.releaseWire()
+			if err != nil {
 				return written, err
 			}
 			written += n
 			data = data[n:]
 			continue
 		}
+		notify := s.notify
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return written, ctx.Err()
 		case <-s.session.done:
 			return written, io.ErrClosedPipe
-		case <-s.notify:
+		case <-notify:
 		}
 	}
 	return written, nil
+}
+
+// Only spend credit after obtaining the shared sender. Canceling in the
+// queue cannot leave a partial frame, so the other streams can keep going.
+func (s *rawUSBStream) writeChunk(ctx context.Context, data []byte, writer rawUSBPacketWriter) (int, error) {
+	if err := s.session.acquireSender(ctx); err != nil {
+		return 0, err
+	}
+	defer s.session.releaseSender()
+	s.mu.Lock()
+	if s.err != nil || s.closed || s.remote {
+		err := s.err
+		if err == nil {
+			err = io.ErrClosedPipe
+		}
+		s.mu.Unlock()
+		return 0, err
+	}
+	n := min(len(data), rawUSBMaxPayload, int(s.send))
+	s.send -= uint32(n)
+	s.mu.Unlock()
+	if n == 0 {
+		return 0, nil
+	}
+	if err := s.session.writeFrameLocked(ctx, rawUSBFrame{Kind: rawUSBData, Stream: s.id, Payload: data[:n]}, writer); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 func (s *rawUSBStream) Close(ctx context.Context) error {
@@ -431,6 +544,11 @@ func (s *rawUSBStream) Close(ctx context.Context) error {
 	s.signal()
 	s.mu.Unlock()
 	s.forget()
+	if err := s.acquireWire(ctx); err != nil {
+		s.session.shutdown(err)
+		return err
+	}
+	defer s.releaseWire()
 	err := s.session.sendFrame(ctx, rawUSBFrame{Kind: rawUSBClose, Stream: s.id})
 	if err != nil {
 		s.session.shutdown(err)

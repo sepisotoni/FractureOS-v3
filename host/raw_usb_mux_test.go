@@ -12,6 +12,27 @@ import (
 	"time"
 )
 
+func TestRawUSBStreamStateChangeWakesAllWaiters(t *testing.T) {
+	stream := &rawUSBStream{notify: make(chan struct{}), opened: true, send: rawUSBWindow - 1}
+	stream.mu.Lock()
+	readerWake, writerWake := stream.notify, stream.notify
+	stream.mu.Unlock()
+	var credit [4]byte
+	binary.LittleEndian.PutUint32(credit[:], 1)
+	if err := stream.receiveFrame(rawUSBFrame{Kind: rawUSBCredit, Payload: credit[:]}); err != nil {
+		t.Fatal(err)
+	}
+	// Both independent waiters must observe the change. A reader can wake
+	// and recheck its empty buffer without consuming the writer's wakeup.
+	for _, wake := range []<-chan struct{}{readerWake, writerWake} {
+		select {
+		case <-wake:
+		case <-time.After(time.Second):
+			t.Fatal("state change left a concurrent waiter asleep")
+		}
+	}
+}
+
 func TestRawUSBMultiplexerConcurrentStreamsAndCredit(t *testing.T) {
 	client, device := net.Pipe()
 	session := newRawUSBSession(client)

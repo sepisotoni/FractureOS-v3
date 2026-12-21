@@ -1,10 +1,29 @@
 # Experimental raw USB investigation
 
-This directory contains experimental GadgetFS patches, a raw USB echo prototype, a multiplexed stream prototype and offline tests. These are not yet integrated into the FractureOS application or installed on the device. Keep the existing Linux Ethernet recovery path available for any
-future hardware experiment.
+This directory contains experimental GadgetFS patches, a raw USB echo prototype, a multiplexed stream prototype and offline tests. The development host includes an explicitly invoked experimental Windows hub path and a broker for multiplexed application traffic. It is not the normal application startup or a production-installed device service. Keep the existing Linux Ethernet recovery path available for any future hardware experiment. See [protocol and physical test limits](PROTOCOL.md).
 
-Run `python3 drivers/usb/test_descriptors.py` from the repository root. The
-fixture checks the GadgetFS initialization layout: native-order zero tag,
+## Direct desktop preview on Windows
+
+The development command `fracture extend-usb-experimental VENDOR_ID PRODUCT_ID` shares a new desktop using the [Fracture display adapter](../../docs/WINDOWS-DRIVERS.md). Supply the two IDs of the private fixture explicitly. The command requires one active Windows monitor, an unlocked desktop and the temporary GadgetFS multiplexer with the display port enabled. Stop any existing dashboard share or experimental USB hub first.
+
+RGB565 is the default and matches the normal Windows extension through the Linux hub. Append `--compact` to use RGB332. It cuts the pixel payload in half and reduces the palette from 65,536 to 256 colors. Both modes use 320×240 pixels and skip unchanged tiles.
+
+The command waits up to 30 seconds for USB readiness. It checks for a single secondary 640×480 monitor and sends only the virtual adapter's frames. Move a window with **Win + Shift + Right Arrow** if the desktop is on the right. Press **Ctrl+C** to stop. A disconnect ends the share. Starting it again requires another explicit invocation.
+
+This mode bypasses the Linux hub and does not install a driver or switch the TomTom out of USB Ethernet. The normal dashboard can use the same adapter through the Linux hub. See [physical test results](../../docs/RELEASE-VALIDATION.md#screen-transfer-timing).
+
+## Local checks
+
+Run these from the repository root on Linux with Python 3, Go and a C compiler. They exercise the frame codecs, simulated endpoints, shutdown, file staging and concurrent traffic without swapping USB drivers.
+
+```sh
+python3 -m unittest discover -s drivers/usb
+go test -mod=readonly -race ./host -run RawUSB
+```
+
+## Descriptors and controller
+
+The [descriptor test](test_descriptors.py) checks the GadgetFS initialization layout: native-order zero tag,
 32-byte full-speed configuration, one vendor-specific interface, bulk OUT
 `0x01` and IN `0x82` at 64 bytes, and an 18-byte device descriptor with an
 8-byte control endpoint. It deliberately uses placeholder VID/PID 0000:0000;
@@ -29,8 +48,7 @@ local OpenTom source tree. They do not establish runtime behavior.
   `1407`, `1480`). Earlier requests therefore stall. SET_CONFIGURATION signals
   the completion after the setup call (`s3c24xx_udc.c:1542`), even if that
   setup failed. The completion is allocated after the controller and IRQ are
-  enabled, so timing and reconnect handling need review. The actual Windows
-  request order and whether it recovers from an early stall are untested.
+  enabled, so timing and reconnect handling need review. These source observations alone do not establish the Windows request order or recovery from an early stall.
 - The filesystem's endpoint files default to uid 0, gid 0, mode 0600;
   `default_uid`, `default_gid` and `default_perm` are module parameters
   (`inode.c:1945`). Access must be deliberately restricted to the gadget
@@ -41,25 +59,24 @@ local OpenTom source tree. They do not establish runtime behavior.
   (`inode.c:750`). Its OUT reads can complete at short packets and the UDC
   discards excess bytes on overflow (`s3c24xx_udc.c:510`); a future protocol
   must handle partial transfers and bounded reassembly explicitly. Endpoint
-  setup, flow control, zero-length packets and reconnect remain untested.
+  setup, flow control, zero-length packets and reconnect require separate runtime verification.
 
 The experimental [Microsoft OS 1.0 descriptor model](ms_os_descriptors.py)
 provides a WinUSB compatible ID and an interface GUID. Run
 `python3 drivers/usb/test_ms_os_descriptors.py` for the offline request and
-length checks. Corresponding descriptors are present in the experimental echo
-gadget below, but have not been observed by Windows. The fixture uses no device
+length checks. Corresponding descriptors are present in the experimental echo gadget below; later physical tests observed WinUSB binding. The fixture uses no device
 VID/PID and does not install or bind a driver.
 
 The descriptor request fields and WinUSB binding follow the
 [Microsoft WinUSB device guidance](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/automatic-installation-of-winusb).
 
-The proposed [framed transport](PROTOCOL.md) has matching Go and ARM C header codecs. It is not yet connected to the USB gadget or the application.
-
-
+The experimental [framed transport](PROTOCOL.md) has Go and ARM C implementations connected to a temporary gadget and explicitly invoked experimental host path. The protocol guide records subsequent application traffic and reconnect trials.
 
 ## Echo prototype
 
-The prototype has a Linux GadgetFS side and a Windows WinUSB probe. It is designed to exchange small test packets, so it does not forward FractureOS commands, audio or display frames.
+The observations below describe individual experiments in order; limits stated for one trial do not preclude later tests.
+
+The original echo mode exchanges small test packets between GadgetFS and a Windows WinUSB probe. The later multiplexed mode in the same program forwards application traffic.
 
 - [echo_descriptors.c](echo_descriptors.c) supplies the full-speed interface and Microsoft OS 1.0 descriptors. The device and interface property requests accept device and interface recipients. A test compares the compiled C responses with the independently parsed Python model.
 - [echo_gadget.c](echo_gadget.c) waits for connection before configuring the endpoints. The archived GadgetFS returns zero on a successful endpoint-configuration write, and its deferred configuration path leaves the original file operations in place. The prototype accounts for those behaviors. Its 64-byte worker echoes one transfer at a time. It exits on disconnect and must be restarted for a new session.

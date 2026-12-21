@@ -114,6 +114,7 @@ static int cpu=-1,ram=-1,disk_usage=-1,cpu_temp=-1000,temp_pc=0,net_down=-1,net_
 static double timer_end=0,watch_start=0,watch_elapsed=0,stats_at=0,temp_at=0,menu_activity=0,touch_at=0,tap_due=0,power_due=0;
 static unsigned int last_button=0;
 static time_t wall_override=0;
+static unsigned int wall_override_usec=0;
 
 
 /* Five-column fallback glyphs, available if the UI atlas is missing. */
@@ -183,7 +184,8 @@ static void clock_background(uint16_t bg,int height){
 }
 #include "themes.h"
 #include "faces.h"
-static void localtime_now(struct tm *out){time_t t=(wall_override?wall_override:time(NULL))+cfg.offset*60;struct tm *v=gmtime(&t);if(v)*out=*v;else memset(out,0,sizeof *out);}
+static void localtime_at(struct tm *out,time_t epoch){time_t t=epoch+cfg.offset*60;struct tm *v=gmtime(&t);if(v)*out=*v;else memset(out,0,sizeof *out);}
+static void localtime_now(struct tm *out){localtime_at(out,wall_override?wall_override:time(NULL));}
 /* Quiet hours use the TomTom's configured local offset, including offline. */
 static int quiet_schedule_active(const struct tm *clock){
  int minute=clock->tm_hour*60+clock->tm_min;
@@ -258,6 +260,7 @@ static void brightness(void){
 #include "weather.h"
 #include "media.h"
 #include "face_widgets.h"
+#include "horizon.h"
 #ifndef FRACTURE_RENDER_ONLY
 #include "agenda.h"
 #include "forecast.h"
@@ -272,16 +275,22 @@ static void brightness(void){
 static void power_draw(void){}
 static int notice_overlay_allowed(void){return 1;}
 #endif
-static void render(void){char s[64];int height;struct tm t;uint16_t bg,fg,muted,accent;
- localtime_now(&t);
+static void render(void){char s[64];int height,horizon_home=!menu&&!alert&&horizon_enabled();struct tm t;uint16_t bg,fg,muted,accent;
+ unsigned int phase=0;
+ if(horizon_home)phase=horizon_clock(&t);
+ else localtime_now(&t);
  appearance_apply(t.tm_hour);
 #ifndef FRACTURE_RENDER_ONLY
  if(mirror_frame&&!alert){mirror_draw();power_draw();return;}
 #endif
+ if(horizon_home&&t.tm_year>=120){horizon_draw(&t,phase);power_draw();return;}
  bg=theme_color(theme.background);fg=theme_color(theme.foreground);muted=theme_color(theme.muted);accent=theme_color(theme.accent);if(effective_profile()==2&&!menu)rect(0,0,W,H,bg);else wallpaper_bg(bg);
  if(alert){center(50,alert==2?"DAILY ALARM":"TIME IS UP",3,accent);center(130,"TAP TO DISMISS",2,fg);center(200,"SILENT VISUAL ALERT",1,muted);power_draw();return;}
 #ifndef FRACTURE_RENDER_ONLY
  if(menu){navigation_draw();if(notice_live()&&notice_overlay_allowed())notice_draw(H-96);power_draw();return;}
+#endif
+#ifndef FRACTURE_RENDER_ONLY
+ horizon_release();
 #endif
  height=H-status_height();
  if(face_ready&&t.tm_year>=120){if(height==H)face_draw(&t);else face_draw_height(&t,height);}
@@ -578,7 +587,7 @@ static void inputs(double now){struct input_event e;ssize_t n;
  if(tap_due&&now>=tap_due){tap_due=0;event("tap");}
  power_poll(now);
  if(power_due&&now>=power_due){power_due=0;event("power");}}
-static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];double start=mono(),last_tick=-1;int count,client,last_bedside=-1,last_mute=-1;char line[CONTROL_LINE_SIZE],reply[20000];FILE *pid;struct tm t;
+static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];double start=mono(),last_tick=-1;int count,client,last_bedside=-1,last_mute=-1,last_horizon_frame=-1;char line[CONTROL_LINE_SIZE],reply[20000];FILE *pid;struct tm t;
  lockfd=open("/tmp/fracture-v3.lock",O_CREAT|O_RDWR,0600);if(lockfd<0||flock(lockfd,LOCK_EX|LOCK_NB)){fprintf(stderr,"Already running\n");return 1;}
  if(framebuffer()){perror("framebuffer");return 1;}listener=socket(AF_UNIX,SOCK_STREAM,0);if(listener<0)return 1;memset(&addr,0,sizeof addr);addr.sun_family=AF_UNIX;strcpy(addr.sun_path,SOCK);unlink(SOCK);umask(077);
  if(bind(listener,(struct sockaddr*)&addr,sizeof addr)||listen(listener,4)){perror("control socket");return 1;}
@@ -603,6 +612,10 @@ static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];do
   if(mirror_busy())mirror_release();
  }
  if(mirror_busy())mirror_step(now);
+ if(!menu&&!alert&&!startup_at&&!mirror_busy()&&horizon_enabled()){
+  unsigned int phase=horizon_clock(&t);
+  if(t.tm_year>=120&&(int)phase!=last_horizon_frame){last_horizon_frame=(int)phase;dirty=1;}
+ }else last_horizon_frame=-1;
  {double tick=(timer_end||watch_start||(cfg.profile==1&&!last_bedside)||menu==PAGE_PLAYER||menu==PAGE_GPS||(face_ready&&!menu&&!alert&&(face.show_seconds||(face.colon&&face.blink&&!(face.hour_only&&t.tm_min==0)))))?(double)time(NULL):(double)(time(NULL)/60);if(tick!=last_tick){dirty=1;last_tick=tick;}}
  if(gps_wanted||gps_pid>0||gps_fix.at)gps_step(now);
  if(hub_pending||hub_state_at)hub_settings_tick(now);
@@ -614,7 +627,7 @@ static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];do
 #ifdef __arm__
  if(light>=0&&old_light>=0)ioctl(light,IOW_BACKLIGHT_UPDATE,old_light);
 #endif
- audio_stop();gps_shutdown();mirror_release();if(power_regs)munmap((void*)power_regs,4096);lyrics_release();media_release_art();notice_release_art();notice_icons_clear();forecast_release();preview_cancel();wallpaper_gallery_release();wallpaper_release();if(mapped)munmap(mapped,mapped_size);if(fb>=0)close(fb);if(input>=0)close(input);if(gpio>=0)close(gpio);if(light>=0)close(light);close(listener);unlink(SOCK);unlink("/tmp/fracture-v3.pid");close(lockfd);return 0;}
+ audio_stop();gps_shutdown();mirror_release();if(power_regs)munmap((void*)power_regs,4096);lyrics_release();media_release_art();notice_release_art();notice_icons_clear();forecast_release();preview_cancel();wallpaper_gallery_release();horizon_release();wallpaper_release();if(mapped)munmap(mapped,mapped_size);if(fb>=0)close(fb);if(input>=0)close(input);if(gpio>=0)close(gpio);if(light>=0)close(light);close(listener);unlink(SOCK);unlink("/tmp/fracture-v3.pid");close(lockfd);return 0;}
 int main(int argc,char **argv){int i,seconds=0;char asset_directory[640];const char *preview=NULL,*snapshot=NULL,*slash=strrchr(argv[0],'/');
  if(slash){snprintf(asset_directory,sizeof asset_directory,"%.*s/faces",(int)(slash-argv[0]),argv[0]);assets_path=asset_directory;}
  if(argc>1&&!strcmp(argv[1],"ctl")){alarm(5);return control(argc-2,argv+2);}

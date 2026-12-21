@@ -1,6 +1,21 @@
 # Experimental raw USB transport
 
-The WinUSB echo test establishes bulk transfers only. The production transport is not wired into FractureOS. This document and the accompanying header codecs describe a proposed protocol to support simultaneous commands, audio and video without putting unbounded queues on the TomTom.
+The development host and temporary device gadget implement an experimental multiplexed WinUSB path for commands, audio, screen frames and file transfers. It requires explicit invocation and is not wired into normal application startup or a production device service. Physical trials include concurrent traffic and reconnects, with important reliability and performance limits described below. The protocol uses bounded queues on the TomTom.
+
+## What crosses the cable
+
+In the everyday setup, USB presents an Ethernet interface. The hub connects to the TomTom's TCP port 23 and uses Telnet to run device commands. For the experimental route, Windows WinUSB sends frames directly to GadgetFS over two bulk endpoints. The [device multiplexer](transport_mux.c) opens only configured local ports. The [command stream](../../host/raw_usb_file.go) still goes to port 23 and uses the [same Telnet login and commands](../../host/telnet.go). The cable no longer needs an IP interface. Telnet access remains privileged.
+
+| Stream | Default local port | Data |
+| --- | ---: | --- |
+| Commands | 23 | Telnet shell and FractureOS control commands |
+| Audio | 18745 | Token handshake and PCM frames |
+| File upload | 18746 | Staged payload, readback and commit |
+| Screen sharing | 18747 | Token handshake, frames and optional display acknowledgements |
+
+The temporary launcher can enable a subset of these ports. File transfer also needs the file service. A new host resets the session and checks status before serving requests. Lost user actions are never replayed automatically.
+
+## Wire format
 
 Each frame has a 12-byte header followed by at most 2,048 payload bytes. All multibyte integers are little-endian. Header bytes are `FUSB`, protocol version `1`, a one-byte type, a two-byte stream ID and a four-byte payload length. Stream ID zero is reserved for connection-wide messages. Invalid headers or truncated frames terminate the connection; a receiver must validate the length before allocating or buffering a payload.
 
@@ -16,6 +31,22 @@ Each frame has a 12-byte header followed by at most 2,048 payload bytes. All mul
 | Reset / reset accepted | 9 / 10 | Zero | Four-byte nonce |
 
 The experimental multiplexers limit a session to eight streams and start each direction with 8,192 bytes of credit after an open is accepted. Sending data spends credit; consuming received bytes returns credit. A zero or excessive credit, data beyond the receive window, or an invalid future stream ID closes the session. Stream IDs are not reused within a session. If opening a stream times out, the Go client closes the session so the peer cannot retain an orphan. Closing a stream currently ends both directions. The C bridge accepts only locally configured target ports. Scheduling audio and commands fairly with video and reliable disconnect handling require further work.
+
+In unreleased development, the Go multiplexer now broadcasts stream state changes to all waiters and orders each stream's data and credit against its close frame. The prior shared wakeup could strand a reader or writer, and a close could overtake data reserved by a concurrent writer; regression fixtures exercise both cases. These defects have not been shown to cause a prior physical failure. The dedicated GadgetFS mux subprocess also has an opt-in five-second watchdog around each outgoing frame, reset and worker teardown, with native fixtures for blocked output and ordinary idle/reset. An ARM test build passed, but hardware recovery and an uninterruptible kernel wait remain unproven; the separate outer launcher watchdog is still required.
+
+The host drains data queued before a remote close without sending credit. Cancellation while waiting for the stream or session writer preserves queued data and credit. Once a frame can be partially written, cancellation still closes the link. The gadget serializes output and stops further writes after a failure. Its process watchdog stays armed if output fails while the input thread is idle. The watchdog leaves ordinary idle reads alone.
+
+After mirror authentication, the Windows screen sink can submit a mux payload of up to 2,048 bytes in one [WinUsb_WritePipe](https://learn.microsoft.com/en-us/windows/win32/api/winusb/nf-winusb-winusb_writepipe) call. The USB stack handles the 64-byte packets. Frame headers, authentication, commands, audio and file transfers retain packet-sized writes. A short transfer fails the session since replay could corrupt frame boundaries. See [hardware measurements](../../docs/RELEASE-VALIDATION.md#screen-transfer-timing).
+
+The gadget reads complete 64-byte multiples of a known payload directly into its destination buffer. A one-packet buffer preserves any surplus spanning a header or tail. The loopback screen connection requests TCP_NODELAY. These changes leave the wire format and credit window unchanged.
+
+The [direct Windows preview](README.md#direct-desktop-preview-on-windows) and hub share a sender. Local capture samples the virtual desktop at up to 30 Hz while a frame is in flight. After the presentation reply, the sender compares the newest complete image against the last acknowledged image. RGB332 comparison ignores discarded color bits. A stationary local desktop sends an idle heartbeat about once a second. Capture rate and confirmed presentation rate can differ substantially.
+
+The unreleased Windows adapter uses overlapped WinUSB operations and waits for completion after requesting cancellation before releasing buffers and handles. A fake pending-transfer lifecycle test passed on Windows x64; physical cancellation during a blocked I/O remains untested. Microsoft notes that [CancelIoEx requests cancellation but does not wait for it to complete](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelioex), and [WinUSB pipe timeouts do not include time spent queued inside WinUSB](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/winusb-functions-for-pipe-policy-modification). Neither establishes a guaranteed shutdown deadline for an unresponsive driver.
+
+On 2026-12-19, the unreleased Windows adapter and multiplexer completed three direct WinUSB trials against the physical ONE v6, each concurrently sending 500 silent audio frames, 100 acknowledged screen frames and ten status requests. Audio took 19.025, 14.202 and 13.780 seconds for ten seconds of samples, with maximum observed send gaps of 787, 462 and 370 ms. This is not real-time audio or audible-quality evidence. A subsequent unplug/replug failed with Windows Code 10 and generic problem status `0xC0000001`. Device logs and source inspection suggested the gadget worker could remain alive after USB bus power was removed; that is a hypothesis, not a proven root cause.
+
+An explicitly configured, read-only bus-power monitor was added to the temporary gadget. In a later test, two physical Windows unplug/replug cycles each produced a fresh WinUSB session and successful status; another simultaneous silent-audio, screen and status trial passed afterward (14.618 seconds for ten seconds of audio, maximum gap 447 ms; 100 screen acknowledgements in 13.831 seconds). The monitor restarted the gadget after detected power loss. The temporary launcher was stopped, original Ethernet modules and device status returned, the active and previous slots were unchanged, settings matched the pre-test copy, and temporary device and Windows test files were removed. This limited result does not establish continuous real-time audio, interrupted-transfer safety, unattended startup, or production recovery. The temporary gadget did not expose the file port, so its hub logged a rejected wallpaper synchronization.
 
 An experimental reset handshake prepares a newly opened host connection. The device stops its old streams, waits for their workers, resets the stream-ID counter and returns the host's nonce. The host discards complete old frames until that reply arrives; a wrong nonce, malformed frame or timeout closes the session. The nonce distinguishes replies; it is not authentication. Reset cannot safely recover an incomplete frame or guarantee that a blocked gadget worker will terminate. Older gadgets without reset support fail this handshake. The Windows experimental readiness path uses it before issuing a read-only status probe. Normal application startup is not wired to it.
 
@@ -67,4 +98,4 @@ A subsequent direct Windows media attempt did not reach streaming: the temporary
 
 ## USB identification for release
 
-The private test IDs are for development and are not a production assignment. A project may request a PID from [pid.codes](https://pid.codes/howto/) when its public source has a recognized open-source license; software-only projects may need additional justification. The project has no root LICENSE at the time of this investigation. [pid.codes notes](https://pid.codes/about/) that USB-IF lists its VID as obsolete and invalid, so this option has a status caveat. Alternatively, [USB-IF](https://www.usb.org/getting-vendor-id) lists a standalone VID at US$6,000. The owner chose to defer the identity decision to a future update. No production ID has been requested or assigned; private test IDs must not be shipped as a production identity.
+The private test IDs are for development and are not a production assignment. The owner chose MIT for project-owned code, and a [community PID request](https://github.com/pidcodes/pidcodes.github.com/pull/1479) is pending; no PID has been assigned. [pid.codes notes](https://pid.codes/about/) that USB-IF lists its VID as obsolete and invalid, so this option has a status caveat. Alternatively, [USB-IF](https://www.usb.org/getting-vendor-id) lists a standalone VID at US$6,000. Neither the requested PID nor the private test IDs may be shipped as the product identity before assignment.
