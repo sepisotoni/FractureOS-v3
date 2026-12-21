@@ -1,5 +1,7 @@
 # Experimental raw USB investigation
 
+For the [manual developer beta](../../docs/DEVELOPER-BETA.md#raw-usb-trial), extract the matching ONE v6 modules into the portable archive’s `build/usb-beta` directory. Use [usb_trial.py](../../tools/usb_trial.py) with explicit vendor and product IDs. It checks the model, kernel and media state, reads back the temporary files and passes the directory and both IDs to the launcher. Keep USB Ethernet for updates.
+
 This directory contains experimental GadgetFS patches, a raw USB echo prototype, a multiplexed stream prototype and offline tests. The development host includes an explicitly invoked experimental Windows hub path and a broker for multiplexed application traffic. It is not the normal application startup or a production-installed device service. Keep the existing Linux Ethernet recovery path available for any future hardware experiment. See [protocol and physical test limits](PROTOCOL.md).
 
 ## Direct desktop preview on Windows

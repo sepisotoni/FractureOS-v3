@@ -1,5 +1,15 @@
 # Development validation — 2026-12-21
 
+## Horizon manual developer beta
+
+[dev-v0.1.22](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22) points to the tested branch commit `a4f55d8` on [PR #32](https://github.com/sepisotoni/FractureOS-v3/pull/32). This opt-in build uses its own tag so the numeric updater skips it. The PR remains in draft pending hardware checks. After publication the v0.1.21.7 Linux client checked the public feed and reported v0.1.21.7 with no update available. All ten public downloads matched the local and published manifests.
+
+On the physical ONE v6, two offscreen 32-frame runs per scene measured mean CPU time per render before and after the changes. Rainy Horizon fell from 18.12 to 15.62 ms and Settings from 38.12 to 28.44 ms. A stress case that changed every digit on every draw rose from 10.62 to 14.06 ms because it continually invalidated the digit cache. These samples do not measure visible frame rate, input latency or USB bandwidth. The active device slot was preserved.
+
+[Windows CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50876047539) built both architectures and tested the dashboard and installer on x64. The sampled dashboard working set increased from 55.8 MB to 72.3 MB. The compact view restored its full controls on resize. An isolated Windows 11 x64 session verified the public setup hash in PowerShell. The released standalone hub binary downloaded and verified the device tools without a local tools directory. Python 3.12 opened the storage wizard and cancelled at the first prompt without writes to a target. The wizard was separately tested with a disposable copy of stock storage and a compatible private OpenTom build, with the pending bootloader file excluded on the copy.
+
+The published Linux x64 installer passed in a separate prefix. Both clients loaded the dashboard, changelog, integrations and live status from the running hub. See [end-to-end results](E2E-CHECKLIST.md#dev-v0122-horizon-developer-beta) for open hardware checks.
+
 ## Horizon face on the ONE v6
 
 The first transfer stopped before activation. The original app kept running. A fresh install verified all 29 files and started `v0.1.21.7-horizon-test`, retaining `v0.1.21.7-power-test` as the previous slot. After the hub selected [Horizon](FACES.md#horizon-development-preview), only the face name differed in the settings. The wallpaper and UI font matched their original files byte for byte. A framebuffer capture showed the night scene, date, time, live weather and media footer with sharing stopped.

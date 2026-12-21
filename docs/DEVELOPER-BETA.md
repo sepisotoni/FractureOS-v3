@@ -4,7 +4,18 @@ This opt-in edition uses a separate GitHub tag prefixed with `dev-`. Published c
 
 ## Windows
 
-Use the **dev-v0.1.22** release. Its Windows setup contains the dashboard, renderer, Horizon assets, ONE v6 wizard launcher and the console program `fracture-hub.exe`. The first TomTom install or update needs Python 3.11+ and retrieves the matching portable ZIP by its published SHA-256. Extract the portable ZIP instead for offline use. The dashboard's Update button cannot install this edition.
+[Download the manual prerelease](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22). On Windows x64, quit the tray app and run the following in PowerShell.
+
+```powershell
+$setup = Join-Path $env:TEMP 'fracture-v0.1.22-windows-amd64-setup.exe'
+Invoke-WebRequest -UseBasicParsing 'https://github.com/sepisotoni/FractureOS-v3/releases/download/dev-v0.1.22/fracture-v0.1.22-windows-amd64-setup.exe' -OutFile $setup -ErrorAction Stop
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash -ne '5f37d1cd7e3e81686485ffe6ceb962dd03d7f2ab215c7a0c16e2150f45d31965') { throw 'Installer checksum mismatch' }
+Start-Process -FilePath $setup -Wait
+```
+
+On ARM64 use the ARM64 installer and its own entry in `SHA256SUMS`.
+
+Windows setup contains the dashboard, renderer, Horizon assets, ONE v6 wizard launcher and the console program `fracture-hub.exe`. TomTom installation and updates require Python 3.11+. The installed companion downloads the matching portable ZIP on demand and verifies its published SHA-256. Extract the portable ZIP instead for offline use. The dashboard's Update button cannot install this edition.
 
 Choose **Home → Quick settings** or shrink the window to see brightness, automatic light, alerts and profiles. Enlarge the window to return to the editor. Win + Shift + Right Arrow can move the small window to an extended desktop. The driver exposes a 640×480 monitor scaled to the TomTom panel. Automatic light uses the Horizon scene and treats the brightness setting as a ceiling.
 
@@ -20,6 +31,8 @@ From the installed folder, run these commands in PowerShell. Use the device's ac
 This is a foreground Go server. Ctrl+C stops it. Running the executable without arguments also starts the server. Its settings and keys live in `%APPDATA%\fracture-v3-hub`. In a second terminal run `.\fracture-hub.exe pair-info` privately. Use Connection → Windows or Linux hub and the advanced settings to enter its URL, fingerprint and token. Never post that output. For another machine, bind to a specific private LAN address instead of loopback, restrict access to trusted peers and keep the device's Telnet port private. Start only one device hub. Interactive desktop and audio capture still need an appropriate Windows session. Windows Server has not been tested.
 
 ## Raw USB trial
+
+The [ONE v6 module archive](https://github.com/sepisotoni/FractureOS-v3/releases/download/dev-v0.1.22/fracture-v0.1.22-one-v6-usb-modules.zip) includes the kernel sources and build notes. Verify its hash against `SHA256SUMS` and extract its `build/usb-beta` directory into the matching portable package. Keep the portable package’s `echo` executable.
 
 This is an explicit developer transport. Normal Direct USB still expects the Ethernet gadget. The driver source ZIP contains both Windows driver projects, build instructions, GadgetFS patches and transport sources. The portable packages contain the ARM multiplexer and staging tool. They require separate matching `controller.ko` and `gadgetfs.ko` in `build/usb-beta` for the ONE v6's 2.6.13-LeddaZ kernel. Use only modules you have verified against that kernel. No private test ID, driver certificate, bootloader or full OpenTom image is installed.
 

@@ -33,6 +33,8 @@ Project-owned original software is available under the [MIT License](LICENSE). T
 
 ## Quick Install
 
+**Manual developer beta** · [Horizon v0.1.22](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22) includes a compact Windows dashboard, a standalone Windows hub, an optional WinUSB trial and ONE v6 storage setup. Read the [developer guide](docs/DEVELOPER-BETA.md) before installing. Normal update checks skip this edition. The commands below remain on the regular channel.
+
 These instructions target a TomTom ONE v6 already running a compatible OpenTom installation. See the [platform checks](docs/DEVICE-VALIDATION.md) before deploying to the device.
 
 ### Windows (64-bit / ARM64)

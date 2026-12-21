@@ -1,5 +1,18 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## dev-v0.1.22 Horizon developer beta
+
+| Area | Result | Evidence and limitations |
+|---|---|---|
+| Build and updater | PASS | Version check, Go formatting, vet, race, updater tests, four host builds and device build passed. Numeric release selection skips the developer tag. |
+| Installation and desktop | PASS on Windows x64 | [Workflow 50876047539](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50876047539) built both installers, tested an explicit install over a prior-version fixture, connection settings, capture, dashboard and uninstall. The compact controls fit down to 400×370. No ARM64 runtime or Server test. |
+| Rendering, settings, apps | PARTIAL | Native core and 19 preview comparisons passed. Offscreen ARM measurements covered Horizon rain and Settings. A physical upgrade with the final build, all five app launches, hour-only, menu timeout, integrations and wallpaper round trip remain untested to preserve the active installation. |
+| Device push and recovery | PARTIAL | 67 Python tests passed. A spare directory copied from stock storage passed setup and backup checks. Fixture upgrades kept settings, IP and the previous slot. A physical boot, rollback and power interruption require recovery equipment. |
+| Hub and USB | PARTIAL | Windows x64 accepted an authenticated Go request against a disconnected endpoint. 16 USB and 23 extension tests passed. No simultaneous physical WinUSB capture, audio quality, cable recovery or prolonged stream run on this candidate. |
+| Public assets | PASS | Downloaded and verified all ten public hashes. Windows x64 PowerShell verified setup and the standalone hub retrieved and verified the portable device tools. The wizard opened and cancelled before choosing a volume. |
+| Standard update check | PASS | The v0.1.21.7 client queried the public release feed and offered no update. The developer channel requires manual setup. |
+| Linux dashboard | PASS in isolated prefix | Installed the public archive with service changes disabled. Web interface, changelog, integrations and device status returned HTTP 200 with the existing hub. |
+
 ## v0.1.21.7 candidate — 2026-12-19
 
 | Area | Result | Evidence / limitation |
