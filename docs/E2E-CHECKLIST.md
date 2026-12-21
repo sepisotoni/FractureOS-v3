@@ -1,5 +1,15 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## v0.1.22.1 dashboard and driver follow-up
+
+| Area | Result | Evidence and limits |
+|---|---|---|
+| Builds and dashboard | PASS | Go race and targeted updater tests, host cross-build checks, ARM device build, and 19 shared renderer comparisons. [Developer Windows CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50904479576) and [standard Windows CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50904485659) built x64 and ARM64 installers and exercised install, dashboard, pairing, notifications, capture and uninstall on x64. |
+| Small window and Forwarding | PASS on Windows x64 | Native test on Windows 11 and CI moved the real window through 640×440, 520×370 and full size. The Audio control instance stayed in place and scrolling reached Save. Standard and developer builds use the same navigation. |
+| Drivers | PARTIAL | Both CI builds verified bundled files were installed by setup. The test PC verified the Virtual Display Driver DLL against its catalog and the VB-CABLE SYS under kernel policy. Creating the new display using the bundled installer, playing sound through VB-CABLE on the physical TomTom and ARM64 hardware execution remain open. |
+| USB and upgrade | PARTIAL | 16 raw USB protocol tests and 23 browser extension tests passed. Controller and GadgetFS rebuilt with the project SDK. Offline storage, release staging and deployment fixtures passed. A physical timed WinUSB session, audio and screen recovery, and fresh stock boot were not rechecked. |
+| Standard update path | MANUAL | This release uses a developer tag, so both editions require manual setup. Standard installers are optional assets on the same release. |
+
 ## dev-v0.1.22 Horizon developer beta
 
 | Area | Result | Evidence and limitations |
