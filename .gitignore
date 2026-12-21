@@ -14,3 +14,4 @@ preview-logic.test.mjs
 public/
 *.zip
 
+.vs/
