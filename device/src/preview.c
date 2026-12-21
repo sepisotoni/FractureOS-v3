@@ -55,4 +55,9 @@ EXPORT int FracturePreviewRender(const char *model,unsigned int elapsed_ms,unsig
  #undef TEXT
  #undef SET
  }
- if(epoch<1700000000||epoch>2147483647)return 0;wall_override=(time_t)(epoch+(double)elapsed_ms/1000);media_clock_at=1000;if(strstr(model,"\npreview_settings=1\n"))preview_settings();else render();for(i=0;i<W*H;i++){out[i*4]=(pixels[i]&31)*255/31;out[i*4+1]=((pixels[i]>>5)&63)*255/63;out[i*4+2]=((pixels[i]>>11)&31)*255/31;out[i*4+3]=255;}return 1;}
+ if(epoch<1700000000||epoch>2147483647)return 0;
+ epoch+=(double)elapsed_ms/1000;
+ if(epoch>2147483647)return 0;
+ wall_override=(time_t)epoch;
+ wall_override_usec=(unsigned int)((epoch-(double)wall_override)*1000000+0.5);
+ media_clock_at=1000;if(strstr(model,"\npreview_settings=1\n"))preview_settings();else render();for(i=0;i<W*H;i++){out[i*4]=(pixels[i]&31)*255/31;out[i*4+1]=((pixels[i]>>5)&63)*255/63;out[i*4+2]=((pixels[i]>>11)&31)*255/31;out[i*4+3]=255;}return 1;}

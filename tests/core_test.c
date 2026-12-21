@@ -126,6 +126,18 @@ static void test_settings_groups(void){
  assert(cfg.hold_indicator!=before.hold_indicator);
  select_item("Power");
  assert(menu==PAGE_POWER);
+ select_item("Shut down");
+ assert(menu==PAGE_CONFIRM&&selected==0&&page_count()==3);
+ select_item("Suspend instead");
+ assert(menu==PAGE_CONFIRM&&pending_power==1&&selected==0&&page_count()==2);
+ select_item("Cancel");
+ assert(menu==PAGE_POWER);
+ select_item("Shut down");
+ select_item("Shut down now");
+ assert(menu==PAGE_INFO&&strstr(info_text,"unavailable"));
+ event("power");
+ assert(menu==PAGE_CONFIRM&&selected==0);
+ select_item("Cancel");
  event("hold");event("hold");event("hold");
  assert(menu==PAGE_APPS&&selected==6);
 
@@ -137,6 +149,29 @@ static void test_settings_groups(void){
  event("home");
  cfg=before;
  assert(!save());
+}
+
+static void test_shutdown_guard(void){
+ unsigned int regs[0x58/4]={0};
+ int old_gpio=gpio;
+ const volatile unsigned int *old_regs=power_regs;
+ power_regs=regs;
+ gpio=42;
+ regs[0x50/4]=0x5560;
+ regs[0x54/4]=0xf9;
+ assert(strstr(shutdown_blocked(),"Unplug USB"));
+ regs[0x54/4]=0xfa;
+ assert(strstr(shutdown_blocked(),"Release Power"));
+ regs[0x54/4]=0xfb;
+ assert(!shutdown_blocked());
+ regs[0x50/4]|=4;
+ assert(shutdown_blocked());
+ regs[0x50/4]=0x5568;
+ assert(!shutdown_blocked());
+ gpio=-1;
+ assert(shutdown_blocked());
+ gpio=old_gpio;
+ power_regs=old_regs;
 }
 
 static void test_wallpaper_picker(void){
@@ -480,6 +515,7 @@ int main(void){static const char *preset_faces[]={"blue-outline","sunset","aqua"
  strcpy(line,"alarm 7 30");command(line,reply,sizeof reply);assert(cfg.alarm_hour==7&&cfg.alarm_minute==30);
  strcpy(line,"alarm off");command(line,reply,sizeof reply);assert(cfg.alarm_hour==-1);
  test_settings_groups();
+ test_shutdown_guard();
  test_wallpaper_picker();
  test_lyrics_reentry();
  test_audio_peer_routing();

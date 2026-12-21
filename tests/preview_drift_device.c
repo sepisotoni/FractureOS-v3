@@ -29,6 +29,45 @@ int main(int argc,char **argv){
   snprintf(path,sizeof path,"%s/faces",root);assert(!rmdir(path));
   wall_override+=34*60;
  }
+ if(!strcmp(cfg.face,"horizon")){
+  /* Also exercise night-time weather and the now-playing footer over an
+   * existing wallpaper. Scene changes must replace the exported asset. */
+  cfg.offset=0;
+  if(wallpaper){
+   const time_t noon=wall_override;
+   const int hours[]={5,8,17,20};
+   const int scenes[]={HORIZON_NIGHT,HORIZON_DAWN,HORIZON_DAY,HORIZON_SUNSET,HORIZON_NIGHT};
+   unsigned long hashes[4]={0};
+   for(int i=0;i<4;i++){
+    wall_override=noon+(hours[i]-12)*3600-1;
+    render();
+    assert(horizon_loaded==scenes[i] && horizon_image && horizon_hash);
+    hashes[i]=horizon_hash;
+    for(int j=0;j<i;j++)assert(hashes[j]!=hashes[i]);
+    wall_override++;
+    render();
+    assert(horizon_loaded==scenes[i+1] && horizon_image && horizon_hash!=hashes[i]);
+   }
+   assert(horizon_hash==hashes[0]);
+   assert(horizon_departing&&horizon_departing_scene==HORIZON_SUNSET);
+   wall_override+=HORIZON_FADE_SECONDS;
+   render();
+   assert(!horizon_departing);
+   cfg.weather=2;weather_code=63;weather_temp=246;weather_at=mono();
+   cfg.media=1;media_at=media_clock_at=mono();media_duration=200;media_position_ms=75000;
+   strcpy(media_title,"Midnight City");strcpy(media_artist,"M83");
+   {
+    uint16_t first[W*H];
+    render();
+    memcpy(first,pixels,sizeof first);
+    wall_override_usec=250000;
+    render();
+    /* The rain moves, while the time, date and Now Playing stay legible. */
+    assert(memcmp(first,pixels,sizeof first));
+    wall_override_usec=0;
+   }
+  }
+ }
  render();
  home_model(model,sizeof model);
  if(settings_sample){
@@ -40,5 +79,11 @@ int main(int argc,char **argv){
  dump(argv[2],"dev565",pixels,sizeof pixels);
  dump(argv[2],"atlas",face_pixels,170000);
  dump(argv[2],"font",ui_font,ui_font?45699:0);
- dump(argv[2],"wallpaper",wallpaper,wallpaper?(size_t)W*H*2:0); /* the dimmed buffer, as preview_asset exports it */
+ unsigned long image_hash;
+ uint16_t *image=home_wallpaper(&image_hash);
+ if(!strcmp(cfg.face,"horizon")){
+  assert(image && image!=wallpaper && image_hash);
+  assert(horizon_loaded==(wallpaper?HORIZON_NIGHT:HORIZON_DAY));
+ }
+ dump(argv[2],"wallpaper",image,image?sizeof pixels:0);
  unlink(config_path);rmdir(root);return 0;}

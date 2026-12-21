@@ -1,4 +1,16 @@
-# Editable legacy faces
+# Clock faces
+
+## Horizon development preview
+
+On a device with the Horizon test build, choose `fracture face horizon` through the hub. Select the previous face by name, for example `fracture face nunito`, to return to the configured wallpaper. The installed desktop app may have an older face list.
+
+The TomTom uses its local clock to select dawn at 05:00, day at 08:00, sunset at 17:00 and night at 20:00. These are fixed hours. The default uses 24-hour Roboto digits. The date and current weather sit above the time. Weather follows the existing visibility setting. With music playing, the bottom line shows the title, artist when space allows, and progress when duration is available. The animated bars indicate playback. Notifications, timers and active telemetry take priority over that line. Bedside mode uses the plain clock.
+
+Horizon animates the landscape at up to eight frames per second on the home screen. Night adds twinkling stars, and the lake lights shimmer in fair weather. When current weather is visible, fog, rain, snow and storms add their own effects behind the digits. The TomTom dissolves from one landscape into the next over four seconds at the scheduled boundaries. Bedside mode and screen sharing use their own renderers.
+
+The [face file](../assets/faces/horizon.face) uses the existing Roboto atlas. Four 150 KiB RGB565 landscapes are stored consecutively in `assets/ui/horizon.bin` in sunset, night, dawn and day order. Each is 320×240 little-endian pixels. The [renderer](../device/src/horizon.h) keeps the active scene in memory and loads the outgoing scene during the dissolve. The desktop preview receives the active scene through the existing wallpaper preview channel. An updated preview renderer draws the same atmospheric effects and switches landscapes when it receives the next asset. A custom Studio layout uses the standard widget renderer.
+
+## Editable legacy faces
 
 The owner requested reuse of the existing face artwork while replacing the previous application. Nine preset clock designs are included: Blue Outline, Aqua, Lavender, Sunset, Weather Blue, Numerals Duo, Roboto, Ubuntu and Nunito. Weather Blue preserves the clock palette only; no weather provider or sidebar is part of this port. Aqua is a static palette in this release, without wave animation.
 

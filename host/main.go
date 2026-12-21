@@ -1285,6 +1285,8 @@ func main() {
 		e = serve()
 	case "serve-usb-experimental":
 		e = serveExperimentalRawUSB(a[1:])
+	case "extend-usb-experimental":
+		e = extendExperimentalRawUSB(a[1:])
 	case "dashboard":
 		e = platformDashboard()
 	case "settings":

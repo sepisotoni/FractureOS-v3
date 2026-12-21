@@ -1,0 +1,67 @@
+﻿package main
+
+import (
+    "encoding/json"
+    "fmt"
+)
+
+// AudioDevice represents a single audio device that can be captured from
+type AudioDevice struct {
+    ID    string `json:"id"`
+    Name  string `json:"name"`
+    Index int    `json:"index"`
+}
+
+// AudioDevices returns list of available audio devices on current platform
+func audioDevices() ([]AudioDevice, error) {
+    if audioDevicesPerPlatform == nil {
+        return []AudioDevice{{ID: "default", Name: "System default", Index: 0}}, nil
+    }
+    outputs, err := audioDevicesPerPlatform()
+    if err != nil {
+        return nil, err
+    }
+    devices := []AudioDevice{}
+    for i, out := range outputs {
+        devices = append(devices, AudioDevice{
+            ID:    out.id,
+            Name:  out.name,
+            Index: i,
+        })
+    }
+    return devices, nil
+}
+
+// ServeAudioDevices handles HTTP request for audio device list
+func serveAudioDevices(w http.ResponseWriter, r *http.Request) {
+    devices, err := audioDevices()
+    if err != nil {
+        http.Error(w, fmt.Sprintf("Failed to enumerate audio devices: %v", err), http.StatusInternalServerError)
+        return
+    }
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(map[string]interface{}{
+        "devices": devices,
+    })
+}
+
+// SetAudioDevice updates the config to use specified audio device
+func setAudioDevice(c *Config, deviceID string) error {
+    // Validate that device exists
+    devices, err := audioDevices()
+    if err != nil {
+        return fmt.Errorf("cannot enumerate devices: %w", err)
+    }
+    found := false
+    for _, dev := range devices {
+        if dev.ID == deviceID || deviceID == "default" {
+            found = true
+            break
+        }
+    }
+    if !found {
+        return fmt.Errorf("device not found: %s", deviceID)
+    }
+    c.WindowsAudioEndpoint = deviceID
+    return nil
+}

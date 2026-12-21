@@ -1,6 +1,7 @@
 #include "transport_mux.h"
 #include "transport_stream.h"
 #include <arpa/inet.h>
+#include <netinet/tcp.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -37,6 +38,8 @@ struct mux {
     pthread_mutex_t lock, output_lock;
     pthread_cond_t stopped;
     unsigned active;
+    void (*guard)(int);
+    unsigned guarded;
     struct mux_stream streams[MUX_STREAMS];
 };
 
@@ -50,7 +53,23 @@ static int nonblock(int fd)
 static void wake_stream(struct mux_stream *s)
 {
     unsigned char byte = 1;
-    if (s->wake_write >= 0) (void)write(s->wake_write, &byte, 1);
+    if (s->wake_write >= 0) {
+        ssize_t n;
+        do { n = write(s->wake_write, &byte, 1); } while (n < 0 && errno == EINTR);
+    }
+}
+
+/* One process alarm covers overlapping writes, reset and teardown. Never
+ * cancel another thread's deadline or extend it when a second guard starts.
+ * Call with m->lock held. */
+static void guard_begin(struct mux *m)
+{
+    if (m->guard && ++m->guarded == 1) m->guard(1);
+}
+
+static void guard_end(struct mux *m)
+{
+    if (m->guard && --m->guarded == 0) m->guard(0);
 }
 
 static void fail_session(struct mux *m)
@@ -73,9 +92,24 @@ static int send_frame(struct mux *m, uint8_t kind, uint16_t id, const uint8_t *p
     int result;
     h.kind = kind; h.stream = id; h.length = length;
     pthread_mutex_lock(&m->output_lock);
+    pthread_mutex_lock(&m->lock);
+    if (m->failed) {
+        pthread_mutex_unlock(&m->lock);
+        pthread_mutex_unlock(&m->output_lock);
+        return -1;
+    }
+    guard_begin(m);
+    pthread_mutex_unlock(&m->lock);
     result = fracture_frame_write(m->output_fd, &h, payload);
-    pthread_mutex_unlock(&m->output_lock);
+    /* A partial frame poisons the wire. Keep the watchdog armed on failure
+     * in case the input thread is stuck waiting for the disconnected host. */
     if (result) fail_session(m);
+    else {
+        pthread_mutex_lock(&m->lock);
+        guard_end(m);
+        pthread_mutex_unlock(&m->lock);
+    }
+    pthread_mutex_unlock(&m->output_lock);
     return result;
 }
 
@@ -243,7 +277,8 @@ static int open_stream(struct mux *m, uint16_t id, uint16_t port)
     s->send_credit = MUX_WINDOW; s->receive_credit = MUX_WINDOW;
     pthread_mutex_unlock(&m->lock);
     if (send_frame(m, FRACTURE_OPEN_OK, id, NULL, 0)) {
-        close(fd); close(pipefd[0]); close(pipefd[1]); goto open_failed;
+        pthread_mutex_lock(&m->lock); s->used = 0; pthread_mutex_unlock(&m->lock);
+        close(fd); close(pipefd[0]); close(pipefd[1]); return -1;
     }
     result = pthread_attr_init(&attr);
     if (result) goto worker_failed;
@@ -258,8 +293,8 @@ static int open_stream(struct mux *m, uint16_t id, uint16_t port)
     pthread_attr_destroy(&attr);
     if (!result) return 0;
 worker_failed:
-    close(fd); close(pipefd[0]); close(pipefd[1]);
     pthread_mutex_lock(&m->lock); s->used = 0; pthread_mutex_unlock(&m->lock);
+    close(fd); close(pipefd[0]); close(pipefd[1]);
     return send_error(m, id, 2);
 open_failed:
     pthread_mutex_lock(&m->lock); s->used = 0; pthread_mutex_unlock(&m->lock);
@@ -337,6 +372,7 @@ int fracture_mux_run_guarded(int input_fd, int output_fd, const char *local_addr
     if (!m) return -1;
     if (inet_pton(AF_INET, local_address, &m->address) != 1) { free(m); errno = EINVAL; return -1; }
     m->input_fd = input_fd; m->output_fd = output_fd; m->ports = ports; m->port_count = port_count;
+    m->guard = guard;
     pthread_mutex_init(&m->lock, NULL); pthread_mutex_init(&m->output_lock, NULL);
     pthread_cond_init(&m->stopped, NULL);
     signal(SIGPIPE, SIG_IGN);
@@ -361,9 +397,13 @@ int fracture_mux_run_guarded(int input_fd, int output_fd, const char *local_addr
             }
         } else if (h.kind == FRACTURE_RESET) {
             int reset_result;
-            if (guard) guard(1);
+            pthread_mutex_lock(&m->lock);
+            guard_begin(m);
+            pthread_mutex_unlock(&m->lock);
             reset_result = reset_session(m, payload);
-            if (guard) guard(0);
+            pthread_mutex_lock(&m->lock);
+            guard_end(m);
+            pthread_mutex_unlock(&m->lock);
             if (reset_result) break;
         } else if (h.kind == FRACTURE_RESET_OK) {
             break;
@@ -371,7 +411,9 @@ int fracture_mux_run_guarded(int input_fd, int output_fd, const char *local_addr
             if (send_frame(m, FRACTURE_PONG, 0, payload, 4)) break;
         } else if (h.kind != FRACTURE_PONG && accept_stream_frame(m, &h, payload)) break;
     }
-    if (guard) guard(1);
+    pthread_mutex_lock(&m->lock);
+    guard_begin(m);
+    pthread_mutex_unlock(&m->lock);
     fail_session(m);
     pthread_mutex_lock(&m->lock);
     while (m->active) pthread_cond_wait(&m->stopped, &m->lock);

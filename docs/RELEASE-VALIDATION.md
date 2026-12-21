@@ -1,3 +1,65 @@
+# Development validation — 2026-12-21
+
+## Horizon face on the ONE v6
+
+The first transfer stopped before activation. The original app kept running. A fresh install verified all 29 files and started `v0.1.21.7-horizon-test`, retaining `v0.1.21.7-power-test` as the previous slot. After the hub selected [Horizon](FACES.md#horizon-development-preview), only the face name differed in the settings. The wallpaper and UI font matched their original files byte for byte. A framebuffer capture showed the night scene, date, time, live weather and media footer with sharing stopped.
+
+Offscreen renders from the installed ARM binary matched the native renderer byte for byte at 06:42, 13:42, 18:42 and 21:42 local time. Those checks used simulated times without changing the device clock. The native preview suite passed all 11 comparisons and checked both sides of each scene boundary. Only the night scene was observed on the live framebuffer. This development test did not update the desktop app or publish a release.
+
+## Direct desktop on the ONE v6
+
+On the test PC the previous timed cleanup had removed the Fracture display adapter but left its package in the Windows driver store. Rebinding the same package restored the enabled display interface and a working virtual monitor. The owner chose to keep the adapter installed. Secure Boot remained enabled and no test certificate was reinstalled. Persistence across reboot or a Windows update remains unverified.
+
+The Windows x64 preview used the hub's latest-frame sender, 2,048-byte screen submissions and a temporary ARM gadget with larger reads and TCP_NODELAY on the screen socket. During the RGB332 trial the device acknowledged over 1,800 changed frames. The owner reported improved motion, a small remaining advantage for the hub and visibly reduced color quality. During a 16.7-second sample the preview client used 1.09 CPU seconds across four logical processors. That sample excludes the driver and the rest of Windows and does not isolate the cause of delays.
+
+A second interactive preview sent RGB565 at the same 320×240 size as the hub and received over 850 changed-frame acknowledgements. The owner confirmed that colors matched the hub and found motion usable, with the hub still smoother. A full RGB565 frame uses 154,206 bytes compared with 77,406 for RGB332. Neither the sample counts nor the subjective comparison isolate the remaining bottleneck. The temporary Windows control negotiates both formats and can switch within the same session. The [development CLI](../drivers/usb/README.md#direct-desktop-preview-on-windows) selects a fixed format at startup. These tests used the shared extension code from a separate launcher. Normal dashboard support for direct USB, automatic gadget startup and long-duration recovery remain open.
+
+The Go host race suite, Linux and Windows x64 vet, Windows x64 test compilation, Windows x64 and ARM64 builds, 16 USB fixtures and the ARM gadget build passed. Tests cover delayed acknowledgements, repainting unchanged pixels on a color mode switch, changes below RGB332 precision and USB reads across payload boundaries.
+
+# Development validation — 2026-12-20
+
+The private ONE v6 bootloader change and the application test slot are separate from published packages. The owner confirmed two silent resets on 5.5003. The full flash readback matched the simulation, including the installed logo. See [physical mute test](BOOT-CHAIN.md#physical-mute-test) for the limits of the result.
+
+The ARM build and native device core tests passed. The deployer verified the `v0.1.21.7-power-test` application on the ONE v6, retained `v0.1.21.7-menu-test` as the previous slot, and the hub link returned. Settings matched the pre-deployment copy. See the [shutdown test](BOOT-CHAIN.md#one-v6-shutdown-test).
+
+The experimental USB host now handles canceled operations while queued and drains buffered data after remote close. The gadget watchdog also covers blocked and failed output. The Go race suite and vet passed, as did 16 USB fixtures and cross-compilation of the Windows x64 tests and ARM gadget. These local checks do not revalidate the physical WinUSB path or establish real-time media performance. See [USB transport](../drivers/usb/PROTOCOL.md).
+
+## Extended display over raw USB
+
+On 2026-12-20 Windows 11 x64 build 22621 built the FractureOS IddCx driver with WDK 26100. A temporary locally trusted test package started with Secure Boot enabled. In the signed-in console, [TestExtendedDisplayUSB](../host/extended_display_usb_windows_test.go) created a secondary 640×480 desktop and verified every pixel of three 320×240 driver frames before encoding them as RGB332. The local check passed. The Windows client then ran against the physical ONE v6 in two configurations.
+
+| Connection | Red | Green | Blue |
+| --- | ---: | ---: | ---: |
+| Windows through the Linux lab bridge | 381 ms | 532 ms | 524 ms |
+| Direct Windows WinUSB | 480 ms | 932 ms | 897 ms |
+
+Times cover encoding, sending a full frame and receiving the app's presentation acknowledgement. They exclude Windows capture time. The first direct attempt expired during the cable move. The retry enumerated with WinUSB and passed with driver sequences 178, 410 and 513. The owner saw red during the short direct run. The test now holds each color for three seconds instead of one to make visual checks easier.
+
+A separate Linux raw USB replay held each color for three seconds. A temporary read-only framebuffer check counted all 76,800 pixels matching red, green and blue for 16, 15 and 15 samples respectively. The owner saw all three. This replay used generated frames. The Windows trials used the actual display adapter. These checks do not establish sustained desktop performance, dashboard operation, or third-party display driver compatibility.
+
+The first temporary launcher restored USB Ethernet but lost the device default route. The route was restored and the updated launcher preserved it in the replay with a shortened timer. The active and previous slots, settings bytes and Ethernet modules matched the pre-test state. The temporary Windows adapter, package, trust entries, signing key, task and files from the color tests were removed. Secure Boot remained enabled.
+
+For a separate interactive preview, the installed v0.1.21.7 Windows dashboard started **Share screen → Extend desktop** through the normal Linux hub with recording off. Windows enumerated the TomTom ONE v6 at 640×480 immediately to the right of the primary display. The physical TomTom reported an active stream. The preview used a fresh temporary driver installation. The test key and trust entries were removed and adapter cleanup scheduled. App movement, sustained performance and recovery still need observation.
+
+A later interactive trial used a temporary Windows client to send the FractureOS virtual desktop directly to the ONE v6 over WinUSB. The first attempt lost the USB read pipe during startup and the TomTom returned to Ethernet. The next attempt added a connection delay, startup heartbeats and extra gadget retries. It observed a 640×480 secondary monitor, a healthy WinUSB device and 107 acknowledged changed frames over roughly one minute using RGB332 tiles. The cause of the first failure remains unknown. This trial used a separate preview window, bypassing the installed dashboard and Linux hub. Sustained speed and reconnection remain open.
+
+SignTool verified both the x64 SYS and INF in [VB-CABLE Pack 46](https://vb-audio.com/Cable/) under kernel policy against a Microsoft Windows Hardware Compatibility Publisher catalog. The cable was not installed. FractureAudio still needs an accepted signature and live playback validation.
+
+### Screen transfer timing
+
+The owner reported lag and freezes during direct extension. One early preview attempt lost its receiver, and a subsequent reset timed out even though Windows still enumerated the USB device. Returning the cable to Linux restored the Ethernet route and the settings matched. The temporary log recorded a local screen service connection reset. Its cause is unresolved.
+
+A fresh Windows x64 direct preview alternated two submission sizes for eight full RGB332 frames of 77,406 bytes each. Elapsed times include encoding, sending and waiting for the device presentation reply. They exclude desktop capture. Each pair of values below is from consecutive frames, with packet writes first.
+
+| Full frame pair | 64-byte writes | Up to 2,048 bytes per write |
+| --- | ---: | ---: |
+| 1 | 1,753 ms | 226 ms |
+| 2 | 226 ms | 260 ms |
+| 3 | 1,174 ms | 232 ms |
+| 4 | 322 ms | 180 ms |
+
+The preview continued with larger writes and passed 1,100 changed-frame acknowledgements. One sampled 522-byte update took 1 ms to write and another 3,281 ms for the reply. The helper process priority was subsequently changed from Below Normal to Normal. The result supports further testing of batching, with no guarantee of smooth playback. The temporary client used a test switch for this comparison. The repository implementation limits batching to screen data, and passed targeted race tests, Windows x64 test compilation and vet. That exact build has not been substituted into the running session.
+
 # Development validation — 2026-12-19
 
 Unreleased raw USB follow-up: three concurrent direct Windows WinUSB trials passed silent audio, screen acknowledgements and status, but audio transfer was slower than real time. An initial physical reconnect failed with Code 10 and generic status `0xC0000001`. After a temporary gadget was given a read-only bus-power disconnect monitor, two physical unplug/replug tests recovered status and another simultaneous silent media/status trial passed. Ethernet modules and the device link returned, active/previous slots were preserved, settings matched their pre-test copy, and temporary device and Windows binaries were removed. See [USB protocol evidence](../drivers/usb/PROTOCOL.md). These results do not establish audible quality, long-duration reliability, interrupted-transfer behavior, automatic startup or a release identity. The [community PID request](https://github.com/pidcodes/pidcodes.github.com/pull/1479) is pending.

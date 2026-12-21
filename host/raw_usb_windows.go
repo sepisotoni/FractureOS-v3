@@ -361,6 +361,16 @@ func (w *windowsRawUSB) Write(p []byte) (int, error) {
 	return w.transfer("WinUsb_WritePipe", 0x01, p)
 }
 
+// WinUSB handles packetization on the default bulk OUT pipe. Only the
+// authenticated screen sink opts in. Keep each submission within one mux
+// payload so cancellation, stream ordering and credit limits stay intact.
+func (w *windowsRawUSB) writeUSBBulk(p []byte) (int, error) {
+	if len(p) == 0 || len(p) > rawUSBMaxPayload {
+		return 0, errors.New("invalid WinUSB bulk transfer size")
+	}
+	return w.transfer("WinUsb_WritePipe", 0x01, p)
+}
+
 func (w *windowsRawUSB) Close() error {
 	w.mu.Lock()
 	if w.closed {
