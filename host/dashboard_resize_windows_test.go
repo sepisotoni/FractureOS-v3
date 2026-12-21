@@ -60,18 +60,45 @@ func TestNativeDashboardResize(t *testing.T) {
 	if output == 0 {
 		t.Fatal("missing audio output selector")
 	}
-	for _, size := range [][2]int{{640, 440}, {520, 370}, {1140, 776}} {
+	visible := func(id int) bool {
+		style, _, _ := user32.NewProc("GetWindowLongW").Call(child(id), ^uintptr(15))
+		return style&0x10000000 != 0
+	}
+	bounds := func(id int) winRect {
+		var rect winRect
+		user32.NewProc("GetWindowRect").Call(child(id), uintptr(unsafe.Pointer(&rect)))
+		user32.NewProc("MapWindowPoints").Call(0, hwnd, uintptr(unsafe.Pointer(&rect)), 2)
+		return rect
+	}
+	for _, size := range [][2]int{{640, 440}, {520, 370}} {
 		user32.NewProc("SetWindowPos").Call(hwnd, 0, 0, 0, uintptr(size[0]), uintptr(size[1]), 6)
-		if child(4052) != output || child(4617) != 0 {
-			t.Fatalf("resizing replaced the Audio page at %v", size)
+		if child(4052) != output || !visible(dashboardBackID) || visible(103) {
+			t.Fatalf("resizing did not retain Audio with a back button at %v", size)
 		}
-		var rect, save winRect
+		var rect winRect
 		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&rect)))
+		back := bounds(dashboardBackID)
 		send.Call(hwnd, 0x115, 7, 0)
-		user32.NewProc("GetWindowRect").Call(child(4054), uintptr(unsafe.Pointer(&save)))
-		user32.NewProc("MapWindowPoints").Call(0, hwnd, uintptr(unsafe.Pointer(&save)), 2)
-		if save.Top < 0 || save.Bottom > rect.Bottom {
+		save := bounds(4054)
+		if save.Top < dashboardHeaderHeight || save.Bottom > rect.Bottom || save.Right > rect.Right || save.Left < 0 {
 			t.Fatalf("cannot reach Save audio at %v: %+v in %+v", size, save, rect)
 		}
+		if after := bounds(dashboardBackID); after != back || back.Top < 0 || back.Bottom > dashboardHeaderHeight {
+			t.Fatalf("back button moved with the scrolled content at %v: %+v -> %+v", size, back, after)
+		}
+	}
+	send.Call(child(dashboardBackID), 0xf5, 0, 0)
+	if child(4052) != 0 || !visible(103) || visible(dashboardBackID) {
+		t.Fatal("back button did not return to the section list")
+	}
+	send.Call(child(103), 0xf5, 0, 0)
+	if !visible(4030) || !visible(dashboardBackID) || visible(103) {
+		t.Fatal("Forwarding did not open from the section list")
+	}
+	send.Call(hwnd, 0x111, 3011, 0)
+	audio := child(4052)
+	user32.NewProc("SetWindowPos").Call(hwnd, 0, 0, 0, 1140, 776, 6)
+	if audio == 0 || child(4052) != audio || visible(dashboardBackID) || !visible(103) {
+		t.Fatal("enlarging did not restore the sidebar and preserve Audio")
 	}
 }

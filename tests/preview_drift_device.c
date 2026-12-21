@@ -6,6 +6,28 @@
 #undef main
 #include <assert.h>
 static void dump(const char *prefix,const char *suffix,const void *data,size_t size){char path[512];FILE *f;snprintf(path,sizeof path,"%s.%s",prefix,suffix);f=fopen(path,"wb");assert(f);if(size)assert(fwrite(data,1,size,f)==size);fclose(f);}
+static void check_celestial_motion(void){
+ const int rise=6*3600, set=18*3600, night=set+45*60;
+ HorizonDay day={rise+30*60,rise,rise+45*60,set,night};
+ HorizonBody early=horizon_body(day);
+ day.seconds=(rise+set)/2;
+ HorizonBody midday=horizon_body(day);
+ day.seconds=set-30*60;
+ HorizonBody late=horizon_body(day);
+ assert(!early.moon && !midday.moon && !late.moon);
+ assert(midday.y<early.y && midday.y<late.y);
+ assert(early.x<midday.x && midday.x<late.x);
+ day.seconds=set+60;
+ assert(horizon_body(day).opacity==0);
+ day.seconds=86399;
+ HorizonBody before=horizon_body(day);
+ day.seconds=0;
+ HorizonBody after=horizon_body(day);
+ assert(before.moon && after.moon && after.opacity==32);
+ assert(abs(before.x-after.x)<=1 && abs(before.y-after.y)<=1);
+ day.seconds=rise;
+ assert(horizon_body(day).opacity==0);
+}
 int main(int argc,char **argv){
  char root[]="/tmp/fracture-drift-XXXXXX",path[512],settings[512],reply[4096],model[8192];
  assert(argc>=3&&mkdtemp(root));
@@ -22,8 +44,9 @@ int main(int argc,char **argv){
  int notice_sample=argc>5&&!strcmp(argv[5],"notice");
  int cloudy_sample=argc>5&&!strcmp(argv[5],"cloudy");
  int solar_sample=argc>5&&!strcmp(argv[5],"solar");
+ int moon_sample=argc>5&&!strcmp(argv[5],"moon");
  if(settings_sample){selected=1;}
- else if(argc>5&&!notice_sample&&!cloudy_sample&&!solar_sample){
+ else if(argc>5&&!notice_sample&&!cloudy_sample&&!solar_sample&&!moon_sample){
   snprintf(path,sizeof path,"%s/faces",root);
   assert(!mkdir(path,0700));
   snprintf(model,sizeof model,"face-layout %s 84,26,2,1|8,65,62,120|78,65,62,120|176,65,62,120|246,65,62,120|1,4,199,88,20|5,100,199,92,20|7,200,199,114,20",cfg.face);
@@ -45,6 +68,7 @@ int main(int argc,char **argv){
   }
  }
  if(!strcmp(cfg.face,"horizon")){
+  check_celestial_motion();
   /* Also exercise night-time weather and the now-playing footer over an
    * existing wallpaper. Scene changes must replace the exported asset. */
   cfg.offset=0;
@@ -113,6 +137,13 @@ int main(int argc,char **argv){
    horizon_solar[0]=(HorizonSolarDay){1767225600,1767243900,wall_override-600};
    horizon_solar_count=1;
   }
+  if(moon_sample){
+   weather_at=0;
+   horizon_solar[0]=(HorizonSolarDay){1767225600,1767249000,1767286800};
+   horizon_solar_count=1;
+   wall_override=1767306600; /* Clear night at 22:30 UTC. */
+   horizon_release();
+  }
   if(settings_sample){
    cfg.appearance=wallpaper?1:0;
    cfg.weather=2;
@@ -148,7 +179,7 @@ int main(int argc,char **argv){
  uint16_t *image=home_wallpaper(&image_hash);
  if(!strcmp(cfg.face,"horizon")){
   assert(image && image!=wallpaper && image_hash);
-  assert(horizon_loaded==(solar_sample?HORIZON_SUNSET:wallpaper?HORIZON_NIGHT:HORIZON_DAY));
+  assert(horizon_loaded==(solar_sample?HORIZON_SUNSET:(wallpaper||moon_sample)?HORIZON_NIGHT:HORIZON_DAY));
   if(settings_sample) assert(horizon_menu_active&&horizon_loaded_look==HORIZON_WET);
  }
  dump(argv[2],"wallpaper",image,image?sizeof pixels:0);

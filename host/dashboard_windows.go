@@ -115,18 +115,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 	brandIcon := appIcon(instance)
 	color := func(r, g, b uintptr) uintptr { return r | g<<8 | b<<16 }
-	bg := color(9, 13, 20)
-	surface := color(20, 28, 40)
-	raised := color(29, 40, 56)
-	cyan := color(55, 190, 226)
-	cyanBrush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(cyan)
-	defer gdi32.NewProc("DeleteObject").Call(cyanBrush)
-	inputBg := color(14, 20, 30)
-	primaryBg := color(23, 56, 78)
-	borderCol := color(48, 64, 86)
-	foreground := color(235, 242, 250)
-	muted := color(152, 171, 191)
-	accent := color(98, 209, 248)
+	bg := color(25, 25, 27)
+	surface := color(35, 34, 36)
+	raised := color(46, 44, 47)
+	highlight := color(245, 181, 127)
+	highlightBrush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(highlight)
+	defer gdi32.NewProc("DeleteObject").Call(highlightBrush)
+	inputBg := color(30, 29, 32)
+	primaryBg := color(65, 47, 40)
+	borderCol := color(72, 66, 64)
+	foreground := color(248, 239, 229)
+	muted := color(191, 179, 170)
+	accent := color(247, 190, 145)
 	brush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(bg)
 	defer gdi32.NewProc("DeleteObject").Call(brush)
 	cardBrush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(surface)
@@ -159,7 +159,10 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	defer gdi32.NewProc("DeleteObject").Call(clockFont)
 	var hwnd uintptr
 	var children []uintptr
-	var scrollX, scrollY int
+	var scrollY int
+	var menuOpen bool
+	var smallWindow bool
+	clippedTop := map[uintptr]int{}
 	laidOutPage := -1
 	childBounds := map[uintptr]dashboardBounds{}
 	editChrome := map[uintptr]bool{}
@@ -334,11 +337,26 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		return y, true
 	}
 	layoutChildren := func(clientWidth int) {
+		sidebar := dashboardSidebar(clientWidth)
 		for i, v := range children {
 			bounds := childBounds[v]
-			if i < len(dashboardNav) {
-				bounds = dashboardTabBounds(i, clientWidth)
-			} else {
+			offsetY := scrollY
+			switch {
+			case i < len(dashboardNav):
+				show := menuOpen || sidebar != 0
+				user32.NewProc("ShowWindow").Call(v, uintptr(5*boolNumber(show)))
+				if !show {
+					continue
+				}
+				if menuOpen {
+					bounds = dashboardMenuBounds(i, clientWidth)
+				} else {
+					bounds = dashboardTabBounds(i, clientWidth)
+				}
+			case v == fields[dashboardBackID]:
+				user32.NewProc("ShowWindow").Call(v, uintptr(5*boolNumber(sidebar == 0)))
+				offsetY = 0
+			default:
 				if pageIndex == 1 && !wallpaperView && editorFields[v] {
 					y, visible := editorY(bounds.y)
 					bounds.y = y
@@ -348,9 +366,26 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 				}
 				bounds = dashboardControlBounds(bounds.x, bounds.y, bounds.width, bounds.height, dashboardWorkspaceWidth(clientWidth))
-				bounds.x += dashboardSidebarWidth
+				bounds.x += sidebar
 			}
-			user32.NewProc("MoveWindow").Call(v, uintptr(bounds.x-scrollX), uintptr(bounds.y-scrollY), uintptr(bounds.width), uintptr(bounds.height), 0)
+			// Keep the back button in reach while the detail page scrolls.
+			// Clip native children whose top moves behind that fixed header.
+			clip := 0
+			if i > len(dashboardNav) && sidebar == 0 {
+				clip = min(bounds.height, max(0, dashboardHeaderHeight-bounds.y+offsetY))
+			}
+			if clip != clippedTop[v] || clip > 0 {
+				var region uintptr
+				if clip > 0 {
+					region, _, _ = gdi32.NewProc("CreateRectRgn").Call(0, uintptr(clip), uintptr(bounds.width), uintptr(bounds.height))
+				}
+				ok, _, _ := user32.NewProc("SetWindowRgn").Call(v, region, 0)
+				if ok == 0 && region != 0 {
+					gdi32.NewProc("DeleteObject").Call(region)
+				}
+				clippedTop[v] = clip
+			}
+			user32.NewProc("MoveWindow").Call(v, uintptr(bounds.x), uintptr(bounds.y-offsetY), uintptr(bounds.width), uintptr(bounds.height), 0)
 		}
 	}
 	scrollEditor := func(next int) {
@@ -688,8 +723,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		user32.NewProc("SetWindowTextW").Call(fields[294], uintptr(unsafe.Pointer(wide(caption))))
 		invalidate()
 	}
-	// The page keeps its native controls and readable text at small sizes.
-	// Scroll the same dashboard instead of switching to a different view.
+	// Detail pages use the entire width on the virtual monitor and scroll vertically.
 	type scrollInfo struct {
 		size, mask uint32
 		min, max   int32
@@ -705,27 +739,25 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		defer func() { layingOutViewport = false }()
 		var client winRect
 		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
-		for axis, position := range []*int{&scrollX, &scrollY} {
-			page := int(client.Right)
-			minimum := dashboardMinimumWidth + dashboardSidebarWidth
-			if axis == 1 {
-				page, minimum = int(client.Bottom), dashboardCanvasHeight
-			}
-			*position = max(0, min(*position, minimum-page))
-			info := scrollInfo{size: uint32(unsafe.Sizeof(scrollInfo{})), mask: 7, max: int32(max(page, minimum) - 1), page: uint32(max(1, page)), pos: int32(*position)}
-			user32.NewProc("SetScrollInfo").Call(hwnd, uintptr(axis), uintptr(unsafe.Pointer(&info)), 1)
+		height := dashboardCanvasHeight
+		if menuOpen {
+			height = dashboardMenuHeight
 		}
-		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
+		for pass := 0; pass < 2; pass++ {
+			view := int(client.Bottom)
+			scrollY = max(0, min(scrollY, height-view))
+			info := scrollInfo{size: uint32(unsafe.Sizeof(scrollInfo{})), mask: 7, max: int32(max(view, height) - 1), page: uint32(max(1, view)), pos: int32(scrollY)}
+			user32.NewProc("SetScrollInfo").Call(hwnd, 1, uintptr(unsafe.Pointer(&info)), 1)
+			user32.NewProc("ShowScrollBar").Call(hwnd, 0, 0)
+			user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
+		}
 		layoutChildren(int(client.Right))
 		invalidate()
 	}
-	scrollViewport := func(axis int, request uintptr) {
-		position := &scrollX
-		if axis == 1 {
-			position = &scrollY
-		}
+	scrollViewport := func(request uintptr) {
+		position := &scrollY
 		info := scrollInfo{size: uint32(unsafe.Sizeof(scrollInfo{})), mask: 0x17}
-		user32.NewProc("GetScrollInfo").Call(hwnd, uintptr(axis), uintptr(unsafe.Pointer(&info)))
+		user32.NewProc("GetScrollInfo").Call(hwnd, 1, uintptr(unsafe.Pointer(&info)))
 		switch request {
 		case 0:
 			*position -= 42
@@ -750,7 +782,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	buildPage = func() {
 		if pageKey := pageIndex*2 + boolNumber(wallpaperView); pageKey != laidOutPage {
 			laidOutPage = pageKey
-			scrollX, scrollY = 0, 0
+			scrollY = 0
 		}
 		editorScroll, wheelDelta = 0, 0
 		settingsSample = false
@@ -758,8 +790,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		if latest, err := readConfig(); err == nil {
 			c = latest
 		}
-		setHomePreviewVisible(pageIndex == 0 && !forwarding.snapshot().running)
-		if pageIndex != 0 {
+		setHomePreviewVisible(pageIndex == 0 && !menuOpen && !forwarding.snapshot().running)
+		if pageIndex != 0 || menuOpen {
 			renderer.close()
 		}
 		clockPreview = homePreviewPacket{}
@@ -769,6 +801,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			user32.NewProc("DestroyWindow").Call(v)
 		}
 		children = nil
+		clippedTop = map[uintptr]int{}
 		childBounds = map[uintptr]dashboardBounds{}
 		editChrome = map[uintptr]bool{}
 		editorFields = map[uintptr]bool{}
@@ -779,6 +812,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			bounds := dashboardTabBounds(i, 0)
 			button(100+i, s.title, bounds.x, bounds.y, bounds.width)
 		}
+		if menuOpen {
+			waitingForApps, sampleOnly = false, false
+			syncViewport()
+			return
+		}
+		button(dashboardBackID, "← All sections", 12, 10, 137)
 		mu.Lock()
 		st := state
 		q := integrations
@@ -1200,7 +1239,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			return 0
 		case 0x114, 0x115: // WM_HSCROLL, WM_VSCROLL
 			if lp == 0 {
-				scrollViewport(int(m-0x114), wp&0xffff)
+				if m == 0x115 {
+					scrollViewport(wp & 0xffff)
+				}
 				return 0
 			}
 			if pageIndex == 1 && !wallpaperView && lp == fields[2208] {
@@ -1286,7 +1327,16 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				}
 				return 0
 			}
+			if id == dashboardBackID && smallWindow {
+				menuOpen = true
+				scrollY = 0
+				buildPage()
+				user32.NewProc("SetFocus").Call(fields[100+dashboardNavIndex(pageIndex)])
+				return 0
+			}
 			if id >= 100 && id < 100+len(dashboardNav) {
+				menuOpen = false
+				scrollY = 0
 				wallpaperView = false
 				pageIndex = dashboardNav[id-100].page
 				appStart = 0
@@ -2128,10 +2178,19 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			}
 			return 0
 		case 5: // WM_SIZE: release the optional preview while minimized.
-			if wp != 1 && len(children) > 0 {
-				syncViewport()
+			if wp != 1 && len(children) > 0 && !layingOutViewport {
+				var client winRect
+				user32.NewProc("GetClientRect").Call(wnd, uintptr(unsafe.Pointer(&client)))
+				smallWindow = dashboardSidebar(int(client.Right)) == 0
+				if menuOpen && !smallWindow {
+					menuOpen = false
+					scrollY = 0
+					buildPage()
+				} else {
+					syncViewport()
+				}
 			}
-			setHomePreviewVisible(pageIndex == 0 && wp != 1 && !forwarding.snapshot().running)
+			setHomePreviewVisible(pageIndex == 0 && !menuOpen && wp != 1 && !forwarding.snapshot().running)
 			if wp == 1 {
 				renderer.close()
 				clockPreview = homePreviewPacket{}
@@ -2151,7 +2210,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			return 0
 		case 0x113:
 			minimized, _, _ := user32.NewProc("IsIconic").Call(wnd)
-			if minimized == 0 && pageIndex == 0 {
+			if minimized == 0 && menuOpen {
+				invalidate()
+			} else if minimized == 0 && pageIndex == 0 {
 				setHomePreviewVisible(!forwarding.snapshot().running)
 				timerTicks++
 				if timerTicks%3 == 0 {
@@ -2182,7 +2243,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			placeResults, placeSearchComplete = nil, false
 			discoveredHub, discoveryOriginal = "", ""
 			mu.Unlock()
-			if pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage || (waitingForApps && loaded) {
+			if !menuOpen && (pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage || waitingForApps && loaded) {
 				buildPage()
 				return 0
 			}
@@ -2288,7 +2349,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				track := raisedBrush
 				knobX := r.Right - 37
 				if toggle.on {
-					track = cyanBrush
+					track = highlightBrush
 					knobX += 17
 				}
 				oldBrush, _, _ := gdi32.NewProc("SelectObject").Call(dc, track)
@@ -2317,7 +2378,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				return 1
 			}
 			activeProfile := selectedProfile
-			activeNav := item.ID == uint32(100+dashboardNavIndex(pageIndex))
+			activeNav := item.ID == uint32(100+dashboardNavIndex(pageIndex)) && !menuOpen
 			activeTab := item.ID == uint32(3000+pageIndex) && !wallpaperView || item.ID == 3025 && wallpaperView
 			activeSection := pageIndex == 1 && (item.ID == 2213 && !settingsSample || item.ID == 2214 && settingsSample) || pageIndex == 4 && item.ID == uint32(3320+noticeSection)
 			isPrimary := item.ID == 4510 || item.ID == 3316 || item.ID == 2202 || item.ID == 3001 && pageIndex == 0 || item.ID == 211 || item.ID == 227 || item.ID == 235 || item.ID == 247 || item.ID == 253 || item.ID == 271 || item.ID == 3315 || item.ID == 3337 || item.ID == 3338 || item.ID == 4034 || item.ID == 4054
@@ -2327,7 +2388,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				fill = primaryBrush
 			}
 			if isPrimary && item.State&4 == 0 {
-				fill = cyanBrush
+				fill = highlightBrush
 			}
 			pen := borderPen
 			if activeNav || activeTab || activeSection || isProfileActive || item.State&1 != 0 {
@@ -2336,7 +2397,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			outer := brush
 			appAction := (pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage) &&
 				item.ID >= 3000 && item.ID <= 3025 && item.ID != 3000+dashboardAppsPage && item.ID != 3000+dashboardEnabledPage
-			if item.ID >= 100 && item.ID < uint32(100+len(dashboardNav)) || pageIndex == 0 || appAction {
+			if item.ID == dashboardBackID || menuOpen {
+				outer = brush
+			} else if item.ID >= 100 && item.ID < uint32(100+len(dashboardNav)) || pageIndex == 0 || appAction {
 				outer = cardBrush
 			} else if (item.ID < 3000 || item.ID > 3025) && (item.ID < 4501 || item.ID > 4503) {
 				outer = cardBrush
@@ -2427,32 +2490,44 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			}
 			user32.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&client)), brush)
 			clientWidth, clientHeight := dashboardWorkspaceWidth(int(client.Right)), max(dashboardCanvasHeight, int(client.Bottom))
+			sidebarWidth := dashboardSidebar(int(client.Right))
 			var oldOrigin winPoint
-			gdi32.NewProc("SetViewportOrgEx").Call(dc, uintptr(-scrollX), uintptr(-scrollY), uintptr(unsafe.Pointer(&oldOrigin)))
+			gdi32.NewProc("SetViewportOrgEx").Call(dc, 0, uintptr(-scrollY), uintptr(unsafe.Pointer(&oldOrigin)))
 			defer gdi32.NewProc("SetViewportOrgEx").Call(dc, uintptr(oldOrigin.X), uintptr(oldOrigin.Y), 0)
-			sidebar := winRect{0, 0, dashboardSidebarWidth, int32(clientHeight)}
+			sidebar := winRect{0, 0, int32(sidebarWidth), int32(clientHeight)}
 			user32.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&sidebar)), cardBrush)
 			draw := func(s string, x, y, w, h int, f, col uintptr) {
 				old, _, _ := gdi32.NewProc("SelectObject").Call(dc, f)
 				gdi32.NewProc("SetTextColor").Call(dc, col)
 				gdi32.NewProc("SetBkMode").Call(dc, 1)
-				r := winRect{int32(x + dashboardSidebarWidth), int32(y), int32(x + w + dashboardSidebarWidth), int32(y + h)}
+				r := winRect{int32(x + sidebarWidth), int32(y), int32(x + w + sidebarWidth), int32(y + h)}
 				user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(s))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x800|0x20|0x10)
 				gdi32.NewProc("SelectObject").Call(dc, old)
 			}
 			card := func(x, y, w, h int) {
 				old, _, _ := gdi32.NewProc("SelectObject").Call(dc, cardBrush)
 				oldPen, _, _ := gdi32.NewProc("SelectObject").Call(dc, borderPen)
-				gdi32.NewProc("RoundRect").Call(dc, uintptr(x+dashboardSidebarWidth), uintptr(y), uintptr(x+w+dashboardSidebarWidth), uintptr(y+h), 18, 18)
+				gdi32.NewProc("RoundRect").Call(dc, uintptr(x+sidebarWidth), uintptr(y), uintptr(x+w+sidebarWidth), uintptr(y+h), 18, 18)
 				gdi32.NewProc("SelectObject").Call(dc, old)
 				gdi32.NewProc("SelectObject").Call(dc, oldPen)
 			}
-			user32.NewProc("DrawIconEx").Call(dc, 16, 25, brandIcon, 30, 30, 0, 0, 3)
-			draw("FractureOS", 54-dashboardSidebarWidth, 22, 100, 36, normal, foreground)
-			draw("v"+version, 16-dashboardSidebarWidth, 62, dashboardSidebarWidth-20, 24, navFont, muted)
-			draw("TOMTOM", 20-dashboardSidebarWidth, 87, 150, 22, navFont, muted)
-			draw("FROM THIS PC", 20-dashboardSidebarWidth, 260, 150, 22, navFont, muted)
-			draw("SETUP", 20-dashboardSidebarWidth, 433, 150, 22, navFont, muted)
+			if menuOpen {
+				user32.NewProc("DrawIconEx").Call(dc, 16, 16, brandIcon, 34, 34, 0, 0, 3)
+				draw("FractureOS", 60, 11, clientWidth-76, 36, titleFont, foreground)
+				draw("What do you want to do?", 17, 52, clientWidth-34, 24, normal, muted)
+				for i, label := range []string{"TOMTOM", "FROM THIS PC", "SETUP"} {
+					draw(label, 17, 79+i*87, clientWidth-34, 23, navFont, accent)
+				}
+				return 0
+			}
+			if sidebarWidth != 0 {
+				user32.NewProc("DrawIconEx").Call(dc, 16, 25, brandIcon, 30, 30, 0, 0, 3)
+				draw("FractureOS", 54-sidebarWidth, 22, 100, 36, normal, foreground)
+				draw("v"+version, 16-sidebarWidth, 62, sidebarWidth-20, 24, navFont, muted)
+				draw("TOMTOM", 20-sidebarWidth, 87, 150, 22, navFont, muted)
+				draw("FROM THIS PC", 20-sidebarWidth, 260, 150, 22, navFont, muted)
+				draw("SETUP", 20-sidebarWidth, 433, 150, 22, navFont, muted)
+			}
 			destination := dashboardNav[dashboardNavIndex(pageIndex)]
 			if destination.page == dashboardAppsPage {
 				for _, app := range dashboardApps {
@@ -2462,7 +2537,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 				}
 			}
-			draw(destination.title, 25, 16, clientWidth-55, 40, titleFont, foreground)
+			var contentDC uintptr
+			if sidebarWidth == 0 {
+				// Draw the title in the fixed toolbar and clip painting below it.
+				draw(destination.title, 167, scrollY+8, clientWidth-179, 38, sectionFont, foreground)
+				contentDC, _, _ = gdi32.NewProc("SaveDC").Call(dc)
+				if contentDC != 0 {
+					gdi32.NewProc("IntersectClipRect").Call(dc, 0, uintptr(scrollY+dashboardHeaderHeight), uintptr(client.Right), uintptr(scrollY+int(client.Bottom)))
+					defer gdi32.NewProc("RestoreDC").Call(dc, contentDC)
+				}
+			} else {
+				draw(destination.title, 25, 16, clientWidth-55, 40, titleFont, foreground)
+			}
 			draw(destination.hint, 26, 57, clientWidth-55, 22, normal, muted)
 			mu.Lock()
 			st := state
@@ -2488,14 +2574,15 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				mu.Lock()
 				packet := preview
 				mu.Unlock()
-				previewX := leftCard.x + (leftCard.width-320)/2
+				previewWidth := min(320, leftCard.width-24)
+				previewX := leftCard.x + (leftCard.width-previewWidth)/2
 				sample := packet.Model == "" && clockPreview.Model != ""
 				if sample {
 					packet = clockPreview
 				}
 				if forwarding.snapshot().running {
 					draw("Home preview paused while sharing the PC screen.", leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
-				} else if e := renderer.draw(dc, previewX+dashboardSidebarWidth, 142, packet); e != nil {
+				} else if e := renderer.drawSized(dc, previewX+sidebarWidth, 142, previewWidth, previewWidth*3/4, packet); e != nil {
 					draw(e.Error(), leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
 				}
 				summary := "Live home preview · rendered on this PC"
@@ -2549,8 +2636,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				if wallpaperView {
 					draw("Wallpaper preview", right.x+16, right.y+18, right.width-32, 34, sectionFont, foreground)
 					if len(galleryFrame) > 0 {
-						if clockPreview.Model == "" || renderer.drawSized(dc, x+dashboardSidebarWidth, y, previewWidth, previewHeight, clockPreview) != nil {
-							drawBGRA(dc, x+dashboardSidebarWidth, y, previewWidth, previewHeight, galleryFrame)
+						if clockPreview.Model == "" || renderer.drawSized(dc, x+sidebarWidth, y, previewWidth, previewHeight, clockPreview) != nil {
+							drawBGRA(dc, x+sidebarWidth, y, previewWidth, previewHeight, galleryFrame)
 						}
 					} else {
 						draw(galleryNote, right.x+16, y+30, right.width-32, 65, normal, muted)
@@ -2566,7 +2653,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 					draw(heading, right.x+16, right.y+18, right.width-32, 34, sectionFont, foreground)
 					if clockPreview.Model != "" {
-						if err := renderer.drawSized(dc, x+dashboardSidebarWidth, y, previewWidth, previewHeight, clockPreview); err != nil {
+						if err := renderer.drawSized(dc, x+sidebarWidth, y, previewWidth, previewHeight, clockPreview); err != nil {
 							draw(err.Error(), right.x+16, y+30, right.width-32, 65, normal, muted)
 						}
 					} else {
@@ -2610,7 +2697,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					tile := appTile(i)
 					b := dashboardControlBounds(tile.x, tile.y, tile.width, tile.height, clientWidth)
 					card(b.x, b.y, b.width, b.height)
-					drawAppBadge(dc, app, dashboardSidebarWidth+b.x+22, b.y+22)
+					drawAppBadge(dc, app, sidebarWidth+b.x+22, b.y+22)
 					draw(app.name, b.x+99, b.y+22, b.width-114, 31, sectionFont, foreground)
 					draw("Built in", b.x+100, b.y+54, b.width-119, 24, navFont, uintptr(app.colour))
 					draw(app.description, b.x+23, b.y+98, b.width-40, 29, normal, foreground)
@@ -2735,7 +2822,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				}
 				w := min(320, right.width-32)
 				if sample.Model != "" {
-					if e := renderer.drawLevel(dc, dashboardSidebarWidth+right.x+(right.width-w)/2, 202, w, w*3/4, sample, level); e != nil {
+					if e := renderer.drawLevel(dc, sidebarWidth+right.x+(right.width-w)/2, 202, w, w*3/4, sample, level); e != nil {
 						draw(e.Error(), right.x+18, 248, right.width-36, 28, navFont, muted)
 					}
 				} else {
@@ -2789,7 +2876,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 						draw("Only share content you want others to see.", left.x+21, 336, left.width-42, 26, navFont, muted)
 					}
 				} else {
-					draw("Which output should I use?", x, 150, w, 33, sectionFont, foreground)
+					draw("Choose an output", x, 150, w, 33, sectionFont, foreground)
 					draw("Choose the speakers or headphones", x, 200, w, 24, normal, muted)
 					draw("you use to hear the app on this PC.", x, 227, w, 24, normal, muted)
 					draw("Share just one app", x, 342, w, 30, normal, foreground)
@@ -2823,7 +2910,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				}
 				raw := childBounds[field]
 				box := dashboardControlBounds(raw.x, raw.y, raw.width, raw.height, clientWidth)
-				x := box.x + dashboardSidebarWidth
+				x := box.x + sidebarWidth
 				oldBrush, _, _ := gdi32.NewProc("SelectObject").Call(dc, inputBrush)
 				oldPen, _, _ := gdi32.NewProc("SelectObject").Call(dc, borderPen)
 				gdi32.NewProc("RoundRect").Call(dc, uintptr(x-2), uintptr(box.y-3), uintptr(x+box.width+2), uintptr(box.y+box.height+3), 12, 12)
@@ -2930,6 +3017,10 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		on := int32(1)
 		dwm.Call(hwnd, 20, uintptr(unsafe.Pointer(&on)), 4)
 	}
+	var initialClient winRect
+	user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&initialClient)))
+	smallWindow = dashboardSidebar(int(initialClient.Right)) == 0
+	menuOpen = smallWindow
 	buildPage()
 	user32.NewProc("ShowWindow").Call(hwnd, 1)
 	user32.NewProc("SendMessageW").Call(hwnd, 5, 0, 0)
@@ -2988,10 +3079,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					var client winRect
 					user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 					switch {
-					case m.WParam&4 != 0:
-						scrollX -= steps * 84
-						syncViewport()
-					case int(client.Bottom) < dashboardCanvasHeight:
+					case menuOpen, int(client.Bottom) < dashboardCanvasHeight:
 						scrollY -= steps * 84
 						syncViewport()
 					case pageIndex == 1 && !wallpaperView:
@@ -3002,6 +3090,26 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			}
 		}
 		handled, _, _ := user32.NewProc("IsDialogMessageW").Call(hwnd, uintptr(unsafe.Pointer(&m)))
+		if handled != 0 && smallWindow && m.Message == 0x100 && m.WParam == 9 {
+			focus, _, _ := user32.NewProc("GetFocus").Call()
+			if _, ok := childBounds[focus]; ok && focus != fields[dashboardBackID] {
+				var client, box winRect
+				user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
+				user32.NewProc("GetWindowRect").Call(focus, uintptr(unsafe.Pointer(&box)))
+				user32.NewProc("MapWindowPoints").Call(0, hwnd, uintptr(unsafe.Pointer(&box)), 2)
+				top := int32(dashboardHeaderHeight)
+				if menuOpen {
+					top = 0
+				}
+				if box.Top < top {
+					scrollY += int(box.Top - top)
+					syncViewport()
+				} else if box.Bottom > client.Bottom {
+					scrollY += int(box.Bottom - client.Bottom)
+					syncViewport()
+				}
+			}
+		}
 		if handled == 0 {
 			user32.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&m)))
 			user32.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&m)))

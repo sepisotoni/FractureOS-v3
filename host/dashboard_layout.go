@@ -4,6 +4,9 @@ const (
 	dashboardLayoutBaseWidth = 906
 	dashboardMinimumWidth    = 760
 	dashboardCanvasHeight    = 692
+	dashboardHeaderHeight    = 54
+	dashboardMenuHeight      = 338
+	dashboardBackID          = 4090
 )
 
 type dashboardBounds struct {
@@ -11,9 +14,6 @@ type dashboardBounds struct {
 }
 
 func dashboardControlBounds(x, y, width, height, clientWidth int) dashboardBounds {
-	if clientWidth < dashboardMinimumWidth {
-		clientWidth = dashboardMinimumWidth
-	}
 	return dashboardBounds{
 		x:      x * clientWidth / dashboardLayoutBaseWidth,
 		y:      y,
@@ -101,14 +101,28 @@ func appearanceBounds(y, scroll int) (int, bool) {
 	return y, y >= appearanceRowTop && y < appearanceRowTop+appearanceVisibleRows*appearanceRowHeight
 }
 
+func dashboardSidebar(clientWidth int) int {
+	if clientWidth < dashboardMinimumWidth+dashboardSidebarWidth {
+		return 0
+	}
+	return dashboardSidebarWidth
+}
+
 func dashboardWorkspaceWidth(clientWidth int) int {
-	return max(dashboardMinimumWidth, clientWidth-dashboardSidebarWidth)
+	return max(1, clientWidth-dashboardSidebar(clientWidth))
+}
+
+func dashboardMenuBounds(index, width int) dashboardBounds {
+	group, column, columns := index/3, index%3, 3
+	if group == 2 {
+		columns = 2
+	}
+	const margin, gap = 16, 10
+	cellWidth := (width - 2*margin - (columns-1)*gap) / columns
+	return dashboardBounds{margin + column*(cellWidth+gap), 105 + group*87, cellWidth, 47}
 }
 
 func dashboardCardBounds(clientWidth int) (dashboardBounds, dashboardBounds) {
-	if clientWidth < dashboardMinimumWidth {
-		clientWidth = dashboardMinimumWidth
-	}
 	const margin, gap = 25, 20
 	width := (clientWidth - 2*margin - gap) / 2
 	return dashboardBounds{
@@ -129,9 +143,6 @@ func dashboardRightBottomCardBounds(clientWidth int) dashboardBounds {
 }
 
 func dashboardFullCardBounds(clientWidth, y, height int) dashboardBounds {
-	if clientWidth < dashboardMinimumWidth {
-		clientWidth = dashboardMinimumWidth
-	}
 	return dashboardBounds{
 		x:      25,
 		y:      y,

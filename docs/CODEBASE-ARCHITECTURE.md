@@ -77,6 +77,8 @@ The preview is not screen streaming. `device/src/preview.c` compiles the common 
 
 The local theme editor also draws a Settings root sample in `device/src/preview.c`. It uses the device drawing primitives and the packaged UI font. Keep the sample aligned with `navigation.h` through `tests/preview_drift.sh`. Live previews continue to show the home screen. There are two platform build paths. Changes to shared home state/layout can require coordinated edits to `fracture.c`, `home_model.h`, `preview.c`, `host/preview.go`, `host/preview_windows.go` and dashboard lifecycle code. Building only the Go EXE does not rebuild the C DLL. One release check matched a device capture pixel-for-pixel; that is evidence for that case, not an exhaustive parity proof.
 
+The native dashboard switches from its sidebar to a section list and a fixed **← All sections** button when the window narrows. Detail pages keep their native controls and scroll vertically. Changing window size keeps the selected page and its current inputs.
+
 ## Persistence and boundaries
 
 - Device releases live below `/mnt/sdcard/fracture-v3/releases/vVERSION`; selection, user face/theme overrides, private font and caches live outside a release slot so updates preserve them.

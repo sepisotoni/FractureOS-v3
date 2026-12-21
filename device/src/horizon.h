@@ -25,22 +25,30 @@ static const HorizonSolarDay *horizon_solar_at(time_t epoch){
     return NULL;
 }
 
-static HorizonTiming horizon_timing(time_t epoch,unsigned int phase){
+typedef struct {int seconds,rise,morning,set,night;} HorizonDay;
+
+static HorizonDay horizon_day(time_t epoch,unsigned int phase){
     const HorizonSolarDay *solar=horizon_solar_at(epoch);
-    const int scenes[]={HORIZON_NIGHT,HORIZON_DAWN,HORIZON_DAY,HORIZON_SUNSET,HORIZON_NIGHT};
-    int boundaries[]={5*3600,8*3600,17*3600,20*3600};
-    int seconds=phase/HORIZON_FPS;
-    HorizonTiming timing={HORIZON_NIGHT,HORIZON_NIGHT,0};
+    HorizonDay day={(int)(phase/HORIZON_FPS),5*3600,8*3600,17*3600,20*3600};
     if(solar){
-        int sunrise=solar->rise-solar->day,sunset=solar->set-solar->day;
-        int morning=(sunset-sunrise)/2;
-        if(morning>45*60) morning=45*60;
-        boundaries[0]=sunrise;
-        boundaries[1]=sunrise+morning;
-        boundaries[2]=sunset;
-        boundaries[3]=sunset+45*60;
-        seconds=epoch-solar->day;
+        int twilight;
+        day.seconds=epoch-solar->day;
+        day.rise=solar->rise-solar->day;
+        day.set=solar->set-solar->day;
+        twilight=(day.set-day.rise)/2;
+        if(twilight>45*60) twilight=45*60;
+        day.morning=day.rise+twilight;
+        day.night=day.set+45*60;
     }
+    return day;
+}
+
+static HorizonTiming horizon_timing(time_t epoch,unsigned int phase){
+    const int scenes[]={HORIZON_NIGHT,HORIZON_DAWN,HORIZON_DAY,HORIZON_SUNSET,HORIZON_NIGHT};
+    HorizonDay day=horizon_day(epoch,phase);
+    int boundaries[]={day.rise,day.morning,day.set,day.night};
+    int seconds=day.seconds;
+    HorizonTiming timing={HORIZON_NIGHT,HORIZON_NIGHT,0};
     for(int i=3;i>=0;i--){
         if(seconds>=boundaries[i]){
             timing.scene=scenes[i+1];
@@ -334,6 +342,89 @@ static void horizon_light(int x,int y,uint16_t color,unsigned int strength){
         pixels[y*W+x]=horizon_mix(pixels[y*W+x],color,strength);
 }
 
+typedef struct {int x,y,moon,opacity;} HorizonBody;
+
+static HorizonBody horizon_body(HorizonDay day){
+    HorizonBody body={0,0,0,0};
+    int now=day.seconds,begin=day.rise,end=day.set;
+    int position,distance,elapsed;
+    if(now<begin||now>=end){
+        /* Follow a decorative nocturnal arc. Solar events cannot predict
+         * actual lunar altitude, phase or moonrise. Wrap across midnight. */
+        body.moon=1;
+        begin=day.night;
+        end=86400+day.rise;
+        if(now<day.rise) now+=86400;
+    }
+    if(now<=begin||now>=end||end<=begin) return body;
+    elapsed=now-begin;
+    position=elapsed*512/(end-begin);
+    distance=end-now<elapsed?end-now:elapsed;
+    body.opacity=distance>=240?32:(distance*32)/240;
+    body.x=66+position*196/512;
+    /* Reserve the clear band between the clock digits and the ridge. */
+    body.y=169-(body.moon?38:42)*4*position*(512-position)/(512*512);
+    return body;
+}
+
+/* The original landscapes have fixed discs near the same bend. Feather
+ * across the nearby sky colors before drawing the new body. Use the same
+ * scanline reconstruction on the TomTom and in the live preview. */
+static void horizon_cover_artwork_body(int scene){
+    /* Sunset, night, dawn and day respectively. The glow on the clouds
+     * stays in the art. Only reconstruct the baked disc and its fringe. */
+    static const unsigned char bounds[][4]={{210,164,16,12},{215,154,13,13},
+                                             {212,169,13,11},{215,156,16,15}};
+    int cx=bounds[scene][0],cy=bounds[scene][1];
+    int rx=bounds[scene][2],ry=bounds[scene][3];
+    unsigned int horizontal[33],sample[33];
+    for(int dx=-rx;dx<=rx;dx++){
+        horizontal[dx+rx]=dx*dx*256/(rx*rx);
+        sample[dx+rx]=(dx+rx+1)*32/(2*rx+2);
+    }
+    for(int dy=-ry;dy<=ry;dy++){
+        int y=cy+dy,offset=y*W+cx;
+        uint16_t left=pixels[offset-rx-1],right=pixels[offset+rx+1];
+        unsigned int vertical=dy*dy*256/(ry*ry);
+        for(int dx=-rx;dx<=rx;dx++){
+            unsigned int distance=horizontal[dx+rx]+vertical;
+            if(distance>=256) continue;
+            unsigned int strength=distance<=145?32:(256-distance)*32/111;
+            uint16_t sky=horizon_mix(left,right,sample[dx+rx]);
+            horizon_light(cx+dx,y,sky,strength);
+        }
+    }
+}
+
+static void horizon_celestial(HorizonDay day,HorizonTiming timing,int cloudy){
+    HorizonBody body=horizon_body(day);
+    uint16_t colour=body.moon?rgb(215,231,255):rgb(255,226,145);
+    int radius=body.moon?7:9,halo=radius+7;
+    if(cloudy) return;
+    horizon_cover_artwork_body(timing.scene);
+#ifndef FRACTURE_RENDER_ONLY
+    if(timing.previous!=timing.scene&&timing.step<HORIZON_FADE_SECONDS*HORIZON_FPS)
+        horizon_cover_artwork_body(timing.previous);
+#endif
+    if(!body.opacity) return;
+    for(int y=-halo;y<=halo;y++){
+        /* The ridge occludes either body before it clears the valley. */
+        if(body.y+y>165) continue;
+        for(int x=-halo;x<=halo;x++){
+            int distance=x*x+y*y;
+            int shade=0;
+            if(distance<=radius*radius){
+                if(body.moon&&(x+3)*(x+3)+(y+2)*(y+2)<radius*radius)
+                    continue;
+                shade=31;
+            }else if(!body.moon&&distance<halo*halo){
+                shade=(halo*halo-distance)*12/(halo*halo-radius*radius);
+            }
+            if(shade) horizon_light(body.x+x,body.y+y,colour,shade*body.opacity/32);
+        }
+    }
+}
+
 /* Soft horizontal wisps. Taper horizontally and vertically into the art. */
 static void horizon_mist(int x,int y,int width,int depth,uint16_t color,int opacity){
     int dx,dy;
@@ -589,6 +680,7 @@ static void horizon_draw(const struct tm *clock,unsigned int phase,time_t epoch)
         if(!horizon_crossfade(timing))
 #endif
             memcpy(pixels,image,sizeof pixels);
+        horizon_celestial(horizon_day(epoch,phase),timing,horizon_look(horizon_weather_code())!=HORIZON_CLEAR);
         horizon_atmosphere(scene,phase);
     }else rect(0,0,W,H,face_color(face.background));
     if(format==12){hour%=12;if(!hour) hour=12;}

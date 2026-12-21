@@ -1,5 +1,11 @@
 # Development validation — 2026-12-21
 
+## Small Windows window and Horizon sky motion
+
+The native Windows 11 test resized an open Audio page to 640×440 and 520×370. It retained the playback selector, reached Save by scrolling, and kept **← All sections** in place. The button returned to the category list, which reopened Forwarding. Enlarging restored the sidebar with the Audio controls still in place. The browser mockup separately exercised the list, back arrow, Forwarding tabs and time slider.
+
+The Horizon sunrise and sunset use the cached forecast. Offscreen tests checked both sides of the solar arc and the moon’s continuity across midnight. All 21 device and PC renderer fixtures matched, including the clear night and rainy scenes. The device ARM build, both Windows executables and both renderer DLLs compiled. Go vet and race tests passed. Live ONE v6 framebuffer timing and physical display use remain to be checked on this development build.
+
 ## Horizon manual developer beta
 
 [dev-v0.1.22](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22) points to the tested branch commit `a4f55d8` on [PR #32](https://github.com/sepisotoni/FractureOS-v3/pull/32). This opt-in build uses its own tag so the numeric updater skips it. The PR remains in draft pending hardware checks. After publication the v0.1.21.7 Linux client checked the public feed and reported v0.1.21.7 with no update available. All ten public downloads matched the local and published manifests.

@@ -22,6 +22,8 @@ On the development build, run `python3 tools/tomtom.py exec '/bin/sh /mnt/sdcard
 
 The [face file](../assets/faces/horizon.face) uses the existing Roboto atlas. The clear and wet sheets each contain four 150 KiB RGB565 landscapes in sunset, night, dawn and day order. Each frame is 320×240 little-endian pixels. The renderer caches the active landscape and retains the outgoing one during a dissolve. The desktop preview receives the active scene through the existing wallpaper preview channel. An updated preview renderer draws the same atmospheric effects and switches landscapes when it receives the next asset. A custom Studio layout uses the standard widget renderer. [Clear sheet](../assets/ui/horizon.bin), [wet sheet](../assets/ui/horizon-wet.bin), [renderer](../device/src/horizon.h).
 
+On the Horizon home clock, the sun rises, crosses the sky and descends using the configured location’s cached solar times. The standard scene schedule supplies the times without a forecast. At night the moon follows an illustrative arc that continues through midnight. That clock-based path does not use astronomical moonrise times or lunar phases. Rain, fog and overcast scenes hide the celestial bodies. The desktop renderer draws the same sky motion over the preview landscape.
+
 ## Editable legacy faces
 
 The owner requested reuse of the existing face artwork while replacing the previous application. Nine preset clock designs are included: Blue Outline, Aqua, Lavender, Sunset, Weather Blue, Numerals Duo, Roboto, Ubuntu and Nunito. Weather Blue preserves the clock palette only; no weather provider or sidebar is part of this port. Aqua is a static palette in this release, without wave animation.
