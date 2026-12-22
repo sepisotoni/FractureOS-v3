@@ -310,11 +310,11 @@ jobs:
           }
           Save-DashboardImage $dashboard 'audio'
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]103,[IntPtr]::Zero)
-          foreach ($id in @(4030,4031,4033,4034,4035,4037,4044,4064)) {
+          foreach ($id in @(4030,4031,4034,4035,4037,4044,3013)) {
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Screen control $id is missing" }
           }
           Save-DashboardImage $dashboard 'forwarding'
-          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4064,[IntPtr]::Zero)
+          [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3013,[IntPtr]::Zero)
           foreach ($id in @(4060,4061,4062,4063,4065)) {
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Extension pairing control $id is missing" }
           }
@@ -330,7 +330,7 @@ jobs:
           if ($codeText.Length -ne 0) { throw 'Revoking pairing did not clear the displayed code' }
           Save-DashboardImage $dashboard 'extension-pairing'
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]4065,[IntPtr]::Zero)
-          if (![FractureWindow]::GetDlgItem($dashboard,4064)) { throw 'Returning to Forwarding failed' }
+          if (![FractureWindow]::GetDlgItem($dashboard,3013)) { throw 'Returning to Forwarding failed' }
           'Windows extension pairing code generation and revocation passed' | Add-Content build/inno/validation.txt
           'Native notification lists and both quiet-hours switches passed' | Add-Content build/inno/validation.txt
           # Close the window and reopen via a normal Start-menu command.

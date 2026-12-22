@@ -37,6 +37,7 @@ const (
 	dashboardAppsPage
 	dashboardSensorsPage
 	dashboardEnabledPage
+	dashboardDeveloperPage
 )
 
 type dashboardDestination struct {
@@ -65,6 +66,8 @@ func dashboardNavIndex(page int) int {
 		page = dashboardScreenPage
 	case dashboardNewsPage:
 		page = 5
+	case dashboardDeveloperPage:
+		page = 2
 	}
 	for i, d := range dashboardNav {
 		if page == d.page {
@@ -149,4 +152,55 @@ func dashboardFullCardBounds(clientWidth, y, height int) dashboardBounds {
 		width:  clientWidth - 50,
 		height: height,
 	}
+}
+
+// Extents include room for the status line below the last controls.
+func dashboardPageHeight(page int, developer, wallpaper bool, connectionHeight int) int {
+	switch page {
+	case dashboardDeveloperPage:
+		if developer {
+			return 478
+		}
+		return 374
+	case 2:
+		return connectionHeight
+	case 3:
+		if !developer {
+			return 461
+		}
+	case dashboardScreenPage:
+		if !developer {
+			return 505
+		}
+	case dashboardAudioPage:
+		if !developer {
+			return 510
+		}
+		return 562
+	case dashboardExtensionPage, dashboardNewsPage:
+		return 562
+	case dashboardMediaPage, dashboardAgendaPage:
+		return 563
+	case dashboardSensorsPage:
+		if !developer {
+			return 454
+		}
+	case dashboardDevicePage:
+		if !developer {
+			return 508
+		}
+	case dashboardAppsPage, dashboardEnabledPage:
+		if !developer {
+			return 434
+		}
+	case dashboardTimersPage:
+		return 388
+	case dashboardQuietPage, 5:
+		return 528
+	case 1:
+		if wallpaper {
+			return 610
+		}
+	}
+	return dashboardCanvasHeight
 }

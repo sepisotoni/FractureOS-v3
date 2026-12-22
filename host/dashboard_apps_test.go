@@ -12,10 +12,10 @@ func TestAppCatalogue(t *testing.T) {
 			t.Fatalf("invalid app destination %v", app)
 		}
 		seen[app.page] = true
-		tile := appTile(i % 4)
+		tile := appTile(i%4, false)
 		for _, width := range []int{dashboardMinimumWidth, 906, 1280} {
 			b := dashboardControlBounds(tile.x, tile.y, tile.width, tile.height, width)
-			if b.x < 0 || b.x+b.width > width || b.y < 130 || b.y+b.height > 590 {
+			if b.x < 0 || b.x+b.width > width || b.y < 130 || b.y+b.height > dashboardPageHeight(dashboardAppsPage, false, false, 0)-48 {
 				t.Fatalf("app tile %v outside content area", b)
 			}
 		}

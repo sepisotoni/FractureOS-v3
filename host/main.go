@@ -42,6 +42,7 @@ const version = "0.1.22.2"
 var page string
 
 type Config struct {
+	DeveloperMode        bool               `json:"developer_mode,omitempty"`
 	RawUSBVendor         uint16             `json:"raw_usb_vendor,omitempty"`
 	RawUSBProduct        uint16             `json:"raw_usb_product,omitempty"`
 	ConnectionMode       string             `json:"connection_mode,omitempty"`
@@ -1193,6 +1194,7 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 				newc.LyricsEnabled = current.LyricsEnabled
 				newc.WindowsAudioEndpoint = current.WindowsAudioEndpoint
 				newc.MirrorCloseAction = current.MirrorCloseAction
+				newc.DeveloperMode = current.DeveloperMode
 				if newc.Token == "" {
 					newc.Token = current.Token
 				}

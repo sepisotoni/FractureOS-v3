@@ -1,5 +1,9 @@
 # Development validation — 2026-12-21
 
+## Windows everyday and developer views
+
+The native Windows 11 dashboard test passed with both standard and developer builds. It opened the regular Apps pages at 640×440, returned from an app to the catalogue, used **Connection → Developer settings**, and checked that the preference persisted. Weather coordinates, recording, and USB diagnostics appeared when enabled and the ordinary sharing, city lookup, and hub-pairing controls remained available. The developer build offered the WinUSB connection choice when enabled. Go vet, race tests, and the Windows ARM64 build passed. Device streaming and driver installation were outside this UI test.
+
 ## Small Windows window and Horizon sky motion
 
 The native Windows 11 test resized an open Audio page to 640×440 and 520×370. It retained the playback selector, reached Save by scrolling, and kept **← All sections** in place. The button returned to the category list, which reopened Forwarding. Enlarging restored the sidebar with the Audio controls still in place. The browser mockup separately exercised the list, back arrow, Forwarding tabs and time slider.

@@ -101,4 +101,74 @@ func TestNativeDashboardResize(t *testing.T) {
 	if audio == 0 || child(4052) != audio || visible(dashboardBackID) || !visible(103) {
 		t.Fatal("enlarging did not restore the sidebar and preserve Audio")
 	}
+
+	// Start from normal-size controls and traverse regular sections on the
+	// virtual monitor. The same toggle must expand and collapse the pages.
+	command := func(id uintptr) { send.Call(hwnd, 0x111, id, 0) }
+	command(103)
+	if child(4033) != 0 || child(4034) == 0 || child(3013) == 0 {
+		t.Fatal("everyday Forwarding should offer sharing and browser pairing")
+	}
+	command(105)
+	command(3003)
+	if visible(241) || !visible(247) || !visible(249) {
+		t.Fatal("regular Weather lost city lookup or exposed manual coordinates")
+	}
+	user32.NewProc("SetWindowPos").Call(hwnd, 0, 0, 0, 640, 440, 6)
+	if !visible(dashboardBackID) {
+		t.Fatal("Weather has no back button on the virtual display")
+	}
+	send.Call(child(dashboardBackID), 0xf5, 0, 0)
+	if !visible(3010) || !visible(3007) {
+		t.Fatal("Back from Weather did not return to the Apps catalogue")
+	}
+	command(3010)
+	if !visible(4510) || child(2490) != 0 {
+		t.Fatal("regular Agenda should keep Save without the web editor shortcut")
+	}
+	send.Call(child(dashboardBackID), 0xf5, 0, 0) // Agenda → Apps
+	send.Call(child(dashboardBackID), 0xf5, 0, 0) // Apps → All sections
+	send.Call(child(106), 0xf5, 0, 0)
+	send.Call(child(3018), 0xf5, 0, 0)
+	if !visible(4080) {
+		t.Fatal("Developer settings has no mode switch")
+	}
+	send.Call(child(4080), 0xf5, 0, 0)
+	config, err := readConfig()
+	if err != nil || !config.DeveloperMode {
+		t.Fatalf("enabling Developer mode did not persist: %v", err)
+	}
+	command(3003)
+	if !visible(241) || !visible(245) {
+		t.Fatal("Developer mode did not reveal Weather coordinates and thresholds")
+	}
+	command(3014)
+	if !visible(4033) || !visible(4036) {
+		t.Fatal("Developer mode did not reveal screen recording")
+	}
+	command(3002)
+	if !visible(291) || !visible(292) {
+		t.Fatal("Developer mode did not reveal USB and metrics settings")
+	}
+	count, _, _ := send.Call(child(290), 0x146, 0, 0)
+	if releaseChannel == "developer" && count != 3 || releaseChannel == "standard" && count != 2 {
+		t.Fatalf("unexpected number of connection choices in %s: %d", releaseChannel, count)
+	}
+	command(3018)
+	send.Call(child(4080), 0xf5, 0, 0)
+	config, err = readConfig()
+	if err != nil || config.DeveloperMode {
+		t.Fatalf("disabling Developer mode did not persist: %v", err)
+	}
+	command(3002)
+	if visible(291) || visible(292) || !visible(235) {
+		t.Fatal("regular Connection should hide diagnostics and keep Save")
+	}
+	// A regular user can still enter the hub URL and all pairing material.
+	send.Call(child(290), 0x14e, 1, 0)
+	send.Call(hwnd, 0x111, 290|1<<16, 0)
+	if !visible(230) || !visible(231) || !visible(232) {
+		t.Fatal("first-time hub pairing requires all its fields in regular mode")
+	}
+
 }
