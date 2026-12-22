@@ -5,7 +5,7 @@
 ## First experience
 
 1. **Browse Add-ons** shows the publisher, purpose, supported platforms and any permissions before you install. Show clear reasons for incompatible items.
-2. **Installed** lists the version, enabled state and where each add-on runs. Open, change settings, disable, or uninstall from this list. Built-in apps can expose settings and their existing enable controls.
+2. **My add-ons** lists the version, enabled state and where each add-on runs. Open, change settings, disable, or uninstall from this list. Built-in apps can expose settings and their existing enable controls.
 3. **App settings** offers one list of installed and built-in apps. Group settings under TomTom, This PC, or Hub according to ownership. A device app can offer its own shortcut to everyday settings. Both entry points edit the same saved values.
 4. **Developer mode** reveals declared technical settings. A simpler view keeps those values intact.
 
