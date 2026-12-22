@@ -415,12 +415,84 @@ static void agenda_draw(void){
  }
  center(221,"Tap: next event / power: back",1,muted);
 }
-static void quick_settings_draw(void){char label[64];int symbol;static const int xs[]={26,166,26,166},ys[]={68,68,132,132};int i;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent(),bg=theme_color(theme.background),active=menu_selection(),battery;
- battery_refresh();battery=battery_state==1||battery_state==2?accent:muted;
- icon(244,7,14,battery,bg);if(battery_state==2){stroke(254,9,250,14,fg);stroke(250,14,255,14,fg);stroke(255,14,252,19,fg);}
- rounded(282,14,16,9,5,link_live()?accent:muted);rounded(284,16,12,5,3,bg);rounded(292,8,16,9,5,link_live()?accent:muted);rounded(294,10,12,5,3,bg);if(link_live())stroke(291,17,299,13,accent);else rect(288,13,8,5,bg);
- for(i=0;i<4;i++){int x=xs[i],y=ys[i];uint16_t tile_bg=menu_backdrop_active()?menu_backdrop_panel(rgb(12,17,28)):bg;if(menu_backdrop_active())glass_rounded(x,y,128,54,12,i==selected?active:tile_bg,i==selected?210:155);else rounded(x,y,128,54,12,i==selected?active:bg);page_label(i,label,sizeof label,&symbol);icon(x+10,y+16,symbol,(horizon_menu_active||i==selected)?accent:muted,i==selected?active:tile_bg);text_fit(x+41,y+19,label,78,1,i==selected?fg:muted);}
- center(211,"Tap: browse / power: select",1,muted);}
+static void menu_tile(int x,int y,int width,int height,int focused){
+ uint16_t panel=menu_backdrop_panel(rgb(12,17,28)),active=menu_selection();
+ if(menu_backdrop_active())
+  glass_rounded(x,y,width,height,10,focused?active:panel,focused?222:180);
+ else rounded(x,y,width,height,10,focused?active:theme_color(theme.surface));
+ if(focused)rounded(x+5,y+7,3,height-14,1,menu_accent());
+}
+
+static void apps_draw(void){
+ uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent();
+ char label[32];
+ for(int i=0;i<page_count();i++){
+  int x=10+(i%2)*152,y=43+(i/2)*43,width=i==page_count()-1?300:148,symbol;
+  menu_tile(x,y,width,38,i==selected);
+  page_label(i,label,sizeof label,&symbol);
+  icon(x+14,y+7,symbol,i==selected?accent:muted,i==selected?menu_selection():theme_color(theme.surface));
+  text_fit(x+46,y+10,label,width-58,2,i==selected?fg:muted);
+ }
+ center(221,"Tap next / Power open / Hold back",1,muted);
+}
+
+static void quick_settings_draw(void){
+ uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent(),bg=theme_color(theme.background),battery;
+ int bedside=effective_profile()==2;
+ char level[24];
+ const char *titles[]={"Brightness","Alerts","Bedside","Settings"};
+ const char *values[]={level, cfg.muted?"Muted":notifications_muted()?"Quiet hours":"On",bedside?"On":"Off","Device"};
+ const int symbols[]={6,8,2,12};
+ if(bedside)snprintf(level,sizeof level,"%d%%  bedside",cfg.bedside_brightness);
+ else if(cfg.dynamic_brightness&&horizon_enabled())snprintf(level,sizeof level,"Auto %d%%",cfg.brightness);
+ else snprintf(level,sizeof level,"%d%%",cfg.brightness);
+ battery_refresh();
+ battery=battery_state==1||battery_state==2?accent:muted;
+ icon(244,7,14,battery,bg);
+ if(battery_state==2){stroke(254,9,250,14,fg);stroke(250,14,255,14,fg);stroke(255,14,252,19,fg);}
+ rounded(282,14,16,9,5,link_live()?accent:muted);
+ rounded(284,16,12,5,3,bg);
+ rounded(292,8,16,9,5,link_live()?accent:muted);
+ rounded(294,10,12,5,3,bg);
+ if(link_live())stroke(291,17,299,13,accent);else rect(288,13,8,5,bg);
+ for(int i=0;i<4;i++){
+  int x=12+(i%2)*150,y=55+(i/2)*73;
+  menu_tile(x,y,144,64,i==selected);
+  icon(x+13,y+19,symbols[i],i==selected?accent:muted,i==selected?menu_selection():theme_color(theme.surface));
+  text_fit(x+43,y+11,titles[i],94,2,fg);
+  text_fit(x+43,y+40,values[i],94,1,i==selected?accent:muted);
+ }
+ center(221,"Tap next / Power select / Hold back",1,muted);
+}
+
+static int brightness_editor_open(void){
+ return edit_parent==PAGE_QUICK ||
+  (edit_parent==PAGE_SETTINGS_DISPLAY&&edit_field==SETTING_BRIGHTNESS) ||
+  (edit_parent==PAGE_QUIET&&edit_field==3);
+}
+
+static void brightness_editor_draw(void){
+ uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent();
+ uint16_t panel=menu_backdrop_panel(rgb(12,17,28)),track=theme_color(theme.surface);
+ int bedside=(edit_parent==PAGE_QUICK&&edit_field)||(edit_parent==PAGE_QUIET&&edit_field==3);
+ char percent[16];
+ if(menu_backdrop_active())glass_rounded(12,48,296,132,13,panel,215);
+ else rounded(12,48,296,132,13,track);
+ snprintf(percent,sizeof percent,"%d%%",edit_value);
+ center(60,percent,4,fg);
+ center(112,bedside?"Bedside level":cfg.dynamic_brightness&&horizon_enabled()?"Automatic brightness limit":"Display brightness",1,muted);
+ for(int i=0;i<10;i++){
+  int width=(edit_value-i*10)*24/10,x=19+i*29;
+  if(width>24)width=24;
+  rounded(x,142,24,13,4,horizon_mix(panel,fg,7));
+  if(width>0)rounded(x,142,width,13,width>6?3:1,accent);
+ }
+ text(21,161,"Dimmer",1,muted);
+ text(W-21-measured("Brighter"),161,"Brighter",1,muted);
+ center(191,"Tap + / Double tap -",1,fg);
+ center(218,"Power save / Hold cancel",1,muted);
+}
+
 static void wallpaper_gallery_draw(void){
  const uint16_t *thumb=NULL;
  char label[96],counter[24];
@@ -490,9 +562,11 @@ static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4
  if(menu==PAGE_LYRICS){lyrics_draw();return;}
  if(menu==PAGE_PLAYER){media_draw();return;}text_fit(18,8,page_title(),220,3,fg);
  if(menu!=PAGE_QUICK&&menu!=PAGE_QUICK_MORE){struct tm clock;char clock_s[16];localtime_now(&clock);clock_label(clock_s,sizeof clock_s,&clock);text(W-14-measured(clock_s),13,clock_s,1,muted);}
+ if(menu==PAGE_APPS){apps_draw();return;}
+ if(menu==PAGE_EDIT&&brightness_editor_open()){brightness_editor_draw();return;}
  if(menu==PAGE_EDIT){if(edit_parent==PAGE_QUIET&&(edit_field==1||edit_field==2))snprintf(s,sizeof s,"%02d:%02d",edit_value/60,edit_value%60);else snprintf(s,sizeof s,"%d",edit_value);center(85,s,5,accent);center(160,"Tap + / double tap -",1,muted);center(191,"Power: apply / hold 1.5s: cancel",1,muted);return;}
  if(menu==PAGE_INFO){text_fit(16,90,info_text,288,1,fg);center(185,"Power to go back",1,muted);return;}
- if(menu==PAGE_QUICK||menu==PAGE_QUICK_MORE){quick_settings_draw();return;}
+ if(menu==PAGE_QUICK){quick_settings_draw();return;}
  else if(menu==PAGE_WATCH){duration_text(a,sizeof a,(int)(watch_elapsed+(watch_start?now-watch_start:0)));duration_text(b,sizeof b,(int)watch_lap);snprintf(s,sizeof s,"%s   /   Lap %s",a,b);text(20,43,s,1,accent);}
  else if(menu==PAGE_CONFIRM)text_fit(20,43,pending_power==1?"Alarms cannot wake the device":
   pending_power==3?"Unplug USB before shutting down":"Clock will stop until restarted",280,1,muted);

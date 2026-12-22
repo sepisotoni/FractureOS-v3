@@ -1,5 +1,9 @@
 # Development validation — 2026-12-21
 
+## TomTom menu preview
+
+The ONE v6 ran `v0.1.22.3-menu-grid-finish` after staged readback of all 30 payload files. Live framebuffer captures showed the Apps grid, Quick settings state labels and the brightness meter. A temporary change to 77% followed by Cancel kept the saved 100% automatic brightness limit. Clock tools, Agenda, Media, Weather and Settings opened through the new launcher. Device settings matched the pre-upgrade file byte for byte. Wallpaper hash, USB Ethernet, and live weather were verified. The original pre-preview slot remains on the device. This menu build is separate from the Windows beta packages.
+
 ## Windows everyday and developer views
 
 The native Windows 11 dashboard test passed with both standard and developer builds. It opened the regular Apps pages at 640×440, returned from an app to the catalogue, used **Connection → Developer settings**, and checked that the preference persisted. Weather coordinates, recording, and USB diagnostics appeared when enabled and the ordinary sharing, city lookup, and hub-pairing controls remained available. The developer build offered the WinUSB connection choice when enabled. Go vet, race tests, and the Windows ARM64 build passed. Device streaming and driver installation were outside this UI test.
