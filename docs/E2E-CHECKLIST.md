@@ -1,5 +1,15 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## dev-v0.1.22.3 manual Windows beta
+
+| Area | Result | Evidence and limitations |
+|---|---|---|
+| Build and dashboard | PASS | Go vet, race, updater and host cross-builds passed. Windows [developer CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50936131571) and [standard CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50936136288) built both architectures and exercised the native x64 installer, pages, capture, pairing and uninstall. The Windows resize test verified the compact navigator and Developer mode preference in both editions. |
+| Device render and upgrade | PASS for tested scope | The ARM build and all 21 preview cases passed. Offline storage and deployer fixtures passed. The physical ONE v6 ran a separate application slot based on the same version with a menu redesign. Clock tools, Agenda, Media, Weather and Settings opened. The running settings matched the pre-upgrade file byte for byte. |
+| Public install and tools | PASS | All twelve public file hashes matched. The Windows 11 test PC ran the public PowerShell installer through checksum verification with setup launch intercepted. The manual standard build fetched the verified device-tools ZIP and cancelled the wizard at the target prompt. |
+| Regular updater and Linux hub | PASS for isolation | The regular v0.1.21.7 client skipped the manual tag. The published Linux package upgraded an isolated hub with settings and pairing intact. Dashboard, changelog, integrations and wallpaper requests returned HTTP 200 before and after. |
+| Hardware limits | OPEN | Sustained WinUSB screen/audio, ARM64 runtime, fresh stock boot and physical recovery under power loss remain unverified on this build. |
+
 ## dev-v0.1.22.2 manual follow-up
 
 [The published follow-up](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22.2) fixes the manual standard edition's device-tools lookup. [Developer CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50905281761) and [standard CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50905287205) passed for the packaged commit. All twelve downloads matched their public checksums. The Windows 11 test PC ran the public PowerShell script through download and checksum verification with setup launch intercepted. An isolated standard build retrieved the matching device-tools ZIP, launched the wizard and cancelled before selecting storage. The Linux installer succeeded in a private prefix. The regular v0.1.21.7 client skipped both manual tags. See the hardware limits below.

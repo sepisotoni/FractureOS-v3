@@ -2,7 +2,7 @@
 
 Status: v0.1.20.3 remains the latest stable release. v0.1.21.7 is the latest regular-channel prerelease. All public package checksums, the Windows in-app upgrade and matching device-tools retrieval, and the Linux hub upgrade passed. On 2026-12-19 the TomTom ran the `v0.1.21.7-menu-test` slot; earlier slots were retained. See [release validation](docs/RELEASE-VALIDATION.md).
 
-[Horizon dev-v0.1.22.2](docs/DEVELOPER-BETA.md) offers both standard and developer Windows installers as a manual prerelease. Public download checks, Windows x64 setup retrieval, the mounted-storage wizard launch and exclusion from normal updates passed. Open tests include physical stock boot and recovery, sustained WinUSB media, production driver signing, ARM64 runtime and Windows Server. See the [candidate checklist](docs/E2E-CHECKLIST.md#dev-v01222-manual-follow-up).
+[Horizon dev-v0.1.22.3](docs/DEVELOPER-BETA.md) offers both standard and developer Windows installers as a manual prerelease. Public download checks, Windows x64 setup retrieval, the mounted-storage wizard launch and exclusion from normal updates passed. Open tests include physical stock boot and recovery, sustained WinUSB media, production driver signing, ARM64 runtime and Windows Server. See the [candidate checklist](docs/E2E-CHECKLIST.md#dev-v01223-manual-windows-beta).
 
 Checkboxes mean the stated deliverable is complete, not merely discussed. Design tasks and implementation tasks are tracked separately. Update this file as each deliverable lands; add evidence or a limitation alongside completed implementation tasks. Experimental features remain open until demonstrated on the target hardware or explicitly declined by the owner.
 
