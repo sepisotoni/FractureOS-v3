@@ -9,9 +9,9 @@ Quit the current FractureOS tray, then run this in PowerShell to download and ru
 ```powershell
 & {
     $env:FRACTURE_CHANNEL = 'developer'
-    $env:FRACTURE_VERSION = 'v0.1.22.3'
+    $env:FRACTURE_VERSION = 'v0.1.22.4'
     $script = Join-Path $env:TEMP 'fracture-dev-install.ps1'
-    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.3/install/install.ps1' -OutFile $script -ErrorAction Stop
+    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.4/install/install.ps1' -OutFile $script -ErrorAction Stop
     & ([scriptblock]::Create([IO.File]::ReadAllText($script)))
 }
 ```
@@ -20,13 +20,15 @@ The dashboard opens one section at a time on the virtual 640×480 display. Use t
 
 In Audio, **Install VB-CABLE…** runs the bundled VB-Audio installer. VB-CABLE is donationware and contributions are welcome. Reboot after installing, route an app to **CABLE Input** in Windows Volume Mixer and select it under Forwarding → Audio. [VB-Audio](https://www.vb-cable.com/)
 
+Use **Apps → Browse add-ons…** to install the bundled Focus Timer or Dusk Palette, import a shared package file, or open the interactive preview. Package examples and publishing instructions are in the [Add-ons guide](ADD-ONS.md).
+
 Windows setup contains the dashboard, renderer, Horizon assets, driver kit, ONE v6 wizard launcher and `fracture-hub.exe`. The device tools require Python 3.11+. They verify the matching portable ZIP when first requested. Extract the ZIP instead to work offline.
 
 ## Linux hub installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.3/install/install.sh |
-  env FRACTURE_CHANNEL=developer FRACTURE_VERSION=v0.1.22.3 sh
+curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.4/install/install.sh |
+  env FRACTURE_CHANNEL=developer FRACTURE_VERSION=v0.1.22.4 sh
 ```
 
 This runs the per-user installer and restarts an existing managed Linux hub. Stop your share first.

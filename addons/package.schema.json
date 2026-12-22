@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FractureOS add-on package v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "name", "author", "version", "description", "kind"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+      "not": { "pattern": "^fracture\\." }
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 36 },
+    "author": { "type": "string", "minLength": 1, "maxLength": 48 },
+    "version": { "type": "string", "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){2}$" },
+    "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "kind": { "enum": ["timer-preset", "palette-preset"] },
+    "focus_minutes": { "type": "integer", "minimum": 1, "maximum": 120 },
+    "break_minutes": { "type": "integer", "minimum": 1, "maximum": 60 },
+    "palette": { "enum": ["amber", "blue", "midnight", "teal"] }
+  },
+  "if": { "properties": { "kind": { "const": "timer-preset" } } },
+  "then": {
+    "required": ["focus_minutes", "break_minutes"],
+    "not": { "required": ["palette"] }
+  },
+  "else": {
+    "required": ["palette"],
+    "not": {
+      "anyOf": [{ "required": ["focus_minutes"] }, { "required": ["break_minutes"] }]
+    }
+  }
+}

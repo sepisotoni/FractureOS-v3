@@ -607,6 +607,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		case dashboardAppsPage:
 			if pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage {
 				tabs = []tab{{"All apps", dashboardAppsPage}, {"Enabled", dashboardEnabledPage}}
+				button(4530, "Browse add-ons…", 357, 86, 207)
 			} else {
 				tabs = []tab{{"‹ Back to apps", cataloguePage}}
 			}
@@ -1969,8 +1970,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					})
 					return "Music settings saved", err
 				})
-			case 2203, 2205, 2490, 3318:
-				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers"}[id]
+			case 2203, 2205, 2490, 3318, 4530:
+				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers", 4530: "addons"}[id]
 				async(func() (string, error) {
 					exe, err := os.Executable()
 					if err != nil {

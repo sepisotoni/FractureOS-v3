@@ -36,7 +36,7 @@ import (
 	"time"
 )
 
-const version = "0.1.22.3"
+const version = "0.1.22.4"
 
 //go:embed ui.html
 var page string
@@ -1009,6 +1009,12 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 			_, _ = w.Write(brandSVG)
 			return
 		}
+		if r.URL.Path == "/addons" && r.Method == "GET" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'")
+			fmt.Fprint(w, addonPage)
+			return
+		}
 		if r.URL.Path == "/" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprint(w, page)
@@ -1025,6 +1031,16 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 			return
 		}
 		switch r.URL.Path {
+		case "/addons/api":
+			addonAPIRoute(w, r, c)
+		case "/addons/example":
+			if r.Method != "GET" {
+				http.Error(w, "GET required", http.StatusMethodNotAllowed)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Disposition", `attachment; filename="reading-timer.fracture-addon.json"`)
+			_ = json.NewEncoder(w).Encode(exampleAddon)
 		case "/changelog":
 			if r.Method != "GET" {
 				http.Error(w, "GET required", 405)
@@ -1264,7 +1280,9 @@ func settingsPage(open bool, initialPage string) error {
 		}
 	}()
 	url := "http://" + listener.Addr().String() + "/"
-	if regexp.MustCompile(`^[a-z]{1,20}(/[a-z-]{1,20})?$`).MatchString(initialPage) {
+	if initialPage == "addons" {
+		url += "addons"
+	} else if regexp.MustCompile(`^[a-z]{1,20}(/[a-z-]{1,20})?$`).MatchString(initialPage) {
 		url += "?page=" + initialPage
 	}
 	url += "#" + token
@@ -1511,7 +1529,7 @@ func configCommand(a []string) error {
 	return saveConfig(c)
 }
 func help() {
-	fmt.Println(`FractureOS 0.1.22.3
+	fmt.Println(`FractureOS 0.1.22.4
   fracture status | profile minimal|desk|bedside | theme teal|amber|blue
   fracture clock-format 0|12|24 | mute 0|1 | quiet-hours MODE,START,END,BRIGHTNESS | wallpaper-contrast 0|1
   fracture theme NAME | theme-get | theme-set KEY VALUE | theme-save NEW_NAME | theme-reset

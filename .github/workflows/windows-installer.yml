@@ -37,7 +37,7 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.22.3 --product-version 0.1.22.3
+          go-winres make --arch amd64,arm64 --file-version 0.1.22.4 --product-version 0.1.22.4
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
       - name: Compile native Windows apps
@@ -258,7 +258,7 @@ jobs:
           Save-DashboardImage $dashboard 'dashboard'
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]105,[IntPtr]::Zero)
           Start-Sleep -Milliseconds 200
-          foreach ($id in @(3003,3010,3007,3016,3017,4503)) {
+          foreach ($id in @(3003,3010,3007,3016,3017,4503,4530)) {
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Apps control $id is missing" }
           }
           Save-DashboardImage $dashboard 'apps'

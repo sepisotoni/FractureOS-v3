@@ -10,6 +10,15 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.4",
+		Status:  "Manual Add-ons beta",
+		Changes: []string{
+			"Browse, install and manage TomTom presets from Apps → Browse add-ons.",
+			"Import a shared timer or palette package after reviewing its author and action.",
+			"Try the redesigned TomTom app menu and Quick settings with the matching device update.",
+		},
+	},
+	{
 		Version: "v0.1.22.3",
 		Status:  "Manual Horizon beta",
 		Changes: []string{
