@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FractureOS add-on manifest draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "version", "name", "description", "category", "targets"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"},
+    "version": {"type": "string", "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){2,3}$"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 36},
+    "description": {"type": "string", "minLength": 1, "maxLength": 200},
+    "category": {"enum": ["tool", "appearance", "integration"]},
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"enum": ["device", "windows", "hub"]}
+    },
+    "requires": {
+      "type": "array",
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"}
+    },
+    "settings": {"type": "array", "maxItems": 24, "items": {"$ref": "#/$defs/setting"}}
+  },
+  "$defs": {
+    "setting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "label", "owner", "location", "type", "default"],
+      "properties": {
+        "key": {"type": "string", "maxLength": 32, "pattern": "^[a-z][a-z0-9_]*$"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 48},
+        "help": {"type": "string", "maxLength": 180},
+        "owner": {"enum": ["device", "windows", "hub"]},
+        "location": {"enum": ["app", "app-settings"]},
+        "visibility": {"enum": ["everyday", "developer"], "default": "everyday"},
+        "type": {"enum": ["boolean", "integer", "choice"]},
+        "default": {},
+        "minimum": {"type": "integer", "minimum": -86400, "maximum": 86400},
+        "maximum": {"type": "integer", "minimum": -86400, "maximum": 86400},
+        "choices": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 32}
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"location": {"const": "app"}}},
+          "then": {"properties": {"owner": {"const": "device"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "boolean"}}},
+          "then": {"properties": {"default": {"type": "boolean"}, "minimum": false, "maximum": false, "choices": false}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "integer"}}},
+          "then": {"required": ["minimum", "maximum"], "properties": {"default": {"type": "integer"}, "choices": false}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "choice"}}},
+          "then": {"required": ["choices"], "properties": {"default": {"type": "string"}, "minimum": false, "maximum": false}}
+        }
+      ]
+    }
+  }
+}
