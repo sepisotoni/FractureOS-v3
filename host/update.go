@@ -153,7 +153,10 @@ func downloadUpdate(ctx context.Context, offer updateOffer) (string, string, err
 }
 
 func downloadReleaseFile(ctx context.Context, tag, name string) (string, string, error) {
-	if !releaseTag.MatchString(tag) || name == "" || name != filepath.Base(name) {
+	// Only the explicitly installed developer build can fetch its matching
+	// device payload. The release list and Update button remain numeric-only.
+	manual := tag == deviceToolsTag() && tag == "dev-v"+version
+	if (!manual && !releaseTag.MatchString(tag)) || name == "" || name != filepath.Base(name) {
 		return "", "", errors.New("invalid release asset")
 	}
 	base := releaseDownloadURL + url.PathEscape(tag) + "/"
@@ -219,6 +222,9 @@ func downloadReleaseFile(ctx context.Context, tag, name string) (string, string,
 	return path, stage, nil
 }
 func installUpdate(ctx context.Context) (string, error) {
+	if releaseChannel == "developer" {
+		return "", errors.New("Developer Beta uses a separate installation. Install the next build manually")
+	}
 	offer, e := checkUpdate(ctx)
 	if e != nil {
 		return "", e

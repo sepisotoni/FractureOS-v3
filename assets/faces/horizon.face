@@ -1,0 +1,25 @@
+# Horizon - mountain road at four times of day
+atlas=digit-atlas-roboto.pgm
+hour_color=fff7e6
+minute_color=fff7e6
+background=0b0c26
+time_format=24
+show_date=1
+show_ampm=0
+colon=1
+date_x=14
+date_y=8
+date_scale=2
+colon_x=151
+colon_y=54
+colon_gap=33
+colon_size=18
+layout=custom
+blink=0
+hour_only=0
+digit0=8,26,78,110
+digit1=73,26,78,110
+digit2=169,26,78,110
+digit3=234,26,78,110
+show_seconds=0
+weight=0
