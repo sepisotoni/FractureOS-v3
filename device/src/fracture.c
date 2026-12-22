@@ -45,7 +45,7 @@
 #endif
 #endif /* device platform includes */
 #ifndef FRACTURE_VERSION
-#define FRACTURE_VERSION "0.1.22.2"
+#define FRACTURE_VERSION "0.1.22.3"
 #endif
 #define W 320
 #define H 240

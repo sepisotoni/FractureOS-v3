@@ -9,14 +9,14 @@ Quit the current FractureOS tray, then run this in PowerShell to download and ru
 ```powershell
 & {
     $env:FRACTURE_CHANNEL = 'developer'
-    $env:FRACTURE_VERSION = 'v0.1.22.2'
+    $env:FRACTURE_VERSION = 'v0.1.22.3'
     $script = Join-Path $env:TEMP 'fracture-dev-install.ps1'
-    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.2/install/install.ps1' -OutFile $script -ErrorAction Stop
+    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.3/install/install.ps1' -OutFile $script -ErrorAction Stop
     & ([scriptblock]::Create([IO.File]::ReadAllText($script)))
 }
 ```
 
-The dashboard keeps its pages and settings on the virtual 640×480 display. Use the scrollbars to reach controls and **Win + Shift + Right Arrow** to move the window between displays. **Forwarding** contains Screen, Audio and Browser pairing. From Screen select **Existing second display** and choose **Install Virtual Display Driver…** to add the bundled vendor driver. After installing, use Windows Display settings to extend the desktop and refresh the source list. The existing FractureOS adapter has its own sharing mode when detected.
+The dashboard opens one section at a time on the virtual 640×480 display. Use the fixed back button to return to the section list and scroll vertically within longer pages and **Win + Shift + Right Arrow** to move the window between displays. **Forwarding** contains Screen, Audio and Browser pairing. From Screen select **Existing second display** and choose **Install Virtual Display Driver…** to add the bundled vendor driver. After installing, use Windows Display settings to extend the desktop and refresh the source list. The existing FractureOS adapter has its own sharing mode when detected.
 
 In Audio, **Install VB-CABLE…** runs the bundled VB-Audio installer. VB-CABLE is donationware and contributions are welcome. Reboot after installing, route an app to **CABLE Input** in Windows Volume Mixer and select it under Forwarding → Audio. [VB-Audio](https://www.vb-cable.com/)
 
@@ -25,8 +25,8 @@ Windows setup contains the dashboard, renderer, Horizon assets, driver kit, ONE 
 ## Linux hub installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.2/install/install.sh |
-  env FRACTURE_CHANNEL=developer FRACTURE_VERSION=v0.1.22.2 sh
+curl -fsSL https://raw.githubusercontent.com/sepisotoni/FractureOS-v3/dev-v0.1.22.3/install/install.sh |
+  env FRACTURE_CHANNEL=developer FRACTURE_VERSION=v0.1.22.3 sh
 ```
 
 This runs the per-user installer and restarts an existing managed Linux hub. Stop your share first.
@@ -43,6 +43,8 @@ From the installed folder, run these commands in PowerShell. Use the device's ac
 This is a foreground Go server. Ctrl+C stops it. Running the executable without arguments also starts the server. Its settings and keys live in `%APPDATA%\fracture-v3-hub`. In a second terminal run `.\fracture-hub.exe pair-info` privately. Use Connection → Windows or Linux hub and the advanced settings to enter its URL, fingerprint and token. Never post that output. For another machine, bind to a specific private LAN address instead of loopback, restrict access to trusted peers and keep the device's Telnet port private. Start only one device hub. Interactive desktop and audio capture still need an appropriate Windows session. Windows Server has not been tested.
 
 ## Raw USB trial
+
+Turn on Developer mode under **Connection → Developer settings** to see WinUSB controls.
 
 The portable developer packages contain the ARM multiplexer, matching ONE v6 `controller.ko` and `gadgetfs.ko` modules, and the staging tool. Use them only with the ONE v6's matching OpenTom kernel. Windows uses its inbox WinUSB driver. The transport still uses an explicit test identity.
 

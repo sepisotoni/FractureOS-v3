@@ -10,6 +10,15 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.3",
+		Status:  "Manual Horizon beta",
+		Changes: []string{
+			"Browse one section at a time on a small Windows display, with a back button that stays visible.",
+			"Show advanced controls with Developer mode in Connection settings.",
+			"Watch the sun and moon move across the Horizon clock as the day passes.",
+		},
+	},
+	{
 		Version: "v0.1.22.2",
 		Status:  "Horizon dashboard follow-up",
 		Changes: []string{
