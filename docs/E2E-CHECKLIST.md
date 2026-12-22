@@ -1,5 +1,15 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## dev-v0.1.22.4 manual Add-ons beta
+
+| Area | Result | Evidence and limits |
+|---|---|---|
+| Build and dashboard | PASS | Formatting, Go vet, race, updater and four host cross-builds passed. [Developer CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50941123728) and [standard CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50941127596) passed x64 install, dashboard, capture and uninstall and built ARM64 installers. |
+| Add-ons | PASS for tested scope | Chromium rendered the live catalog. Its interactive preview passed install, settings, enable, disable, uninstall and import at desktop and 640 px widths. Route tests exercised authentication, package validation, persisted settings and exact countdown and palette commands through the hub to a simulated device. The physical add-on effects remain unverified. |
+| Device payload | PASS offline | ARM build, 21 renderer comparisons and 16 storage/deployer fixture tests passed. The running TomTom was left on its existing preview slot. |
+| Published downloads | PASS | All 12 [public release](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22.4) checksums matched. The public PowerShell installer reached the verified x64 setup launch with the launch intercepted. The public Linux script installed in an isolated prefix. Version-selection tests cover skipping manual releases. |
+| Hardware | OPEN | Sustained physical WinUSB, x64/ARM64 driver execution from this setup, a physical device upgrade and stock-device recovery were outside this candidate's tests. |
+
 ## dev-v0.1.22.3 manual Windows beta
 
 | Area | Result | Evidence and limitations |
