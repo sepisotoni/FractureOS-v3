@@ -2,6 +2,8 @@
 
 Design status: specified, not implemented. See `ARCHITECTURE.md` for common lifecycle, protocol, budgets and error handling; see `../TASKS.md` for progress. Modules are capability boundaries: small shared clock/render/input primitives stay in the core; optional integration and application code uses separately launched workers. Every optional module is absent until enabled and leased. An unsupported capability displays a reason and creates no worker.
 
+The [Add-ons design draft](ADD-ONS.md) describes the catalog, installation lifecycle and where declared app settings belong.
+
 ## M01 — Display and scene renderer
 
 **Owner:** C shell. **Inputs:** active scene, validated assets, topic values. **Output:** RGB565 framebuffer regions. Core enabled always while awake. Support text, digits, analog clock hands, shapes, icons, bounded sparkline/ring/bar widgets, image backgrounds and badges. No HTML, arbitrary scripts or video codec is required. UI motion defaults off; the displayed face determines redraw deadlines. Fonts/assets for inactive faces stay on storage.

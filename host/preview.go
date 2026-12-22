@@ -13,6 +13,7 @@ import (
 	"hash/fnv"
 	"image"
 	"image/png"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -49,21 +50,35 @@ func previewAssetSize(kind string) int {
 	}
 	return 0
 }
-func downloadPreviewAsset(ctx context.Context, address, kind string) ([]byte, error) {
+func (b *Broker) downloadPreviewAsset(ctx context.Context, kind string) ([]byte, error) {
 	size := previewAssetSize(kind)
 	if size == 0 {
 		return nil, errors.New("unknown preview asset")
 	}
-	return previewTelnet(ctx, address, func(t *telnet) ([]byte, error) {
+	return b.previewTelnet(ctx, func(t *telnet) ([]byte, error) {
 		return readPreviewChunks(t, size, func(at, _ int) string {
 			return fmt.Sprintf("/bin/sh /mnt/sdcard/fracture-v3/control.sh preview-asset %s %d", kind, at)
 		})
 	})
 }
 
-func previewTelnet(ctx context.Context, address string, transfer func(*telnet) ([]byte, error)) ([]byte, error) {
+func (b *Broker) previewTelnet(ctx context.Context, transfer func(*telnet) ([]byte, error)) ([]byte, error) {
+	if b.rawUSB != nil {
+		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		port := b.rawUSBCommandPort
+		if port == 0 {
+			port = 23
+		}
+		stream, err := b.rawUSB.Open(ctx, port)
+		if err != nil {
+			return nil, err
+		}
+		defer closeRawUSBStream(stream)
+		return previewTransfer(rawUSBStreamIO{ctx: ctx, stream: stream}, transfer)
+	}
 	dialer := net.Dialer{Timeout: 3 * time.Second}
-	c, e := dialer.DialContext(ctx, "tcp", net.JoinHostPort(address, devicePort))
+	c, e := dialer.DialContext(ctx, "tcp", net.JoinHostPort(b.device, devicePort))
 	if e != nil {
 		return nil, e
 	}
@@ -71,6 +86,11 @@ func previewTelnet(ctx context.Context, address string, transfer func(*telnet) (
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
 	_ = c.SetDeadline(time.Now().Add(25 * time.Second))
+	return previewTransfer(c, transfer)
+}
+
+func previewTransfer(c io.ReadWriter, transfer func(*telnet) ([]byte, error)) ([]byte, error) {
+	var e error
 	t := telnet{c: c}
 	if _, e = t.readUntil(regexp.MustCompile(`login: *$`)); e != nil {
 		return nil, e
@@ -105,10 +125,10 @@ func readPreviewChunks(t *telnet, size int, command func(int, int) string) ([]by
 	return data, nil
 }
 
-func captureTomTomScreen(ctx context.Context, address string) ([]byte, error) {
+func (b *Broker) captureTomTomScreen(ctx context.Context) ([]byte, error) {
 	const header = "P6\n320 240\n255\n"
 	const width, height = 320, 240
-	data, err := previewTelnet(ctx, address, func(t *telnet) ([]byte, error) {
+	data, err := b.previewTelnet(ctx, func(t *telnet) ([]byte, error) {
 		if out, err := t.command("/bin/sh /mnt/sdcard/fracture-v3/control.sh capture"); err != nil || strings.TrimSpace(out) != "OK" {
 			return nil, errors.New("device capture failed")
 		}
@@ -168,7 +188,7 @@ func registerPreview(mux *http.ServeMux, b *Broker, token string) {
 				http.Error(w, "a TomTom capture is already running", 429)
 				return
 			}
-			data, err := captureTomTomScreen(r.Context(), b.device)
+			data, err := b.captureTomTomScreen(r.Context())
 			capture.Unlock()
 			if err != nil {
 				http.Error(w, "could not read the TomTom screen: "+err.Error(), 502)
@@ -176,7 +196,7 @@ func registerPreview(mux *http.ServeMux, b *Broker, token string) {
 			}
 			reply.Data = data
 		} else if q.Operation == "asset" && previewAssetSize(q.Kind) > 0 && q.Hash != 0 {
-			data, e := downloadPreviewAsset(r.Context(), b.device, q.Kind)
+			data, e := b.downloadPreviewAsset(r.Context(), q.Kind)
 			if e != nil {
 				http.Error(w, "preview asset unavailable", 502)
 				return
@@ -355,6 +375,25 @@ func readClockSample(dir string, choice clockSample) (homePreviewPacket, error) 
 		return homePreviewPacket{}, errors.New("Invalid face atlas")
 	}
 	packet := homePreviewPacket{Model: model.String(), Atlas: pixels, AtlasHash: assetHash(pixels), Received: now}
+	if choice.face == "horizon" {
+		sheet, err := os.ReadFile(filepath.Join(dir, "ui", "horizon.bin"))
+		size := previewAssetSize("wallpaper")
+		if err != nil || len(sheet) != 4*size {
+			return homePreviewPacket{}, errors.New("Horizon landscape unavailable")
+		}
+		hour := now.UTC().Add(time.Duration(choice.offset) * time.Minute).Hour()
+		scene := 1
+		switch {
+		case hour >= 17 && hour < 20:
+			scene = 0
+		case hour >= 5 && hour < 8:
+			scene = 2
+		case hour >= 8 && hour < 17:
+			scene = 3
+		}
+		packet.Wallpaper = sheet[scene*size : (scene+1)*size]
+		packet.WallpaperHash = assetHash(packet.Wallpaper)
+	}
 	if font, err := os.ReadFile(filepath.Join(dir, "ui", "default.bin")); err == nil && len(font) == previewAssetSize("font") {
 		packet.Font, packet.FontHash = font, assetHash(font)
 	}

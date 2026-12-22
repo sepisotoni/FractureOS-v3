@@ -1,11 +1,24 @@
 #!/bin/sh
-# Private hardware experiment only. 1209:0002 is shared and must never ship.
+# Private, RAM-only ONE v6 developer session. The caller supplies both IDs.
 set -u
-if test "$#" != 1; then
-    echo "Usage: $0 STAGING_DIRECTORY" >&2
+if test "$#" != 3; then
+    echo "Usage: $0 STAGING_DIRECTORY VENDOR_ID PRODUCT_ID" >&2
     exit 2
 fi
 d=$1
+for id in "$2" "$3"; do
+    case "$id" in
+        0x0000) exit 2;;
+        0x[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+        *) echo 'Supply two nonzero IDs in 0xhhhh form' >&2; exit 2;;
+    esac
+done
+for f in controller.ko gadgetfs.ko echo device-ip; do
+    test -s "$d/$f" || exit 2
+done
+test -x "$d/echo" && test ! -e "$d/stop" || exit 2
+test "$(uname -r)" = 2.6.13-LeddaZ || exit 2
+grep -F 'ONE (v6)' /proc/barcelona/usbname >/dev/null || exit 2
 case "$d" in /tmp/fracture-mux-*) ;; *) echo 'Use a private /tmp/fracture-mux-* stage' >&2; exit 2;; esac
 suffix=${d#/tmp/fracture-mux-}
 case "$suffix" in ''|*[!a-f0-9]*) echo 'Invalid staging directory' >&2; exit 2;; esac
@@ -16,6 +29,14 @@ if ! ifconfig usb0 2>/dev/null | grep -F "inet addr:$address " >/dev/null; then
     echo 'USB IPv4 address does not match the current interface' >&2
     exit 1
 fi
+# Bringing usb0 down removes its default route. Restore only a gateway
+# that was active on this interface before the test.
+gateway=$(route -n | while read -r dest gw mask flags metric ref use iface; do
+    if test "$dest" = 0.0.0.0 && test "$iface" = usb0 && test "$gw" != 0.0.0.0; then
+        echo "$gw"
+        break
+    fi
+done)
 cd "$d" || exit 1
 exec >"$d/log" 2>&1
 original=/lib/modules/2.6.13-LeddaZ/kernel/drivers/usb/gadget
@@ -42,6 +63,9 @@ cleanup() {
     else
         ifconfig usb0 "$address" netmask 255.255.255.0 up || echo 'USB interface configuration failed'
     fi
+    if test -n "$gateway"; then
+        route add default gw "$gateway" usb0 || echo 'USB gateway restore failed'
+    fi
     echo 'restore attempt complete'
 }
 trap cleanup EXIT
@@ -66,7 +90,7 @@ echo 'starting private USB multiplexed command test'
 attempts=0
 while test ! -f "$d/stop" && test "$attempts" -lt 3; do
     attempts=$((attempts + 1))
-    LD_LIBRARY_PATH=/mnt/sdcard/opentom/lib "$d/echo" "$d/gadget" 0x1209 0x0002 --mux 127.0.0.1 23 18745 &
+    FRACTURE_USB_VBUS_PATH=/sys/devices/platform/tomtomgo-buspower/vbus LD_LIBRARY_PATH=/mnt/sdcard/opentom/lib "$d/echo" "$d/gadget" "$2" "$3" --files 18746 --mux 127.0.0.1 23 18745 18746 18747 &
     echo "$!" > "$d/worker"
     wait "$(cat "$d/worker")" || :
     rm -f "$d/worker"

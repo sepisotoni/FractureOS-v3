@@ -31,13 +31,16 @@ class ReleaseStagingTests(unittest.TestCase):
             for arch in ('amd64', 'arm64'):
                 file(f'build/inno/fracture-{version}-windows-{arch}-setup.exe')
                 file(f'build/windows-{arch}/fracture-preview.dll')
+                file(f'build/windows-{arch}/driver-kit/display/MttVDD.inf')
+                file(f'build/windows-{arch}/driver-kit/VBCABLE_Driver_Pack46.zip')
                 for system in ('linux', 'windows'):
                     file(f'build/fracture-{version}-{system}-{arch}/stale-secret.txt')
             for name in ('tools/deploy-device.py', 'tools/tomtom.py', 'tools/make-portable-image.py',
                          'tools/inspect-ttbl.py', 'docs/PORTABLE-IMAGE.md',
                          'device/scripts/boot.sh', 'device/scripts/control.sh', 'device/scripts/entry.sh',
                          'build/fracture-device', 'build/platform-probe', 'install/uninstall.sh',
-                         'install/uninstall.ps1', 'chrome-extension/manifest.json'):
+                         'install/uninstall.ps1', 'install/WINDOWS-DRIVER-NOTICES.txt',
+                         'chrome-extension/manifest.json'):
                 file(name)
             for group in ('faces', 'themes', 'ui', 'branding', 'wallpaper-packs'):
                 file(f'assets/{group}/fixture')
@@ -54,6 +57,9 @@ class ReleaseStagingTests(unittest.TestCase):
                 name = f'fracture-{version}'
                 with zipfile.ZipFile(output / f'{name}-windows-{arch}.zip') as z:
                     self.assertIn('tools/deploy-device.py', z.namelist())
+                    self.assertIn('driver-kit/display/MttVDD.inf', z.namelist())
+                    self.assertIn('driver-kit/VBCABLE_Driver_Pack46.zip', z.namelist())
+                    self.assertIn('driver-kit/WINDOWS-DRIVER-NOTICES.txt', z.namelist())
                     self.assertNotIn('stale-secret.txt', z.namelist())
                 with tarfile.open(output / f'{name}-linux-{arch}.tar.gz') as archive:
                     names = archive.getnames()

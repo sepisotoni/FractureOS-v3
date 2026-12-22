@@ -1,5 +1,52 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## dev-v0.1.22.4 manual Add-ons beta
+
+| Area | Result | Evidence and limits |
+|---|---|---|
+| Build and dashboard | PASS | Formatting, Go vet, race, updater and four host cross-builds passed. [Developer CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50941123728) and [standard CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50941127596) passed x64 install, dashboard, capture and uninstall and built ARM64 installers. |
+| Add-ons | PASS for tested scope | Chromium rendered the live catalog. Its interactive preview passed install, settings, enable, disable, uninstall and import at desktop and 640 px widths. Route tests exercised authentication, package validation, persisted settings and exact countdown and palette commands through the hub to a simulated device. The physical add-on effects remain unverified. |
+| Device payload | PASS offline | ARM build, 21 renderer comparisons and 16 storage/deployer fixture tests passed. The running TomTom was left on its existing preview slot. |
+| Published downloads | PASS | All 12 [public release](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22.4) checksums matched. The public PowerShell installer reached the verified x64 setup launch with the launch intercepted. The public Linux script installed in an isolated prefix. Version-selection tests cover skipping manual releases. |
+| Hardware | OPEN | Sustained physical WinUSB, x64/ARM64 driver execution from this setup, a physical device upgrade and stock-device recovery were outside this candidate's tests. |
+
+## dev-v0.1.22.3 manual Windows beta
+
+| Area | Result | Evidence and limitations |
+|---|---|---|
+| Build and dashboard | PASS | Go vet, race, updater and host cross-builds passed. Windows [developer CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50936131571) and [standard CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50936136288) built both architectures and exercised the native x64 installer, pages, capture, pairing and uninstall. The Windows resize test verified the compact navigator and Developer mode preference in both editions. |
+| Device render and upgrade | PASS for tested scope | The ARM build and all 21 preview cases passed. Offline storage and deployer fixtures passed. The physical ONE v6 ran a separate application slot based on the same version with a menu redesign. Clock tools, Agenda, Media, Weather and Settings opened. The running settings matched the pre-upgrade file byte for byte. |
+| Public install and tools | PASS | All twelve public file hashes matched. The Windows 11 test PC ran the public PowerShell installer through checksum verification with setup launch intercepted. The manual standard build fetched the verified device-tools ZIP and cancelled the wizard at the target prompt. |
+| Regular updater and Linux hub | PASS for isolation | The regular v0.1.21.7 client skipped the manual tag. The published Linux package upgraded an isolated hub with settings and pairing intact. Dashboard, changelog, integrations and wallpaper requests returned HTTP 200 before and after. |
+| Hardware limits | OPEN | Sustained WinUSB screen/audio, ARM64 runtime, fresh stock boot and physical recovery under power loss remain unverified on this build. |
+
+## dev-v0.1.22.2 manual follow-up
+
+[The published follow-up](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22.2) fixes the manual standard edition's device-tools lookup. [Developer CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50905281761) and [standard CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50905287205) passed for the packaged commit. All twelve downloads matched their public checksums. The Windows 11 test PC ran the public PowerShell script through download and checksum verification with setup launch intercepted. An isolated standard build retrieved the matching device-tools ZIP, launched the wizard and cancelled before selecting storage. The Linux installer succeeded in a private prefix. The regular v0.1.21.7 client skipped both manual tags. See the hardware limits below.
+
+## v0.1.22.1 dashboard and driver follow-up
+
+| Area | Result | Evidence and limits |
+|---|---|---|
+| Builds and dashboard | PASS | Go race and targeted updater tests, host cross-build checks, ARM device build, and 19 shared renderer comparisons. [Developer Windows CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50904479576) and [standard Windows CI](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50904485659) built x64 and ARM64 installers and exercised install, dashboard, pairing, notifications, capture and uninstall on x64. |
+| Small window and Forwarding | PASS on Windows x64 | Native test on Windows 11 and CI moved the real window through 640×440, 520×370 and full size. The Audio control instance stayed in place and scrolling reached Save. Standard and developer builds use the same navigation. |
+| Drivers | PARTIAL | Both CI builds verified bundled files were installed by setup. The test PC verified the Virtual Display Driver DLL against its catalog and the VB-CABLE SYS under kernel policy. Creating the new display using the bundled installer, playing sound through VB-CABLE on the physical TomTom and ARM64 hardware execution remain open. |
+| USB and upgrade | PARTIAL | 16 raw USB protocol tests and 23 browser extension tests passed. Controller and GadgetFS rebuilt with the project SDK. Offline storage, release staging and deployment fixtures passed. A physical timed WinUSB session, audio and screen recovery, and fresh stock boot were not rechecked. |
+| Standard update path | MANUAL | This release uses a developer tag, so both editions require manual setup. Standard installers are optional assets on the same release. |
+
+## dev-v0.1.22 Horizon developer beta
+
+| Area | Result | Evidence and limitations |
+|---|---|---|
+| Build and updater | PASS | Version check, Go formatting, vet, race, updater tests, four host builds and device build passed. Numeric release selection skips the developer tag. |
+| Installation and desktop | PASS on Windows x64 | [Workflow 50876047539](https://github.com/sepisotoni/FractureOS-v3/actions/runs/50876047539) built both installers, tested an explicit install over a prior-version fixture, connection settings, capture, dashboard and uninstall. The compact controls fit down to 400×370. No ARM64 runtime or Server test. |
+| Rendering, settings, apps | PARTIAL | Native core and 19 preview comparisons passed. Offscreen ARM measurements covered Horizon rain and Settings. A physical upgrade with the final build, all five app launches, hour-only, menu timeout, integrations and wallpaper round trip remain untested to preserve the active installation. |
+| Device push and recovery | PARTIAL | 67 Python tests passed. A spare directory copied from stock storage passed setup and backup checks. Fixture upgrades kept settings, IP and the previous slot. A physical boot, rollback and power interruption require recovery equipment. |
+| Hub and USB | PARTIAL | Windows x64 accepted an authenticated Go request against a disconnected endpoint. 16 USB and 23 extension tests passed. No simultaneous physical WinUSB capture, audio quality, cable recovery or prolonged stream run on this candidate. |
+| Public assets | PASS | Downloaded and verified all ten public hashes. Windows x64 PowerShell verified setup and the standalone hub retrieved and verified the portable device tools. The wizard opened and cancelled before choosing a volume. |
+| Standard update check | PASS | The v0.1.21.7 client queried the public release feed and offered no update. The developer channel requires manual setup. |
+| Linux dashboard | PASS in isolated prefix | Installed the public archive with service changes disabled. Web interface, changelog, integrations and device status returned HTTP 200 with the existing hub. |
+
 ## v0.1.21.7 candidate — 2026-12-19
 
 | Area | Result | Evidence / limitation |

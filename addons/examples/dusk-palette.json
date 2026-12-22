@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "fracture.dusk-palette",
+  "version": "0.1.0",
+  "name": "Dusk Palette",
+  "description": "A warmer colour preset for Horizon and the device menus.",
+  "category": "appearance",
+  "targets": ["device"],
+  "requires": ["device.theme"]
+}

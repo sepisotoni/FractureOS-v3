@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -50,6 +51,7 @@ type dashboardStatus struct {
 	Profile            string `json:"profile"`
 	Face               string `json:"face"`
 	Theme              string `json:"theme"`
+	DynamicBrightness  *bool  `json:"dynamic_brightness"`
 	Brightness         int    `json:"brightness"`
 	Offset             int    `json:"offset"`
 	Timer              int    `json:"timer_seconds"`
@@ -113,18 +115,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 	brandIcon := appIcon(instance)
 	color := func(r, g, b uintptr) uintptr { return r | g<<8 | b<<16 }
-	bg := color(9, 13, 20)
-	surface := color(20, 28, 40)
-	raised := color(29, 40, 56)
-	cyan := color(55, 190, 226)
-	cyanBrush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(cyan)
-	defer gdi32.NewProc("DeleteObject").Call(cyanBrush)
-	inputBg := color(14, 20, 30)
-	primaryBg := color(23, 56, 78)
-	borderCol := color(48, 64, 86)
-	foreground := color(235, 242, 250)
-	muted := color(152, 171, 191)
-	accent := color(98, 209, 248)
+	bg := color(25, 25, 27)
+	surface := color(35, 34, 36)
+	raised := color(46, 44, 47)
+	highlight := color(245, 181, 127)
+	highlightBrush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(highlight)
+	defer gdi32.NewProc("DeleteObject").Call(highlightBrush)
+	inputBg := color(30, 29, 32)
+	primaryBg := color(65, 47, 40)
+	borderCol := color(72, 66, 64)
+	foreground := color(248, 239, 229)
+	muted := color(191, 179, 170)
+	accent := color(247, 190, 145)
 	brush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(bg)
 	defer gdi32.NewProc("DeleteObject").Call(brush)
 	cardBrush, _, _ := gdi32.NewProc("CreateSolidBrush").Call(surface)
@@ -157,6 +159,11 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	defer gdi32.NewProc("DeleteObject").Call(clockFont)
 	var hwnd uintptr
 	var children []uintptr
+	var scrollY int
+	var menuOpen bool
+	var smallWindow bool
+	clippedTop := map[uintptr]int{}
+	laidOutPage := -1
 	childBounds := map[uintptr]dashboardBounds{}
 	editChrome := map[uintptr]bool{}
 	var captions []dashboardCaption
@@ -173,7 +180,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	var wallpaperView, settingsSample bool
 	var previewHint string
 	var sampleOnly bool
-	var advanced, profileChanged bool
+	var pairingDetails, profileChanged bool
 	var selectedProfile string
 	var editorScroll, wheelDelta int
 	var gallery nativeWallpaperCatalog
@@ -204,6 +211,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	var state dashboardStatus
 	var mu sync.Mutex
 	busy := false
+	var refreshing bool
+	var actionSerial uint64
 	alive := true
 	message := "Connecting to your hub..."
 	lastSuccess := time.Time{}
@@ -231,6 +240,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			return
 		}
 		busy = true
+		actionSerial++
 		mu.Unlock()
 		go func() {
 			result, e := job()
@@ -250,40 +260,52 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	}
 	refresh := func() {
 		mu.Lock()
-		wantPreview := previewVisible
-		generation := previewGeneration
-		previous := preview
-		previewRequestContext := previewCtx
+		if busy || refreshing || !alive {
+			mu.Unlock()
+			return
+		}
+		refreshing = true
+		serial := actionSerial
+		wantPreview, generation, previous, reqCtx := previewVisible, previewGeneration, preview, previewCtx
 		mu.Unlock()
-		async(func() (string, error) {
-			conf, e := readConfig()
-			if e != nil {
-				return "", e
-			}
-			out, e := hubCallContext(windowCtx, conf, "status")
-			if e != nil {
-				return "", e
-			}
+		// Polling is expendable. A slow artwork fetch must never consume
+		// the action slot or overwrite the result of a newer edit.
+		go func() {
+			conf, err := readConfig()
 			var next dashboardStatus
-			if e = json.Unmarshal([]byte(out), &next); e != nil {
-				return "", e
-			}
 			var packet homePreviewPacket
-			if wantPreview {
-				packet, e = fetchHomePreviewContext(previewRequestContext, conf, previous)
+			if err == nil {
+				var out string
+				out, err = hubCallContext(windowCtx, conf, "status")
+				if err == nil {
+					err = json.Unmarshal([]byte(out), &next)
+				}
+			}
+			var previewErr error
+			if err == nil && wantPreview {
+				packet, previewErr = fetchHomePreviewContext(reqCtx, conf, previous)
 			}
 			mu.Lock()
-			if wantPreview && previewVisible && generation == previewGeneration && e == nil {
-				preview = packet
+			defer mu.Unlock()
+			refreshing = false
+			if !alive || serial != actionSerial {
+				return
 			}
-			state = next
-			lastSuccess = time.Now()
-			mu.Unlock()
-			if e != nil && previewRequestContext.Err() == nil {
-				return "", e
+			if err != nil {
+				message = err.Error()
+			} else {
+				state, lastSuccess = next, time.Now()
+				message = "Connected to FractureOS " + next.Version
+				if wantPreview && previewVisible && generation == previewGeneration {
+					if previewErr == nil {
+						preview = packet
+					} else if reqCtx.Err() == nil {
+						message = previewErr.Error()
+					}
+				}
 			}
-			return "Connected to FractureOS " + next.Version, nil
-		})
+			user32.NewProc("PostMessageW").Call(hwnd, 0x8006, 0, 0)
+		}()
 	}
 	control := func(class, label string, id, x, y, w, h int, style uintptr) uintptr {
 		if class == "EDIT" {
@@ -315,11 +337,29 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		return y, true
 	}
 	layoutChildren := func(clientWidth int) {
+		sidebar := dashboardSidebar(clientWidth)
 		for i, v := range children {
 			bounds := childBounds[v]
-			if i < len(dashboardNav) {
-				bounds = dashboardTabBounds(i, clientWidth)
-			} else {
+			offsetY := scrollY
+			switch {
+			case i < len(dashboardNav):
+				show := menuOpen || sidebar != 0
+				user32.NewProc("ShowWindow").Call(v, uintptr(5*boolNumber(show)))
+				if !show {
+					continue
+				}
+				if menuOpen {
+					bounds = dashboardMenuBounds(i, clientWidth)
+				} else {
+					bounds = dashboardTabBounds(i, clientWidth)
+				}
+			case v == fields[dashboardBackID]:
+				user32.NewProc("ShowWindow").Call(v, uintptr(5*boolNumber(sidebar == 0)))
+				offsetY = 0
+			default:
+				if pageIndex == dashboardDeveloperPage && v == fields[3002] {
+					user32.NewProc("ShowWindow").Call(v, uintptr(5*boolNumber(sidebar != 0)))
+				}
 				if pageIndex == 1 && !wallpaperView && editorFields[v] {
 					y, visible := editorY(bounds.y)
 					bounds.y = y
@@ -329,9 +369,26 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 				}
 				bounds = dashboardControlBounds(bounds.x, bounds.y, bounds.width, bounds.height, dashboardWorkspaceWidth(clientWidth))
-				bounds.x += dashboardSidebarWidth
+				bounds.x += sidebar
 			}
-			user32.NewProc("MoveWindow").Call(v, uintptr(bounds.x), uintptr(bounds.y), uintptr(bounds.width), uintptr(bounds.height), 1)
+			// Keep the back button in reach while the detail page scrolls.
+			// Clip native children whose top moves behind that fixed header.
+			clip := 0
+			if i > len(dashboardNav) && sidebar == 0 {
+				clip = min(bounds.height, max(0, dashboardHeaderHeight-bounds.y+offsetY))
+			}
+			if clip != clippedTop[v] || clip > 0 {
+				var region uintptr
+				if clip > 0 {
+					region, _, _ = gdi32.NewProc("CreateRectRgn").Call(0, uintptr(clip), uintptr(bounds.width), uintptr(bounds.height))
+				}
+				ok, _, _ := user32.NewProc("SetWindowRgn").Call(v, region, 0)
+				if ok == 0 && region != 0 {
+					gdi32.NewProc("DeleteObject").Call(region)
+				}
+				clippedTop[v] = clip
+			}
+			user32.NewProc("MoveWindow").Call(v, uintptr(bounds.x), uintptr(bounds.y-offsetY), uintptr(bounds.width), uintptr(bounds.height), 0)
 		}
 	}
 	scrollEditor := func(next int) {
@@ -550,11 +607,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		case dashboardAppsPage:
 			if pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage {
 				tabs = []tab{{"All apps", dashboardAppsPage}, {"Enabled", dashboardEnabledPage}}
+				button(4530, "Browse add-ons…", 357, 86, 207)
 			} else {
 				tabs = []tab{{"‹ Back to apps", cataloguePage}}
 			}
 		case dashboardScreenPage:
-			tabs = []tab{{"Desktop", dashboardScreenPage}, {"Browser pairing", dashboardExtensionPage}}
+			tabs = []tab{{"Screen", dashboardScreenPage}, {"Audio", dashboardAudioPage}, {"Browser pairing", dashboardExtensionPage}}
 		case 5:
 			tabs = []tab{{"Software updates", 5}, {"What's new", dashboardNewsPage}}
 		}
@@ -566,8 +624,16 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		index, _, _ := user32.NewProc("SendMessageW").Call(fields[id], 0x147, 0, 0)
 		return int(index)
 	}
+	var screenModes []int
+	screenMode := func() int {
+		index := sourceIndex(4030)
+		if index >= 0 && index < len(screenModes) {
+			return screenModes[index]
+		}
+		return 0
+	}
 	loadScreenSources := func() {
-		mode := sourceIndex(4030)
+		mode := screenMode()
 		if mode == 3 {
 			screenSources = nil
 			if displayDriverPresent() {
@@ -635,37 +701,130 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		}
 		user32.NewProc("SendMessageW").Call(list, 0x14e, uintptr(selected), 0)
 	}
-	updateDetails := func() {
-		show := func(id int, on bool) { user32.NewProc("ShowWindow").Call(fields[id], uintptr(5*boolNumber(on))) }
-		if pageIndex == 2 {
-			direct := sourceIndex(290) == 0
-			show(291, advanced && direct)
-			show(230, !direct)
-			show(293, !direct)
-			show(231, !direct && advanced)
-			show(232, !direct && advanced)
-		} else if pageIndex == 3 {
-			for i := 241; i <= 245; i++ {
-				show(i, advanced)
-			}
+	showField := func(id int, on bool) {
+		if field := fields[id]; field != 0 {
+			user32.NewProc("ShowWindow").Call(field, uintptr(5*boolNumber(on)))
 		}
-		caption := "Advanced options"
-		if advanced {
-			caption = "Hide advanced"
+	}
+	connectionBasics := func() (mode, saveY int, pairing, trial bool) {
+		mode = sourceIndex(290)
+		pairing = mode == 1 && (pairingDetails || c.DeveloperMode)
+		trial = mode == 2 && c.DeveloperMode
+		saveY = 297
+		switch {
+		case c.DeveloperMode:
+			saveY = 457
+		case pairing:
+			saveY = 411
+		case mode == 1:
+			saveY = 339
+		}
+		return
+	}
+	pageHeight := func() int {
+		if menuOpen {
+			return dashboardMenuHeight
+		}
+		connectionHeight := 0
+		if pageIndex == 2 {
+			_, saveY, _, _ := connectionBasics()
+			connectionHeight = saveY + 109
+		}
+		return dashboardPageHeight(pageIndex, c.DeveloperMode, wallpaperView, connectionHeight)
+	}
+	updateDetails := func() {
+		mode, saveY, pairing, trial := connectionBasics()
+		showField(291, mode == 0 && c.DeveloperMode)
+		showField(230, mode == 1)
+		showField(293, mode == 1)
+		showField(294, mode == 1 && !c.DeveloperMode)
+		showField(231, pairing)
+		showField(232, pairing)
+		showField(4070, trial)
+		showField(4071, trial)
+		showField(4072, trial && effectiveConnectionMode(c) == "direct")
+		caption := "Pair or edit hub"
+		if pairingDetails {
+			caption = "Hide pairing details"
 		}
 		user32.NewProc("SetWindowTextW").Call(fields[294], uintptr(unsafe.Pointer(wide(caption))))
+		for _, id := range []int{235, 3018} {
+			field := fields[id]
+			box := childBounds[field]
+			box.y = saveY
+			childBounds[field] = box
+		}
+	}
+	// Detail pages use the entire width on the virtual monitor and scroll vertically.
+	type scrollInfo struct {
+		size, mask uint32
+		min, max   int32
+		page       uint32
+		pos, track int32
+	}
+	var layingOutViewport bool
+	syncViewport := func() {
+		if layingOutViewport {
+			return
+		}
+		layingOutViewport = true
+		defer func() { layingOutViewport = false }()
+		var client winRect
+		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
+		height := pageHeight()
+		if sidebar := dashboardSidebar(int(client.Right)); !menuOpen && sidebar != 0 {
+			height = max(height, 581)
+		}
+		for pass := 0; pass < 2; pass++ {
+			view := int(client.Bottom)
+			scrollY = max(0, min(scrollY, height-view))
+			info := scrollInfo{size: uint32(unsafe.Sizeof(scrollInfo{})), mask: 7, max: int32(max(view, height) - 1), page: uint32(max(1, view)), pos: int32(scrollY)}
+			user32.NewProc("SetScrollInfo").Call(hwnd, 1, uintptr(unsafe.Pointer(&info)), 1)
+			user32.NewProc("ShowScrollBar").Call(hwnd, 0, 0)
+			user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
+		}
+		layoutChildren(int(client.Right))
 		invalidate()
+	}
+	scrollViewport := func(request uintptr) {
+		position := &scrollY
+		info := scrollInfo{size: uint32(unsafe.Sizeof(scrollInfo{})), mask: 0x17}
+		user32.NewProc("GetScrollInfo").Call(hwnd, 1, uintptr(unsafe.Pointer(&info)))
+		switch request {
+		case 0:
+			*position -= 42
+		case 1:
+			*position += 42
+		case 2:
+			*position -= int(info.page)
+		case 3:
+			*position += int(info.page)
+		case 4, 5:
+			*position = int(info.track)
+		case 6:
+			*position = 0
+		case 7:
+			*position = int(info.max)
+		default:
+			return
+		}
+		syncViewport()
 	}
 	var buildPage func()
 	buildPage = func() {
+		if pageKey := pageIndex*2 + boolNumber(wallpaperView); pageKey != laidOutPage {
+			laidOutPage = pageKey
+			scrollY = 0
+		}
 		editorScroll, wheelDelta = 0, 0
 		settingsSample = false
-		advanced, profileChanged = false, false
+		profileChanged = false
 		if latest, err := readConfig(); err == nil {
 			c = latest
 		}
-		setHomePreviewVisible(pageIndex == 0 && !forwarding.snapshot().running)
-		if pageIndex != 0 {
+		pairingDetails = effectiveConnectionMode(c) == "hub" && (c.Token == "" || c.Fingerprint == "")
+		setHomePreviewVisible(pageIndex == 0 && !menuOpen && !forwarding.snapshot().running)
+		if pageIndex != 0 || menuOpen {
 			renderer.close()
 		}
 		clockPreview = homePreviewPacket{}
@@ -675,6 +834,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			user32.NewProc("DestroyWindow").Call(v)
 		}
 		children = nil
+		clippedTop = map[uintptr]int{}
 		childBounds = map[uintptr]dashboardBounds{}
 		editChrome = map[uintptr]bool{}
 		editorFields = map[uintptr]bool{}
@@ -685,6 +845,19 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			bounds := dashboardTabBounds(i, 0)
 			button(100+i, s.title, bounds.x, bounds.y, bounds.width)
 		}
+		if menuOpen {
+			waitingForApps, sampleOnly = false, false
+			syncViewport()
+			return
+		}
+		backLabel := "← All sections"
+		switch pageIndex {
+		case dashboardDeveloperPage:
+			backLabel = "← Connection"
+		case 3, dashboardAgendaPage, dashboardMediaPage, dashboardSensorsPage:
+			backLabel = "← Apps"
+		}
+		button(dashboardBackID, backLabel, 12, 10, 137)
 		mu.Lock()
 		st := state
 		q := integrations
@@ -702,14 +875,17 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			button(3002, "Connection", 236, 440, 186)
 			button(213, "Refresh", 42, 488, 182)
 			button(3006, "Device settings", 236, 488, 186)
-			button(3014, "Share screen", 481, 202, 180)
-			button(3011, "Play audio", 675, 202, 185)
+			button(3014, "Forwarding", 481, 202, 379)
 			button(3004, "Notifications", 481, 254, 180)
 			button(3003, "Weather", 675, 254, 185)
+
 			edit(210, "25", 482, 486, 86, false)
 			button(211, "Start timer", 580, 484, 134)
 			button(212, "Cancel", 726, 484, 134)
-			button(216, "Connection details", 42, 571, 205)
+			if c.DeveloperMode {
+				button(216, "Connection details", 42, 571, 205)
+			}
+			clockPreview, clockPreviewError = deviceClockSample(st)
 
 		case 1:
 			if wallpaperView {
@@ -756,28 +932,63 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			bar := control("SCROLLBAR", "", 2208, 468, 147, 17, 326, 0x10001)
 			user32.NewProc("SetScrollRange").Call(bar, 2, 0, appearanceRows-appearanceVisibleRows, 1)
 			button(2209, "More options", 48, 506, 179)
-			button(2205, "Edit widgets…", 244, 506, 206)
+			if c.DeveloperMode {
+				button(2205, "Edit widgets…", 244, 506, 206)
+			}
 			button(227, "Apply to TomTom", 48, 577, 213)
 			button(2210, "Reset changes", 277, 577, 178)
 			button(2213, "Clock", 532, 504, 151)
 			button(2214, "Menu", 699, 504, 158)
 		case 2:
-			modeLabel := "Remote Linux hub"
+			modeLabel := "Windows or Linux hub"
 			if effectiveConnectionMode(c) == "direct" {
 				modeLabel = "Direct USB to this PC"
 			}
 			label("How is your TomTom connected?", 48, 150)
-			combo(290, []string{"Direct USB to this PC", "Remote Linux hub"}, modeLabel, 48, 183, 323)
-			edit(291, c.Device, 48, 367, 307, false)
+			modes := []string{"Direct USB to this PC", "Windows or Linux hub"}
+			if releaseChannel == "developer" && (c.DeveloperMode || experimentalWinUSB(c)) {
+				rawLabel := "WinUSB (experimental)"
+				if !c.DeveloperMode {
+					rawLabel = "WinUSB (configured)"
+				}
+				modes = append(modes, rawLabel)
+				if experimentalWinUSB(c) {
+					modeLabel = rawLabel
+				}
+			}
+			combo(290, modes, modeLabel, 48, 183, 355)
+			if releaseChannel == "developer" && c.DeveloperMode {
+				vendor, product := "", ""
+				if c.RawUSBVendor != 0 {
+					vendor = fmt.Sprintf("0x%04x", c.RawUSBVendor)
+				}
+				if c.RawUSBProduct != 0 {
+					product = fmt.Sprintf("0x%04x", c.RawUSBProduct)
+				}
+				edit(4070, vendor, 48, 283, 165, false)
+				edit(4071, product, 240, 283, 165, false)
+				button(4072, "Prepare USB trial…", 435, 280, 236)
+			}
+			if c.DeveloperMode {
+				edit(291, c.Device, 48, 303, 307, false)
+				check(292, "Show CPU and memory use in Desk mode", c.HubMetrics, 48, 400, 600)
+			}
 			edit(230, c.Hub, 48, 265, 504, false)
 			button(293, "Find paired hub", 572, 263, 265)
 			edit(231, c.Fingerprint, 48, 367, 384, false)
 			edit(232, "", 456, 367, 382, true)
-			button(294, "Advanced options", 395, 180, 232)
-			check(292, "Show CPU and memory use in Desk mode", c.HubMetrics, 48, 436, 600)
-			button(235, "Save connection", 48, 496, 222)
-			button(214, "Open web dashboard", 288, 496, 247)
+			button(294, "Pair or edit hub", 420, 183, 250)
+			button(235, "Save connection", 48, 297, 222)
+			button(3018, "Developer settings…", 288, 297, 290)
 			updateDetails()
+		case dashboardDeveloperPage:
+			button(3002, "← Connection", 25, 86, 176)
+			check(4080, "Developer mode", c.DeveloperMode, 48, 155, 385)
+			labelWide("Show technical and experimental options in the dashboard.", 48, 199, 790)
+			if c.DeveloperMode {
+				labelWide("Connection diagnostics, weather coordinates, screen recording and other tools.", 48, 231, 800)
+				button(214, "Open web dashboard", 48, 290, 255)
+			}
 		case dashboardAppsPage, dashboardEnabledPage:
 			cataloguePage = pageIndex
 			list := appCatalogue(c, q, loaded, pageIndex == dashboardEnabledPage)
@@ -786,8 +997,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			}
 			visibleApps = list[appStart:min(appStart+4, len(list))]
 			for i, app := range visibleApps {
-				tile := appTile(i)
-				button(3000+app.page, "Manage  ›", tile.x+tile.width-158, tile.y+146, 133)
+				tile := appTile(i, c.DeveloperMode)
+				actionY := 72
+				if c.DeveloperMode {
+					actionY = 146
+				}
+				button(3000+app.page, "Open  ›", tile.x+tile.width-158, tile.y+actionY, 133)
 			}
 			if appStart > 0 {
 				button(4501, "Previous", 25, 590, 143)
@@ -809,9 +1024,14 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			check(236, "Show CPU temperature", c.WindowsTemperature, 48, 218, 360)
 			button(239, "Check sensor", 48, 303, 205)
 			button(3316, "Save settings", 48, 463, 210)
-			button(237, "1   Get sensor modules", 488, 218, 345)
-			button(238, "2   Install PawnIO…", 488, 271, 345)
-			button(261, "3   Authorise sensor…", 488, 324, 345)
+			if c.DeveloperMode {
+				button(237, "Get sensor modules", 488, 218, 345)
+				button(238, "Install PawnIO…", 488, 271, 345)
+				button(261, "Authorise sensor…", 488, 324, 345)
+			} else {
+				button(3018, "Developer settings…", 488, 248, 300)
+				childBounds[fields[3316]] = dashboardBounds{48, 347, 210, 34}
+			}
 		case 3:
 			check(240, "Get local weather", q.Weather.Enabled, 48, 152, 365)
 			labelWide("Find your city or town", 48, 202, 365)
@@ -826,16 +1046,21 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				a = 1
 			}
 			combo(246, mode, mode[a], 477, 235, 374)
-			button(294, "Advanced options", 477, 284, 239)
 			for i, value := range []float64{q.Weather.Latitude, q.Weather.Longitude, q.Weather.Hot, q.Weather.Cold, q.Weather.Wind} {
 				edit(241+i, fmt.Sprint(value), 48+163*i, 383, 142, false)
+				showField(241+i, c.DeveloperMode)
 			}
-			button(247, "Save weather", 48, 457, 207)
+			saveY := 349
+			if c.DeveloperMode {
+				saveY = 457
+				labelWide("Open-Meteo and GeoNames · CC BY 4.0 · For information only", 48, 516, 800)
+			} else {
+				labelWide("Open-Meteo and GeoNames · CC BY 4.0", 48, 395, 800)
+			}
+			button(247, "Save weather", 48, saveY, 207)
 			if !loaded {
 				user32.NewProc("EnableWindow").Call(fields[247], 0)
 			}
-			labelWide("Open-Meteo and GeoNames · CC BY 4.0 · For information only", 48, 516, 800)
-			updateDetails()
 		case 4:
 			quietStart, quietEnd := q.Notifications.QuietStart, q.Notifications.QuietEnd
 			if quietStart == "" {
@@ -895,11 +1120,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			edit(223, strconv.Itoa(st.Brightness), 48, 274, 159, false)
 			labelWide("UTC offset (min)", 245, 244, 203)
 			edit(224, strconv.Itoa(st.Offset), 245, 274, 190, false)
-			labelWide("Menu timeout in seconds (0 = off)", 48, 324, 417)
-			edit(228, strconv.Itoa(st.MenuTimeout), 48, 354, 159, false)
-			check(225, "Show PC data in Desk mode", st.Telemetry != 0, 48, 413, 387)
-			check(226, "Enable music controls", st.Media != 0, 48, 450, 387)
-			button(3338, "Save device settings", 48, 498, 239)
+			controlsY := 326
+			if c.DeveloperMode {
+				labelWide("Menu timeout in seconds (0 = off)", 48, 324, 417)
+				edit(228, strconv.Itoa(st.MenuTimeout), 48, 354, 159, false)
+				controlsY = 413
+			}
+			check(225, "Show PC data in Desk mode", st.Telemetry != 0, 48, controlsY, 387)
+			check(226, "Enable music controls", st.Media != 0, 48, controlsY+37, 387)
+			button(3338, "Save device settings", 48, controlsY+82, 239)
+			if st.DynamicBrightness != nil {
+				check(4613, "Automatic brightness", *st.DynamicBrightness, 495, controlsY+55, 342)
+			}
 			clockPreview, clockPreviewError = deviceClockSample(st)
 		case dashboardQuietPage:
 			label("TomTom quiet hours · device local time", 42, 146)
@@ -950,30 +1182,52 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			labelWide("Remind me before events (minutes)", 488, 311, 365)
 			edit(4509, strconv.Itoa(agenda.ReminderMinutes), 488, 345, 141, false)
 			button(4510, "Save agenda", 48, 466, 199)
-			button(2490, "Open web editor…", 488, 466, 228)
+			if c.DeveloperMode {
+				button(2490, "Open web editor…", 488, 466, 228)
+			}
 			if !loaded || q.Agenda == nil {
 				user32.NewProc("EnableWindow").Call(fields[4510], 0)
 			}
 		case dashboardScreenPage:
 			labelWide("Choose what to share", 48, 150, 410)
-			combo(4030, []string{"Entire display", "App window", "Display region", "Extend desktop", "Existing second display"}, "", 48, 190, 370)
+			modes := []string{"Entire display", "App window"}
+			screenModes = []int{0, 1}
+			if c.DeveloperMode {
+				modes, screenModes = append(modes, "Display region"), append(screenModes, 2)
+			}
+			if displayDriverPresent() {
+				modes, screenModes = append(modes, "Extend desktop (Fracture adapter)"), append(screenModes, 3)
+			}
+			modes, screenModes = append(modes, "Existing second display"), append(screenModes, 4)
+			combo(4030, modes, "", 48, 190, 370)
 			combo(4031, []string{"Loading sources…"}, "", 48, 236, 370)
 			user32.NewProc("SendMessageW").Call(fields[4031], 0x160, 490, 0)
 			button(4032, "Refresh list", 48, 283, 160)
 			button(4037, "Display settings", 220, 283, 197)
-			button(4038, "Get virtual display driver…", 48, 327, 330)
-			for i, v := range []string{"0", "0", "320", "240"} {
-				edit(4040+i, v, 48+i*94, 357, 78, false)
+			displaySetup := "Get virtual display driver…"
+			if driverKitHas(filepath.Join("display", "MttVDD.inf")) {
+				displaySetup = "Install Virtual Display Driver…"
 			}
-			button(4034, "Start sharing", 48, 410, 201)
-			button(4035, "Stop", 265, 410, 153)
-			labelWide("Sharing options", 483, 150, 365)
-			check(4033, "Record up to 100 MB", false, 483, 195, 370)
-			button(4036, "Open recording", 483, 235, 220)
-			labelWide("When I close this window", 483, 295, 365)
+			button(4038, displaySetup, 48, 327, 330)
+			shareY, closeY := 371, 215
+			if c.DeveloperMode {
+				shareY, closeY = 410, 330
+				for i, v := range []string{"0", "0", "320", "240"} {
+					edit(4040+i, v, 48+i*94, 357, 78, false)
+				}
+				labelWide("Sharing options", 483, 150, 365)
+				check(4033, "Record up to 100 MB", false, 483, 195, 370)
+				button(4036, "Open recording", 483, 235, 220)
+			}
+			button(4034, "Start sharing", 48, shareY, 201)
+			button(4035, "Stop", 265, shareY, 153)
+			labelWide("When I close this window", 483, closeY-38, 365)
 			closeLabel := map[string]string{"keep": "Keep sharing", "stop": "Stop sharing"}[c.MirrorCloseAction]
-			combo(4044, []string{"Ask each time", "Keep sharing", "Stop sharing"}, closeLabel, 483, 330, 333)
-			button(4064, "Pair Chrome or Edge…", 483, 412, 270)
+			combo(4044, []string{"Ask each time", "Keep sharing", "Stop sharing"}, closeLabel, 483, closeY, 333)
+			// Browser pairing is also a tab. Keep the shortcut in the expanded view.
+			if c.DeveloperMode {
+				button(4064, "Pair Chrome or Edge…", 483, 412, 270)
+			}
 			loadScreenSources()
 			updateForwardingButtons()
 		case dashboardAudioPage:
@@ -982,20 +1236,28 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				audio = *q.Audio
 			}
 			check(4050, "Play sound on the TomTom", audio.Enabled, 48, 151, 372)
+			shift := 0
+			if !c.DeveloperMode {
+				shift = 45
+			}
 			labelWide("Where is the sound playing?", 48, 204, 375)
 			source := map[string]string{"windows": "Windows PC", "linux": "Linux hub"}[audio.Source]
 			combo(4051, []string{"Windows PC", "Linux hub"}, source, 48, 235, 365)
-			labelWide("Windows playback device", 48, 285, 375)
-			combo(4052, []string{"Windows default output"}, "", 48, 316, 365)
+			labelWide("Windows playback device", 48, 285-shift/2, 375)
+			combo(4052, []string{"Windows default output"}, "", 48, 316-shift/2, 365)
 			user32.NewProc("SendMessageW").Call(fields[4052], 0x160, 460, 0)
-			button(4057, "Refresh outputs", 199, 399, 214)
+			button(4057, "Refresh outputs", 199, 399-shift, 214)
 			loadAudioOutputs(c.WindowsAudioEndpoint)
 			updateAudioControls()
-			labelWide("TomTom volume (1–100)", 48, 368, 375)
-			edit(4053, strconv.Itoa(audio.Volume), 48, 401, 110, false)
-			button(4054, "Save audio", 48, 472, 191)
+			labelWide("TomTom volume (1–100)", 48, 368-shift, 375)
+			edit(4053, strconv.Itoa(audio.Volume), 48, 401-shift, 110, false)
+			button(4054, "Save audio", 48, 472-shift, 191)
 			button(4055, "Windows volume mixer", 484, 281, 260)
-			button(4056, "Get a virtual cable…", 484, 438, 260)
+			audioSetup := "Get a virtual cable…"
+			if driverKitHas("VBCABLE_Driver_Pack46.zip") {
+				audioSetup = "Install VB-CABLE…"
+			}
+			button(4056, audioSetup, 484, 438-shift, 260)
 		case dashboardExtensionPage:
 			label("Chrome and Edge extension", 42, 146)
 			extensionStatus := "Starting the local extension connection…"
@@ -1017,15 +1279,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			button(4065, "Back to sharing", 42, 420, 210)
 
 		case 5:
-			button(270, "Check for updates", 42, 202, 220)
-			button(271, "Update FractureOS", 280, 202, 230)
-			labelWide("Windows app updates verify downloads and reopen the app when ready.", 42, 261, 820)
+			if releaseChannel == "developer" {
+				button(270, "Browse developer releases", 42, 202, 266)
+				labelWide("Install developer builds manually from GitHub.", 42, 261, 820)
+			} else {
+				button(270, "Check for updates", 42, 202, 220)
+				button(271, "Update FractureOS", 280, 202, 230)
+				labelWide("Windows app updates verify downloads and reopen the app when ready.", 42, 261, 820)
+			}
 			button(272, "Update TomTom", 42, 322, 220)
 			labelWide("Install the TomTom software matching this Windows app. Keep your TomTom connected.", 42, 374, 820)
 		}
-		var client winRect
-		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
-		layoutChildren(int(client.Right))
+		syncViewport()
 		if sampleOnly {
 			for _, id := range []int{227, 3338} {
 				if control := fields[id]; control != 0 {
@@ -1062,9 +1327,15 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			return 0
 		case 0x24:
 			info := (*winMinMaxInfo)(comPointer(lp))
-			info.MinTrackSize = winPoint{X: dashboardMinimumWidth + dashboardSidebarWidth + 16, Y: 736}
+			info.MinTrackSize = winPoint{X: 500, Y: 350}
 			return 0
-		case 0x115: // WM_VSCROLL
+		case 0x114, 0x115: // WM_HSCROLL, WM_VSCROLL
+			if lp == 0 {
+				if m == 0x115 {
+					scrollViewport(wp & 0xffff)
+				}
+				return 0
+			}
 			if pageIndex == 1 && !wallpaperView && lp == fields[2208] {
 				switch wp & 0xffff {
 				case 0, 2, 6:
@@ -1122,13 +1393,31 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				return 0
 			}
 			if id == 290 && notifyCode == 1 {
+				if sourceIndex(290) == 1 && (c.Token == "" || c.Fingerprint == "" || effectiveConnectionMode(c) != "hub") {
+					pairingDetails = true
+				}
 				updateDetails()
+				syncViewport()
 				return 0
 			}
 			if pageIndex == dashboardDevicePage && (id == 223 || id == 224) && notifyCode == 0x300 {
 				invalidate()
 			}
 			if notifyCode != 0 {
+				return 0
+			}
+			if id == 4080 && pageIndex == dashboardDeveloperPage {
+				next, err := updateConfig(func(current *Config) { current.DeveloperMode = !current.DeveloperMode })
+				mu.Lock()
+				if err != nil {
+					message = err.Error()
+				} else if next.DeveloperMode {
+					message = "Developer mode on"
+				} else {
+					message = "Developer mode off"
+				}
+				mu.Unlock()
+				buildPage()
 				return 0
 			}
 			if toggle, ok := toggles[id]; ok {
@@ -1143,9 +1432,30 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				if id == 3330 {
 					deviceQuietControls()
 				}
+				if id == 4613 {
+					runCommand(fmt.Sprintf("dynamic-brightness %d", boolNumber(toggle.on)))
+				}
+				return 0
+			}
+			if id == dashboardBackID && smallWindow {
+				target := 0
+				switch pageIndex {
+				case dashboardDeveloperPage:
+					pageIndex, target = 2, 3018
+				case 3, dashboardAgendaPage, dashboardMediaPage, dashboardSensorsPage:
+					pageIndex, target = cataloguePage, 3000+cataloguePage
+				default:
+					menuOpen = true
+					target = 100 + dashboardNavIndex(pageIndex)
+				}
+				scrollY = 0
+				buildPage()
+				user32.NewProc("SetFocus").Call(fields[target])
 				return 0
 			}
 			if id >= 100 && id < 100+len(dashboardNav) {
+				menuOpen = false
+				scrollY = 0
 				wallpaperView = false
 				pageIndex = dashboardNav[id-100].page
 				appStart = 0
@@ -1188,8 +1498,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case 213:
 				refresh()
 			case 294:
-				advanced = !advanced
+				pairingDetails = !pairingDetails
 				updateDetails()
+				syncViewport()
 			case 216:
 				mu.Lock()
 				st, at := state, lastSuccess
@@ -1223,6 +1534,27 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					mu.Unlock()
 					return "Paired hub found. Review the address and save the connection.", nil
 				})
+			case 4072:
+				address := c.Device
+				vendor, product, err := parseExperimentalUSBIDs([]string{strings.TrimSpace(get(4070)), strings.TrimSpace(get(4071))})
+				async(func() (string, error) {
+					if err != nil {
+						return "", err
+					}
+					exe, err := os.Executable()
+					if err != nil {
+						return "", err
+					}
+					// Open a console for the staging tool's confirmation and progress.
+					cmd := exec.Command(filepath.Join(filepath.Dir(exe), "fracture-hub.exe"),
+						"device", "usb-trial", fmt.Sprintf("0x%04x", vendor), fmt.Sprintf("0x%04x", product), address)
+					cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x10}
+					if err := cmd.Start(); err != nil {
+						return "", err
+					}
+					go cmd.Wait()
+					return "Confirm the timed trial in the console, then save this connection.", nil
+				})
 			case 4032:
 				loadScreenSources()
 				updateForwardingButtons()
@@ -1230,7 +1562,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				index := sourceIndex(4031)
 				if index >= 0 && index < len(screenSources) {
 					source := screenSources[index]
-					if sourceIndex(4030) == 2 {
+					if screenMode() == 2 {
 						crop, e := parseMirrorCrop([]string{get(4040), get(4041), get(4042), get(4043)})
 						if e != nil {
 							mu.Lock()
@@ -1340,7 +1672,13 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					return "Audio forwarding settings saved", nil
 				})
 			case 4038:
-				_ = openURL("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest")
+				if driverKitHas(filepath.Join("display", "MttVDD.inf")) {
+					async(func() (string, error) {
+						return "After setup, select Extend in Display settings, then refresh the list.", installBundledDriver("display")
+					})
+				} else {
+					_ = openURL("https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest")
+				}
 			case 4037:
 				_ = openURL("ms-settings:display")
 			case 4057:
@@ -1348,7 +1686,13 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case 4055:
 				_ = openURL("ms-settings:apps-volume")
 			case 4056:
-				_ = openURL("https://vb-audio.com/Cable/")
+				if driverKitHas("VBCABLE_Driver_Pack46.zip") {
+					async(func() (string, error) {
+						return "After VB-CABLE setup, refresh outputs and select CABLE Input.", installBundledDriver("audio")
+					})
+				} else {
+					_ = openURL("https://vb-audio.com/Cable/")
+				}
 			case 4064:
 				pageIndex = dashboardExtensionPage
 				buildPage()
@@ -1393,8 +1737,11 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				}
 				var commands []string
 				if id == 3338 {
-					commands = []string{"brightness " + get(223), "offset " + get(224), "ui-timeout menu " + get(228),
+					commands = []string{"brightness " + get(223), "offset " + get(224),
 						fmt.Sprintf("feature telemetry %d", boolNumber(checked(225))), fmt.Sprintf("feature media %d", boolNumber(checked(226)))}
+					if fields[228] != 0 {
+						commands = append(commands, "ui-timeout menu "+get(228))
+					}
 					if profileChanged {
 						commands = append(commands, "profile "+selectedProfile)
 					}
@@ -1623,8 +1970,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					})
 					return "Music settings saved", err
 				})
-			case 2203, 2205, 2490, 3318:
-				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers"}[id]
+			case 2203, 2205, 2490, 3318, 4530:
+				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers", 4530: "addons"}[id]
 				async(func() (string, error) {
 					exe, err := os.Executable()
 					if err != nil {
@@ -1646,10 +1993,24 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					invalidate()
 					return 0
 				}
-				if get(290) == "Direct USB to this PC" {
-					next.ConnectionMode = "direct"
-				} else {
+				mode := sourceIndex(290)
+				if mode != 2 {
+					next.RawUSBVendor, next.RawUSBProduct = 0, 0
+				}
+				next.ConnectionMode = "direct"
+				if mode == 1 {
 					next.ConnectionMode = "hub"
+				}
+				if mode == 2 && releaseChannel == "developer" && c.DeveloperMode {
+					vendor, product, err := parseExperimentalUSBIDs([]string{strings.TrimSpace(get(4070)), strings.TrimSpace(get(4071))})
+					if err != nil {
+						mu.Lock()
+						message = "Enter both USB IDs, for example 0x1234. Use the IDs from the TomTom trial."
+						mu.Unlock()
+						invalidate()
+						return 0
+					}
+					next.RawUSBVendor, next.RawUSBProduct = vendor, product
 				}
 				if dev := strings.TrimSpace(get(291)); dev != "" {
 					next.Device = dev
@@ -1659,7 +2020,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				if v := get(232); v != "" {
 					next.Token = v
 				}
-				next.HubMetrics = checked(292)
+				if fields[292] != 0 {
+					next.HubMetrics = checked(292)
+				}
 				if next.ConnectionMode == "direct" {
 					configureDirectConnection(&next)
 					user32.NewProc("SetWindowTextW").Call(fields[230], uintptr(unsafe.Pointer(wide(next.Hub))))
@@ -1698,6 +2061,10 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					return "Approve the sensor helper in Windows, then use Check sensor. The app stays open.", e
 				})
 			case 270:
+				if releaseChannel == "developer" {
+					_ = openURL("https://github.com/sepisotoni/FractureOS-v3/releases?q=dev-v")
+					return 0
+				}
 				async(func() (string, error) {
 					offer, e := checkUpdate(context.Background())
 					if e != nil {
@@ -1717,6 +2084,13 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				}
 				async(func() (string, error) { return installUpdate(context.Background()) })
 			case 272:
+				if experimentalWinUSB(c) {
+					mu.Lock()
+					message = "Use USB Ethernet or your hub to update the TomTom."
+					mu.Unlock()
+					invalidate()
+					return 0
+				}
 				answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Install the TomTom software matching this Windows app? Keep the TomTom connected and leave FractureOS open until the update finishes."))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
 				if answer != 6 {
 					return 0
@@ -1794,6 +2168,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					return "Choose a matching place, then save weather", nil
 				})
 			case 247:
+				developer := c.DeveloperMode
+				placeSelected := sourceIndex(2480) > 0
 				weather := WeatherConfig{Enabled: checked(240)}
 				vals := []*float64{&weather.Latitude, &weather.Longitude, &weather.Hot, &weather.Cold, &weather.Wind}
 				for i, dst := range vals {
@@ -1821,6 +2197,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					q, e := integrationGet(conf)
 					if e != nil {
 						return "", e
+					}
+					if !developer {
+						weather.Hot, weather.Cold, weather.Wind = q.Weather.Hot, q.Weather.Cold, q.Weather.Wind
+						if !placeSelected {
+							weather.Latitude, weather.Longitude = q.Weather.Latitude, q.Weather.Longitude
+						}
 					}
 					q.Weather = weather
 					if e = integrationSave(conf, q); e != nil {
@@ -1931,17 +2313,24 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			}
 			return 0
 		case 5: // WM_SIZE: release the optional preview while minimized.
-			var client winRect
-			user32.NewProc("GetClientRect").Call(wnd, uintptr(unsafe.Pointer(&client)))
-			if client.Right > 0 {
-				layoutChildren(int(client.Right))
+			if wp != 1 && len(children) > 0 && !layingOutViewport {
+				var client winRect
+				user32.NewProc("GetClientRect").Call(wnd, uintptr(unsafe.Pointer(&client)))
+				smallWindow = dashboardSidebar(int(client.Right)) == 0
+				if menuOpen && !smallWindow {
+					menuOpen = false
+					scrollY = 0
+					buildPage()
+				} else {
+					syncViewport()
+				}
 			}
-			setHomePreviewVisible(pageIndex == 0 && wp != 1 && !forwarding.snapshot().running)
+			setHomePreviewVisible(pageIndex == 0 && !menuOpen && wp != 1 && !forwarding.snapshot().running)
 			if wp == 1 {
 				renderer.close()
 				clockPreview = homePreviewPacket{}
 				releaseGallery()
-			} else if pageIndex == dashboardDevicePage {
+			} else if pageIndex == dashboardDevicePage && clockPreview.Model == "" {
 				mu.Lock()
 				st := state
 				mu.Unlock()
@@ -1956,16 +2345,20 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			return 0
 		case 0x113:
 			minimized, _, _ := user32.NewProc("IsIconic").Call(wnd)
-			if minimized == 0 && pageIndex == 0 {
+			if minimized == 0 && menuOpen {
+				invalidate()
+			} else if minimized == 0 && pageIndex == 0 {
 				setHomePreviewVisible(!forwarding.snapshot().running)
 				timerTicks++
 				if timerTicks%3 == 0 {
 					refresh()
-				} else {
+				} else if !forwarding.snapshot().running {
 					invalidate()
 				}
 			} else if minimized == 0 && pageIndex == dashboardScreenPage {
 				updateForwardingButtons()
+				invalidate()
+			} else if minimized == 0 && pageIndex == 2 && experimentalWinUSB(c) {
 				invalidate()
 			} else if minimized == 0 && pageIndex == 4 {
 				timerTicks++
@@ -1973,6 +2366,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					invalidate()
 				}
 			}
+			return 0
+		case 0x8006:
+			invalidate()
 			return 0
 		case 0x8002:
 			mu.Lock()
@@ -1982,7 +2378,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			placeResults, placeSearchComplete = nil, false
 			discoveredHub, discoveryOriginal = "", ""
 			mu.Unlock()
-			if pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage || (waitingForApps && loaded) {
+			if !menuOpen && (pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage || waitingForApps && loaded) {
 				buildPage()
 				return 0
 			}
@@ -2088,7 +2484,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				track := raisedBrush
 				knobX := r.Right - 37
 				if toggle.on {
-					track = cyanBrush
+					track = highlightBrush
 					knobX += 17
 				}
 				oldBrush, _, _ := gdi32.NewProc("SelectObject").Call(dc, track)
@@ -2117,7 +2513,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				return 1
 			}
 			activeProfile := selectedProfile
-			activeNav := item.ID == uint32(100+dashboardNavIndex(pageIndex))
+			activeNav := item.ID == uint32(100+dashboardNavIndex(pageIndex)) && !menuOpen
 			activeTab := item.ID == uint32(3000+pageIndex) && !wallpaperView || item.ID == 3025 && wallpaperView
 			activeSection := pageIndex == 1 && (item.ID == 2213 && !settingsSample || item.ID == 2214 && settingsSample) || pageIndex == 4 && item.ID == uint32(3320+noticeSection)
 			isPrimary := item.ID == 4510 || item.ID == 3316 || item.ID == 2202 || item.ID == 3001 && pageIndex == 0 || item.ID == 211 || item.ID == 227 || item.ID == 235 || item.ID == 247 || item.ID == 253 || item.ID == 271 || item.ID == 3315 || item.ID == 3337 || item.ID == 3338 || item.ID == 4034 || item.ID == 4054
@@ -2127,7 +2523,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				fill = primaryBrush
 			}
 			if isPrimary && item.State&4 == 0 {
-				fill = cyanBrush
+				fill = highlightBrush
 			}
 			pen := borderPen
 			if activeNav || activeTab || activeSection || isProfileActive || item.State&1 != 0 {
@@ -2136,7 +2532,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			outer := brush
 			appAction := (pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage) &&
 				item.ID >= 3000 && item.ID <= 3025 && item.ID != 3000+dashboardAppsPage && item.ID != 3000+dashboardEnabledPage
-			if item.ID >= 100 && item.ID < uint32(100+len(dashboardNav)) || pageIndex == 0 || appAction {
+			if item.ID == dashboardBackID || menuOpen {
+				outer = brush
+			} else if item.ID >= 100 && item.ID < uint32(100+len(dashboardNav)) || pageIndex == 0 || appAction {
 				outer = cardBrush
 			} else if (item.ID < 3000 || item.ID > 3025) && (item.ID < 4501 || item.ID > 4503) {
 				outer = cardBrush
@@ -2208,32 +2606,67 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			dc, _, _ := user32.NewProc("BeginPaint").Call(wnd, uintptr(unsafe.Pointer(&ps)))
 			var client winRect
 			user32.NewProc("GetClientRect").Call(wnd, uintptr(unsafe.Pointer(&client)))
+			// Present a completed paint in one blit. Child controls are clipped
+			// by WS_CLIPCHILDREN on the destination DC.
+			dest := dc
+			defer user32.NewProc("EndPaint").Call(wnd, uintptr(unsafe.Pointer(&ps)))
+			if client.Right <= 0 || client.Bottom <= 0 {
+				return 0
+			}
+			if mem, _, _ := gdi32.NewProc("CreateCompatibleDC").Call(dest); mem != 0 {
+				defer gdi32.NewProc("DeleteDC").Call(mem)
+				if bmp, _, _ := gdi32.NewProc("CreateCompatibleBitmap").Call(dest, uintptr(client.Right), uintptr(client.Bottom)); bmp != 0 {
+					defer gdi32.NewProc("DeleteObject").Call(bmp)
+					old, _, _ := gdi32.NewProc("SelectObject").Call(mem, bmp)
+					defer gdi32.NewProc("SelectObject").Call(mem, old)
+					dc = mem
+					defer gdi32.NewProc("BitBlt").Call(dest, 0, 0, uintptr(client.Right), uintptr(client.Bottom), mem, 0, 0, 0xcc0020)
+				}
+			}
 			user32.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&client)), brush)
-			clientWidth, clientHeight := dashboardWorkspaceWidth(int(client.Right)), int(client.Bottom)
-			sidebar := winRect{0, 0, dashboardSidebarWidth, client.Bottom}
+			clientWidth, clientHeight := dashboardWorkspaceWidth(int(client.Right)), max(pageHeight(), int(client.Bottom))
+			sidebarWidth := dashboardSidebar(int(client.Right))
+			var oldOrigin winPoint
+			gdi32.NewProc("SetViewportOrgEx").Call(dc, 0, uintptr(-scrollY), uintptr(unsafe.Pointer(&oldOrigin)))
+			defer gdi32.NewProc("SetViewportOrgEx").Call(dc, uintptr(oldOrigin.X), uintptr(oldOrigin.Y), 0)
+			sidebar := winRect{0, 0, int32(sidebarWidth), int32(clientHeight)}
 			user32.NewProc("FillRect").Call(dc, uintptr(unsafe.Pointer(&sidebar)), cardBrush)
 			draw := func(s string, x, y, w, h int, f, col uintptr) {
 				old, _, _ := gdi32.NewProc("SelectObject").Call(dc, f)
 				gdi32.NewProc("SetTextColor").Call(dc, col)
 				gdi32.NewProc("SetBkMode").Call(dc, 1)
-				r := winRect{int32(x + dashboardSidebarWidth), int32(y), int32(x + w + dashboardSidebarWidth), int32(y + h)}
+				r := winRect{int32(x + sidebarWidth), int32(y), int32(x + w + sidebarWidth), int32(y + h)}
 				user32.NewProc("DrawTextW").Call(dc, uintptr(unsafe.Pointer(wide(s))), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0x800|0x20|0x10)
 				gdi32.NewProc("SelectObject").Call(dc, old)
 			}
 			card := func(x, y, w, h int) {
 				old, _, _ := gdi32.NewProc("SelectObject").Call(dc, cardBrush)
 				oldPen, _, _ := gdi32.NewProc("SelectObject").Call(dc, borderPen)
-				gdi32.NewProc("RoundRect").Call(dc, uintptr(x+dashboardSidebarWidth), uintptr(y), uintptr(x+w+dashboardSidebarWidth), uintptr(y+h), 18, 18)
+				gdi32.NewProc("RoundRect").Call(dc, uintptr(x+sidebarWidth), uintptr(y), uintptr(x+w+sidebarWidth), uintptr(y+h), 18, 18)
 				gdi32.NewProc("SelectObject").Call(dc, old)
 				gdi32.NewProc("SelectObject").Call(dc, oldPen)
 			}
-			user32.NewProc("DrawIconEx").Call(dc, 16, 25, brandIcon, 30, 30, 0, 0, 3)
-			draw("FractureOS", 54-dashboardSidebarWidth, 22, 100, 36, normal, foreground)
-			draw("v"+version, 16-dashboardSidebarWidth, 62, dashboardSidebarWidth-20, 24, navFont, muted)
-			draw("TOMTOM", 20-dashboardSidebarWidth, 87, 150, 22, navFont, muted)
-			draw("FROM THIS PC", 20-dashboardSidebarWidth, 260, 150, 22, navFont, muted)
-			draw("SETUP", 20-dashboardSidebarWidth, 478, 150, 22, navFont, muted)
+			if menuOpen {
+				user32.NewProc("DrawIconEx").Call(dc, 16, 16, brandIcon, 34, 34, 0, 0, 3)
+				draw("FractureOS", 60, 11, clientWidth-76, 36, titleFont, foreground)
+				draw("What do you want to do?", 17, 52, clientWidth-34, 24, normal, muted)
+				for i, label := range []string{"TOMTOM", "FROM THIS PC", "SETUP"} {
+					draw(label, 17, 79+i*87, clientWidth-34, 23, navFont, accent)
+				}
+				return 0
+			}
+			if sidebarWidth != 0 {
+				user32.NewProc("DrawIconEx").Call(dc, 16, 25, brandIcon, 30, 30, 0, 0, 3)
+				draw("FractureOS", 54-sidebarWidth, 22, 100, 36, normal, foreground)
+				draw("v"+version, 16-sidebarWidth, 62, sidebarWidth-20, 24, navFont, muted)
+				draw("TOMTOM", 20-sidebarWidth, 87, 150, 22, navFont, muted)
+				draw("FROM THIS PC", 20-sidebarWidth, 260, 150, 22, navFont, muted)
+				draw("SETUP", 20-sidebarWidth, 433, 150, 22, navFont, muted)
+			}
 			destination := dashboardNav[dashboardNavIndex(pageIndex)]
+			if pageIndex == dashboardDeveloperPage {
+				destination.title, destination.hint = "Developer settings", "Choose how much detail the Windows app shows."
+			}
 			if destination.page == dashboardAppsPage {
 				for _, app := range dashboardApps {
 					if app.page == pageIndex {
@@ -2242,7 +2675,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 				}
 			}
-			draw(destination.title, 25, 16, clientWidth-55, 40, titleFont, foreground)
+			var contentDC uintptr
+			if sidebarWidth == 0 {
+				// Draw the title in the fixed toolbar and clip painting below it.
+				draw(destination.title, 167, scrollY+8, clientWidth-179, 38, sectionFont, foreground)
+				contentDC, _, _ = gdi32.NewProc("SaveDC").Call(dc)
+				if contentDC != 0 {
+					gdi32.NewProc("IntersectClipRect").Call(dc, 0, uintptr(scrollY+dashboardHeaderHeight), uintptr(client.Right), uintptr(scrollY+int(client.Bottom)))
+					defer gdi32.NewProc("RestoreDC").Call(dc, contentDC)
+				}
+			} else {
+				draw(destination.title, 25, 16, clientWidth-55, 40, titleFont, foreground)
+			}
 			draw(destination.hint, 26, 57, clientWidth-55, 22, normal, muted)
 			mu.Lock()
 			st := state
@@ -2263,15 +2707,23 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				if sharing == "" {
 					sharing = "No active screen share"
 				}
-				mirrorLabel := dashboardControlBounds(266, 572, 585, 36, clientWidth)
+				mirrorLabel := dashboardControlBounds(48, 572, 790, 36, clientWidth)
+				if c.DeveloperMode {
+					mirrorLabel = dashboardControlBounds(266, 572, 585, 36, clientWidth)
+				}
 				draw(sharing, mirrorLabel.x, mirrorLabel.y, mirrorLabel.width, mirrorLabel.height, navFont, muted)
 				mu.Lock()
 				packet := preview
 				mu.Unlock()
-				previewX := leftCard.x + (leftCard.width-320)/2
+				previewWidth := min(320, leftCard.width-24)
+				previewX := leftCard.x + (leftCard.width-previewWidth)/2
+				sample := packet.Model == "" && clockPreview.Model != ""
+				if sample {
+					packet = clockPreview
+				}
 				if forwarding.snapshot().running {
 					draw("Home preview paused while sharing the PC screen.", leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
-				} else if e := renderer.draw(dc, previewX+dashboardSidebarWidth, 142, packet); e != nil {
+				} else if e := renderer.drawSized(dc, previewX+sidebarWidth, 142, previewWidth, previewWidth*3/4, packet); e != nil {
 					draw(e.Error(), leftCard.x+20, 210, leftCard.width-40, 100, normal, muted)
 				}
 				summary := "Live home preview · rendered on this PC"
@@ -2282,7 +2734,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					summary = "PC screen sharing"
 				} else if last.IsZero() || time.Since(last) > 10*time.Second {
 					summary = "TomTom offline"
-					if packet.Model != "" {
+					if sample {
+						summary += " · sample clock"
+					} else if packet.Model != "" {
 						summary += " · last home preview"
 					}
 				}
@@ -2323,8 +2777,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				if wallpaperView {
 					draw("Wallpaper preview", right.x+16, right.y+18, right.width-32, 34, sectionFont, foreground)
 					if len(galleryFrame) > 0 {
-						if clockPreview.Model == "" || renderer.drawSized(dc, x+dashboardSidebarWidth, y, previewWidth, previewHeight, clockPreview) != nil {
-							drawBGRA(dc, x+dashboardSidebarWidth, y, previewWidth, previewHeight, galleryFrame)
+						if clockPreview.Model == "" || renderer.drawSized(dc, x+sidebarWidth, y, previewWidth, previewHeight, clockPreview) != nil {
+							drawBGRA(dc, x+sidebarWidth, y, previewWidth, previewHeight, galleryFrame)
 						}
 					} else {
 						draw(galleryNote, right.x+16, y+30, right.width-32, 65, normal, muted)
@@ -2340,7 +2794,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 					draw(heading, right.x+16, right.y+18, right.width-32, 34, sectionFont, foreground)
 					if clockPreview.Model != "" {
-						if err := renderer.drawSized(dc, x+dashboardSidebarWidth, y, previewWidth, previewHeight, clockPreview); err != nil {
+						if err := renderer.drawSized(dc, x+sidebarWidth, y, previewWidth, previewHeight, clockPreview); err != nil {
 							draw(err.Error(), right.x+16, y+30, right.width-32, 65, normal, muted)
 						}
 					} else {
@@ -2348,21 +2802,40 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 					draw(previewHint, right.x+16, y+previewHeight+12, right.width-32, 36, navFont, muted)
 				}
+			case dashboardDeveloperPage:
+				box := dashboardFullCardBounds(clientWidth, 126, pageHeight()-208)
+				card(box.x, box.y, box.width, box.height)
 			case 2:
-				bounds := dashboardFullCardBounds(clientWidth, 126, 438)
+				mode, _, pairing, trial := connectionBasics()
+				bounds := dashboardFullCardBounds(clientWidth, 126, pageHeight()-208)
 				card(bounds.x, bounds.y, bounds.width, bounds.height)
 				hint := func(text string, x, y, w int) {
 					b := dashboardControlBounds(x, y, w, 25, clientWidth)
 					draw(text, b.x, b.y, b.width, 25, normal, muted)
 				}
-				if sourceIndex(290) == 0 {
-					hint("Connect the TomTom by USB. Windows needs a compatible USB network driver.", 48, 243, 810)
-					if advanced {
-						hint("TomTom USB address", 48, 334, 380)
+				switch mode {
+				case 0:
+					hint("Plug your TomTom into this PC by USB.", 48, 238, 810)
+					if c.DeveloperMode {
+						hint("TomTom USB address", 48, 273, 380)
 					}
-				} else {
+				case 2:
+					if trial {
+						hint("Use the VID and PID from the timed TomTom USB trial.", 48, 227, 790)
+						hint("Vendor ID", 48, 254, 175)
+						hint("Product ID", 240, 254, 175)
+						hint("Windows loads its built-in WinUSB driver for the trial gadget.", 48, 326, 790)
+					}
+					if status, ok := winUSBConnectionStatus.Load().(string); experimentalWinUSB(c) && ok && status != "" {
+						y := 239
+						if trial {
+							y = 365
+						}
+						hint(status, 48, y, 790)
+					}
+				default:
 					hint("Hub address", 48, 234, 380)
-					if advanced {
+					if pairing {
 						hint("Certificate fingerprint (SHA-256)", 48, 334, 385)
 						hint("Access token (blank keeps saved token)", 456, 334, 399)
 					}
@@ -2373,24 +2846,34 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					draw("Open All apps to choose one, or refresh after connecting your hub.", 25, 238, clientWidth-50, 35, normal, muted)
 				}
 				for i, app := range visibleApps {
-					tile := appTile(i)
+					tile := appTile(i, c.DeveloperMode)
 					b := dashboardControlBounds(tile.x, tile.y, tile.width, tile.height, clientWidth)
 					card(b.x, b.y, b.width, b.height)
-					drawAppBadge(dc, app, dashboardSidebarWidth+b.x+22, b.y+22)
-					draw(app.name, b.x+99, b.y+22, b.width-114, 31, sectionFont, foreground)
-					draw("Built in", b.x+100, b.y+54, b.width-119, 24, navFont, uintptr(app.colour))
-					draw(app.description, b.x+23, b.y+98, b.width-40, 29, normal, foreground)
+					statusY := b.y + 76
+					if c.DeveloperMode {
+						drawAppBadge(dc, app, sidebarWidth+b.x+22, b.y+22)
+						draw(app.name, b.x+99, b.y+22, b.width-114, 31, sectionFont, foreground)
+						draw("Built in", b.x+100, b.y+54, b.width-119, 24, navFont, uintptr(app.colour))
+						draw(app.description, b.x+23, b.y+98, b.width-40, 29, normal, foreground)
+						statusY = b.y + 150
+					} else {
+						drawDashboardIcon(dc, iconPen, app.icon, sidebarWidth+b.x+12, b.y+17, 1)
+						draw(app.name, b.x+39, b.y+11, b.width-49, 30, sectionFont, foreground)
+						draw(app.description, b.x+13, b.y+45, b.width-26, 25, navFont, muted)
+					}
 					status := app.status(c, appSettings, loaded)
 					ink := muted
 					if status == "Enabled" {
 						ink = color(98, 226, 165)
 					}
-					draw("●  "+status, b.x+23, b.y+150, b.width-197, 27, navFont, ink)
+					actionX := dashboardControlBounds(tile.x+tile.width-158, 0, 133, 0, clientWidth).x
+					draw("●  "+status, b.x+13, statusY, actionX-b.x-20, 27, navFont, ink)
 				}
 			case dashboardMediaPage, dashboardSensorsPage, dashboardAgendaPage:
 				left, right := dashboardCardBounds(clientWidth)
-				card(left.x, left.y, left.width, 424)
-				card(right.x, right.y, right.width, 424)
+				height := min(424, pageHeight()-178)
+				card(left.x, left.y, left.width, height)
+				card(right.x, right.y, right.width, height)
 				x, w := right.x+23, right.width-41
 				title := func(s string) { draw(s, left.x+23, 150, left.width-44, 34, sectionFont, foreground) }
 				side := func(s string) { draw(s, x, 150, w, 34, sectionFont, foreground) }
@@ -2410,9 +2893,14 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					help("choose your playback device in Audio.", 353)
 				case dashboardSensorsPage:
 					title("Desk mode")
-					side("First-time setup")
-					help("Windows may ask you for permission.", 388)
-					help("Return here to check the sensor.", 415)
+					if c.DeveloperMode {
+						side("First-time setup")
+						help("Windows may ask you for permission.", 388)
+						help("Return here to check the sensor.", 415)
+					} else {
+						side("Sensor setup")
+						help("Open Developer settings for sensor tools.", 207)
+					}
 					draw("Use Desk mode with PC data turned on.", left.x+24, 260, left.width-45, 26, navFont, muted)
 				case dashboardAgendaPage:
 					title("Calendar")
@@ -2423,18 +2911,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 				}
 			case 3:
-				bounds := dashboardFullCardBounds(clientWidth, 126, 433)
+				bounds := dashboardFullCardBounds(clientWidth, 126, min(433, pageHeight()-170))
 				card(bounds.x, bounds.y, bounds.width, bounds.height)
-				if advanced {
+				if c.DeveloperMode {
 					for i, name := range []string{"Latitude", "Longitude", "Hot (°C)", "Cold (°C)", "Gusts (km/h)"} {
 						b := dashboardControlBounds(48+163*i, 348, 154, 24, clientWidth)
 						draw(name, b.x, b.y, b.width, 24, normal, muted)
 					}
 				} else {
 					if !loaded {
-						draw("Reconnect to load your saved location and edit the forecast.", 46, 361, clientWidth-88, 28, navFont, muted)
+						draw("Reconnect to load your forecast settings.", 46, 317, clientWidth-88, 28, navFont, muted)
 					} else {
-						draw("Choose a search result to change your location. Leave it empty to keep the saved location.", 46, 361, clientWidth-88, 28, navFont, muted)
+						draw("Choose a result to change your saved location.", 46, 317, clientWidth-88, 28, navFont, muted)
 					}
 				}
 			case 4:
@@ -2475,8 +2963,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					noteText("Display duration (seconds)", 217, 360, normal, foreground)
 				}
 			case dashboardDevicePage:
-				left := dashboardControlBounds(25, 126, 433, 434, clientWidth)
-				right := dashboardControlBounds(470, 126, 411, 434, clientWidth)
+				cardHeight := min(434, pageHeight()-168)
+				left := dashboardControlBounds(25, 126, 433, cardHeight, clientWidth)
+				right := dashboardControlBounds(470, 126, 411, cardHeight, clientWidth)
 				card(left.x, left.y, left.width, left.height)
 				card(right.x, right.y, right.width, right.height)
 				draw("Clock mode preview", right.x+20, 147, right.width-35, 32, sectionFont, foreground)
@@ -2500,14 +2989,19 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					level = 100
 				}
 				w := min(320, right.width-32)
+				hintY := 467
+				if !c.DeveloperMode {
+					w = min(w, 215)
+					hintY = 385
+				}
 				if sample.Model != "" {
-					if e := renderer.drawLevel(dc, dashboardSidebarWidth+right.x+(right.width-w)/2, 202, w, w*3/4, sample, level); e != nil {
+					if e := renderer.drawLevel(dc, sidebarWidth+right.x+(right.width-w)/2, 202, w, w*3/4, sample, level); e != nil {
 						draw(e.Error(), right.x+18, 248, right.width-36, 28, navFont, muted)
 					}
 				} else {
 					draw(clockPreviewError, right.x+18, 248, right.width-36, 28, navFont, muted)
 				}
-				draw(hint, right.x+18, 467, right.width-36, 27, navFont, muted)
+				draw(hint, right.x+18, hintY, right.width-36, 27, navFont, muted)
 			case 5, dashboardQuietPage, dashboardTimersPage:
 				height := 226
 				if pageIndex == 5 {
@@ -2530,14 +3024,19 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				card(bounds.x, bounds.y, bounds.width, bounds.height)
 			case dashboardScreenPage, dashboardAudioPage:
 				left, right := dashboardCardBounds(clientWidth)
-				card(left.x, left.y, left.width, 429)
-				card(right.x, right.y, right.width, 429)
+				height := min(429, pageHeight()-166)
+				card(left.x, left.y, left.width, height)
+				card(right.x, right.y, right.width, height)
 				x, w := right.x+21, right.width-41
 				if pageIndex == dashboardScreenPage {
 					fwd := forwarding.snapshot()
-					draw(fwd.message, left.x+21, 466, left.width-40, 24, navFont, foreground)
-					draw(fwd.rate(), left.x+21, 500, left.width-40, 24, navFont, accent)
-					switch sourceIndex(4030) {
+					y := 413
+					if c.DeveloperMode {
+						y = 466
+						draw(fwd.rate(), left.x+21, 500, left.width-40, 24, navFont, accent)
+					}
+					draw(fwd.message, left.x+21, y, left.width-40, 24, navFont, foreground)
+					switch screenMode() {
 					case 2:
 						for i, label := range []string{"Left", "Top", "Width", "Height"} {
 							b := dashboardControlBounds(48+i*94, 327, 89, 24, clientWidth)
@@ -2545,23 +3044,28 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 						}
 					case 3:
 						if len(screenSources) == 0 {
-							draw("Install the FractureOS display driver", left.x+21, 330, left.width-42, 25, navFont, accent)
-							draw("to use a second desktop.", left.x+21, 356, left.width-42, 25, navFont, muted)
+							draw("Use Existing second display for the bundled driver.", left.x+21, 330, left.width-42, 25, navFont, accent)
 						} else {
 							draw("Choose Extend in Windows display settings.", left.x+21, 331, left.width-42, 35, navFont, muted)
 						}
 					case 4:
-						draw("Choose a second display, then start sharing.", left.x+21, 374, left.width-42, 25, navFont, muted)
+						if c.DeveloperMode {
+							draw("Choose a second display, then start sharing.", left.x+21, 374, left.width-42, 25, navFont, muted)
+						}
 					default:
 						draw("Only share content you want others to see.", left.x+21, 336, left.width-42, 26, navFont, muted)
 					}
 				} else {
-					draw("Which output should I use?", x, 150, w, 33, sectionFont, foreground)
+					draw("Choose an output", x, 150, w, 33, sectionFont, foreground)
 					draw("Choose the speakers or headphones", x, 200, w, 24, normal, muted)
 					draw("you use to hear the app on this PC.", x, 227, w, 24, normal, muted)
-					draw("Share just one app", x, 342, w, 30, normal, foreground)
-					draw("Use the mixer to send one app to a virtual", x, 378, w, 23, navFont, muted)
-					draw("cable, then select that cable on the left.", x, 401, w, 23, navFont, muted)
+					if c.DeveloperMode {
+						draw("Share just one app", x, 342, w, 30, normal, foreground)
+						draw("Use the mixer to send one app to a virtual", x, 378, w, 23, navFont, muted)
+						draw("cable, then select that cable on the left.", x, 401, w, 23, navFont, muted)
+					} else {
+						draw("Use VB-CABLE to share audio from one app.", x, 347, w, 34, navFont, muted)
+					}
 				}
 			case dashboardNewsPage:
 				bounds := dashboardFullCardBounds(clientWidth, 126, 355)
@@ -2590,7 +3094,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				}
 				raw := childBounds[field]
 				box := dashboardControlBounds(raw.x, raw.y, raw.width, raw.height, clientWidth)
-				x := box.x + dashboardSidebarWidth
+				x := box.x + sidebarWidth
 				oldBrush, _, _ := gdi32.NewProc("SelectObject").Call(dc, inputBrush)
 				oldPen, _, _ := gdi32.NewProc("SelectObject").Call(dc, borderPen)
 				gdi32.NewProc("RoundRect").Call(dc, uintptr(x-2), uintptr(box.y-3), uintptr(x+box.width+2), uintptr(box.y+box.height+3), 12, 12)
@@ -2622,7 +3126,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				note = "Preview only. Connect your TomTom and refresh Home before saving changes."
 			}
 			draw(note, 25, clientHeight-48, clientWidth-50, 38, normal, muted)
-			user32.NewProc("EndPaint").Call(wnd, uintptr(unsafe.Pointer(&ps)))
+
 			return 0
 		case 0x10:
 			if trayContext.Err() == nil && forwarding.snapshot().running {
@@ -2686,7 +3190,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		y += (height - windowHeight) / 2
 	}
 	var e error
-	hwnd, _, e = user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("FractureOS — Dashboard"))), 0x02cf0000, uintptr(x), uintptr(y), uintptr(windowWidth), uintptr(windowHeight), 0, 0, instance, 0)
+	hwnd, _, e = user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("FractureOS — Dashboard"))), 0x02ff0000, uintptr(x), uintptr(y), uintptr(windowWidth), uintptr(windowHeight), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return e
 	}
@@ -2697,8 +3201,13 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		on := int32(1)
 		dwm.Call(hwnd, 20, uintptr(unsafe.Pointer(&on)), 4)
 	}
+	var initialClient winRect
+	user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&initialClient)))
+	smallWindow = dashboardSidebar(int(initialClient.Right)) == 0
+	menuOpen = smallWindow
 	buildPage()
 	user32.NewProc("ShowWindow").Call(hwnd, 1)
+	user32.NewProc("SendMessageW").Call(hwnd, 5, 0, 0)
 	user32.NewProc("UpdateWindow").Call(hwnd)
 	user32.NewProc("SetTimer").Call(hwnd, 1, 1000, 0)
 	initialConfig := c
@@ -2744,19 +3253,47 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		if r == 0 {
 			break
 		}
-		if pageIndex == 1 && !wallpaperView && m.Message == 0x20a {
+		if m.Message == 0x20a {
 			// A wheel gesture over a closed combo should scroll, never edit a setting.
 			dropped, _, _ := user32.NewProc("SendMessageW").Call(m.Wnd, 0x157, 0, 0)
 			if dropped == 0 {
 				wheelDelta += int(int16(m.WParam >> 16))
 				if steps := wheelDelta / 120; steps != 0 {
 					wheelDelta %= 120
-					scrollEditor(editorScroll - steps)
+					var client winRect
+					user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
+					switch {
+					case menuOpen, int(client.Bottom) < pageHeight(), scrollY > 0:
+						scrollY -= steps * 84
+						syncViewport()
+					case pageIndex == 1 && !wallpaperView:
+						scrollEditor(editorScroll - steps)
+					}
 				}
 				continue
 			}
 		}
 		handled, _, _ := user32.NewProc("IsDialogMessageW").Call(hwnd, uintptr(unsafe.Pointer(&m)))
+		if handled != 0 && smallWindow && m.Message == 0x100 && m.WParam == 9 {
+			focus, _, _ := user32.NewProc("GetFocus").Call()
+			if _, ok := childBounds[focus]; ok && focus != fields[dashboardBackID] {
+				var client, box winRect
+				user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
+				user32.NewProc("GetWindowRect").Call(focus, uintptr(unsafe.Pointer(&box)))
+				user32.NewProc("MapWindowPoints").Call(0, hwnd, uintptr(unsafe.Pointer(&box)), 2)
+				top := int32(dashboardHeaderHeight)
+				if menuOpen {
+					top = 0
+				}
+				if box.Top < top {
+					scrollY += int(box.Top - top)
+					syncViewport()
+				} else if box.Bottom > client.Bottom {
+					scrollY += int(box.Bottom - client.Bottom)
+					syncViewport()
+				}
+			}
+		}
 		if handled == 0 {
 			user32.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&m)))
 			user32.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&m)))
