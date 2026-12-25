@@ -10,6 +10,15 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.5",
+		Status:  "Manual Add-ons beta",
+		Changes: []string{
+			"Browse, import and manage add-ons inside the Windows dashboard.",
+			"Cancel the TomTom countdown from a timer preset and review what continues after uninstalling.",
+			"Open the Add-ons catalog and its preview from the web dashboard.",
+		},
+	},
+	{
 		Version: "v0.1.22.4",
 		Status:  "Manual Add-ons beta",
 		Changes: []string{

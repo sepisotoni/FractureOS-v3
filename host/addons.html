@@ -90,7 +90,7 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);bo
  <div class="shell" id="shell">
   <aside class="sidebar">
    <div class="brand"><img src="/favicon.ico" alt="">FractureOS</div>
-   <p class="version">v0.1.22.4</p>
+   <p class="version">v0.1.22.5</p>
    <div class="group"><h2>TOMTOM</h2>
     <div class="destination"><span class="nav-icon" aria-hidden="true">⌂</span>Home</div>
     <div class="destination"><span class="nav-icon" aria-hidden="true">▣</span>My TomTom</div>
@@ -108,7 +108,7 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);bo
   </aside>
   <div class="workspace">
    <button id="open-sections" class="mobile-back">← All sections</button>
-   <header><h1>Apps</h1><p class="subtitle" id="hint">Browse presets for your TomTom or import a downloaded add-on.</p></header>
+   <header><a id="dashboard-link" hidden>← Web dashboard</a><h1>Apps</h1><p class="subtitle" id="hint">Browse presets for your TomTom or import a downloaded add-on.</p></header>
    <div class="tabs" role="tablist" aria-label="Apps sections">
     <button role="tab" data-view="all" aria-selected="false">All apps</button>
     <button role="tab" data-view="browse" aria-selected="true">Browse add-ons</button>
@@ -119,10 +119,11 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);bo
     <button id="import-button">Import add-on…</button>
     <button id="example-button">Download example</button>
     <input id="import-file" type="file" accept=".json,application/json" hidden>
-    <a href="https://github.com/sepisotoni/FractureOS-v3/blob/dev-v0.1.22.4/docs/ADD-ONS.md" target="_blank" rel="noreferrer">Create an add-on</a>
+    <a href="https://github.com/sepisotoni/FractureOS-v3/blob/dev-v0.1.22.5/docs/ADD-ONS.md" target="_blank" rel="noreferrer">Create an add-on</a>
     <a id="demo-link" href="/addons?preview=1">Open preview</a>
    </div>
    <section id="body" aria-label="Apps content"></section>
+   <p id="demo-device" hidden></p>
    <div id="status" class="status" role="status" aria-live="polite"></div>
   </div>
  </div>
@@ -140,6 +141,12 @@ const sample = [
 const example = {schema_version:1,id:'example.reading-timer',name:'Reading Timer',author:'Example',version:'1.0.0',description:'A 40-minute reading preset with a 10-minute break.',kind:'timer-preset',focus_minutes:40,break_minutes:10};
 let library = {catalog:demo?sample:[],installed:[]};
 let view = 'browse', selected = '', busy = false, pendingReview;
+let demoTimerEnd = 0, demoPalette = '';
+function updatePreviewDevice() {
+  const remaining = Math.max(0, Math.ceil((demoTimerEnd-Date.now())/1000));
+  const countdown = remaining ? 'Countdown '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0') : 'No active countdown';
+  el('demo-device').textContent = countdown + (demoPalette ? ' · Palette '+demoPalette : '');
+}
 const hints = {all:'Browse your built-in apps and active add-ons.',browse:'Browse presets for your TomTom or import a downloaded add-on.',installed:'Manage your installed add-ons.',settings:'Choose an installed add-on to review its settings.'};
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const button = (action, label, id='', style='') => '<button type="button" data-action="'+action+'" data-id="'+esc(id)+'" class="'+style+'">'+esc(label)+'</button>';
@@ -175,7 +182,7 @@ function settingsPanel() {
   const p=item.package;
   let fields;
   if (p.kind==='timer-preset') {
-    fields='<p>Timer durations are saved on this PC.</p><form id="timer-settings"><label class="setting">Focus minutes<input name="focus" type="number" required min="1" max="120" value="'+p.focus_minutes+'"></label><label class="setting">Break minutes<input name="rest" type="number" required min="1" max="60" value="'+p.break_minutes+'"></label><button type="submit">Save settings</button></form><fieldset><legend>TomTom countdown</legend><div class="actions">'+button('run-focus','Start focus',p.id,'primary')+button('run-break','Start break',p.id)+'</div></fieldset>';
+    fields='<p>Timer durations are saved on this PC.</p><form id="timer-settings"><label class="setting">Focus minutes<input name="focus" type="number" required min="1" max="120" value="'+p.focus_minutes+'"></label><label class="setting">Break minutes<input name="rest" type="number" required min="1" max="60" value="'+p.break_minutes+'"></label><button type="submit">Save settings</button></form><fieldset><legend>TomTom countdown</legend><p>The TomTom has one shared countdown. Starting or cancelling a timer changes that countdown.</p><div class="actions">'+button('run-focus','Start focus',p.id,'primary')+button('run-break','Start break',p.id)+button('run-cancel','Cancel countdown',p.id)+'</div></fieldset>';
   } else {
     fields='<p>The '+esc(p.palette)+' palette changes the TomTom’s built-in menu colours.</p><fieldset><legend>TomTom appearance</legend>'+button('run-apply','Apply palette',p.id,'primary')+'</fieldset>';
   }
@@ -192,7 +199,7 @@ function render() {
     const native=view==='all'?builtins.map(a=>'<article class="card"><div class="card-head"><span class="badge" aria-hidden="true">'+a.icon+'</span><h3>'+esc(a.name)+'</h3></div><p>'+esc(a.description)+'</p><div>'+badge('Built in')+'</div></article>').join(''):'';
     el('body').innerHTML='<div class="grid">'+native+items.map(packageCard).join('')+'</div>';
   }
-  if (view==='settings'&&!installed(selected)?.enabled) for (const b of el('body').querySelectorAll('[data-action^="run-"]')) b.disabled=true;
+  if (view==='settings'&&!installed(selected)?.enabled) for (const b of el('body').querySelectorAll('[data-action="run-focus"],[data-action="run-break"],[data-action="run-apply"]')) b.disabled=true;
 }
 async function request(path, operation) {
   const init={headers:{'X-Fracture-Session':token}};
@@ -218,7 +225,13 @@ function demoOperation(q) {
   else if (q.action==='settings') {
     item.package.focus_minutes=q.focus_minutes;
     item.package.break_minutes=q.break_minutes;
-  } else if (q.action==='run'&&!item?.enabled) throw Error('Enable this add-on first.');
+  } else if (q.action==='run') {
+    if (!item.enabled&&q.run!=='cancel') throw Error('Enable this add-on first.');
+    if (q.run==='cancel') demoTimerEnd=0;
+    else if (q.run==='apply') demoPalette=item.package.palette;
+    else demoTimerEnd=Date.now()+60_000*(q.run==='focus'?item.package.focus_minutes:item.package.break_minutes);
+    updatePreviewDevice();
+  }
 }
 async function perform(q, message, nextView) {
   if (busy) return;
@@ -228,7 +241,7 @@ async function perform(q, message, nextView) {
     if (demo) demoOperation(q);
     else library=await (await request('api',q)).json();
     if (nextView) view=nextView;
-    render();
+    if (q.action!=='run') render();
     status(demo ? 'Preview · '+message : message);
   } catch (error) {
     status(error.message,true);
@@ -262,8 +275,17 @@ el('body').addEventListener('click', e=>{
   if (action==='install') perform({action,id},'Add-on installed.');
   else if (action==='manage') {selected=id;view='settings';render()}
   else if (action==='toggle') perform({action:'enable',id,enabled:!item.enabled},item.enabled?'Add-on disabled.':'Add-on enabled.');
-  else if (action==='remove') review('Uninstall '+item.package.name+'?','This removes the add-on and its saved settings from this PC.','Uninstall',()=>perform({action:'uninstall',id},'Add-on uninstalled.'));
-  else if (action.startsWith('run-')) perform({action:'run',id,run:action.slice(4)},action==='run-apply'?'Palette applied.':'Timer started.');
+  else if (action==='remove') review('Uninstall '+item.package.name+'?',item.package.kind==='timer-preset'?'This removes the add-on and its saved settings from this PC. Any running countdown continues until it ends or you cancel it in My TomTom → Timers & alarm.':'This removes the add-on from this PC. The current palette stays applied until you change it.','Uninstall',()=>perform({action:'uninstall',id},'Add-on uninstalled.'));
+  else if (action.startsWith('run-')) {
+    if (action==='run-focus'||action==='run-break') {
+      const form=document.getElementById('timer-settings');
+      if (Number(form.elements.focus.value)!==item.package.focus_minutes || Number(form.elements.rest.value)!==item.package.break_minutes) {
+        status('Save the edited durations before starting.',true);
+        return;
+      }
+    }
+    perform({action:'run',id,run:action.slice(4)},action==='run-apply'?'Palette applied.':action==='run-cancel'?'Countdown cancelled.':'Timer started.');
+  }
 });
 el('body').addEventListener('submit', e=>{
   if (e.target.id!=='timer-settings') return;
@@ -295,8 +317,19 @@ el('example-button').onclick=async ()=>{
 };
 (async()=>{
   el('demo-link').hidden=demo;
-  if (demo) status('Preview · Changes apply only to this demo.');
-  else {
+  if (token && location.protocol!=='file:') {
+    el('dashboard-link').hidden=false;
+    el('dashboard-link').href='/?page=integrations#'+encodeURIComponent(token);
+    el('demo-link').href='/addons?preview=1#'+encodeURIComponent(token);
+    el('demo-link').rel='noopener';
+    el('demo-link').target='_blank';
+  }
+  if (demo) {
+    el('demo-device').hidden=false;
+    updatePreviewDevice();
+    setInterval(updatePreviewDevice,1000);
+    status('Preview · Changes apply only to this demo.');
+  } else {
     try {library=await (await request('api')).json();}
     catch(error) {status(error.message,true);}
   }

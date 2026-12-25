@@ -38,6 +38,9 @@ const (
 	dashboardSensorsPage
 	dashboardEnabledPage
 	dashboardDeveloperPage
+	dashboardAddonsPage
+	dashboardInstalledAddonsPage
+	dashboardAddonSettingsPage
 )
 
 type dashboardDestination struct {
@@ -60,7 +63,7 @@ func dashboardNavIndex(page int) int {
 	switch page {
 	case dashboardQuietPage, dashboardTimersPage:
 		page = dashboardDevicePage
-	case 3, dashboardMediaPage, dashboardAgendaPage, dashboardSensorsPage, dashboardEnabledPage:
+	case 3, dashboardMediaPage, dashboardAgendaPage, dashboardSensorsPage, dashboardEnabledPage, dashboardAddonsPage, dashboardInstalledAddonsPage, dashboardAddonSettingsPage:
 		page = dashboardAppsPage
 	case dashboardExtensionPage, dashboardAudioPage:
 		page = dashboardScreenPage
@@ -193,6 +196,8 @@ func dashboardPageHeight(page int, developer, wallpaper bool, connectionHeight i
 		if !developer {
 			return 434
 		}
+	case dashboardAddonsPage, dashboardInstalledAddonsPage, dashboardAddonSettingsPage:
+		return 570
 	case dashboardTimersPage:
 		return 388
 	case dashboardQuietPage, 5:

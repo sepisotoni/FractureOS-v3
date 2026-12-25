@@ -1,12 +1,12 @@
 # Add-ons
 
-Open **Apps → Browse add-ons…** in the Windows companion. The catalog opens in your browser and comes with Focus Timer and Dusk Palette. **Open preview** runs the same screens with a temporary library for trying the controls.
+Open **Apps → Browse add-ons…** in the Windows companion. The catalog comes with Focus Timer and Dusk Palette. Choose **Try preview** to use the controls with a temporary library and simulated countdown and palette. In the web dashboard, open **Integrations → Add-ons** and choose **Open preview**.
 
 ## Install and use
 
 - Choose **Install** for a catalog preset or **Import add-on…** for a downloaded package. Review the file’s declared author and TomTom action before confirming.
 - Choose **Open** under **Installed add-ons** to start a countdown or apply a palette through your connected hub. Use **App settings** to edit the timer durations. Built-in app settings remain in their respective companion views.
-- **Disable** keeps settings and prevents new actions. **Uninstall** removes the preset and its settings. A countdown you already started and a palette you already applied continue on the device. Change them with the normal TomTom controls.
+- **Disable** keeps settings and prevents starting new actions. You can still cancel the shared countdown from the disabled timer's settings. **Uninstall** removes the preset and its settings. A countdown you already started and a palette you already applied continue on the device. Cancel a countdown from **My TomTom → Timers & alarm**, or change the palette using the normal TomTom controls.
 
 The companion stores the library on this PC in `%APPDATA%\fracture-v3\addons.json`. Both Windows editions include Add-ons. The live actions use the existing hub connection.
 

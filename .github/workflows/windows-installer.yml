@@ -37,7 +37,7 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@v0.3.3
           Push-Location host
-          go-winres make --arch amd64,arm64 --file-version 0.1.22.4 --product-version 0.1.22.4
+          go-winres make --arch amd64,arm64 --file-version 0.1.22.5 --product-version 0.1.22.5
           if ($LASTEXITCODE) { throw 'Windows resources failed' }
           Pop-Location
       - name: Compile native Windows apps
@@ -262,6 +262,32 @@ jobs:
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Apps control $id is missing" }
           }
           Save-DashboardImage $dashboard 'apps'
+          function Dashboard-Click([int]$id) {
+            [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]$id,[IntPtr]::Zero)
+          }
+          Dashboard-Click 4530
+          foreach ($id in @(3019,3020,3021,4531,4533,4534,4540,4541)) {
+            if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Native Add-ons control $id is missing" }
+          }
+          Save-DashboardImage $dashboard 'addons'
+          Dashboard-Click 4531
+          Dashboard-Click 4540
+          Dashboard-Click 4540
+          $focus = [FractureWindow]::GetDlgItem($dashboard,4542)
+          $cancel = [FractureWindow]::GetDlgItem($dashboard,4547)
+          if (!$focus -or !$cancel) { throw 'Focus Timer settings did not open' }
+          Dashboard-Click 4545
+          Dashboard-Click 4547
+          if ([FractureWindow]::GetDlgItem($dashboard,4542) -ne $focus) { throw 'Timer action rebuilt the settings page' }
+          Dashboard-Click 3020
+          Dashboard-Click 4537
+          Dashboard-Click 4536
+          $start = [FractureWindow]::GetDlgItem($dashboard,4545)
+          $cancel = [FractureWindow]::GetDlgItem($dashboard,4547)
+          if (!$start -or !$cancel -or [FractureWindow]::IsWindowEnabled($start) -or ![FractureWindow]::IsWindowEnabled($cancel)) { throw 'Disabled timer should allow cancellation only' }
+          Dashboard-Click 4531
+          if (Test-Path "$env:APPDATA/fracture-v3/addons.json") { throw 'Preview modified the installed library' }
+          Dashboard-Click 4530
           [void][FractureWindow]::SendMessage($dashboard,0x111,[IntPtr]3010,[IntPtr]::Zero)
           foreach ($id in @(4504,4505,4506,4507,4508,4509,4510,3015)) {
             if (![FractureWindow]::GetDlgItem($dashboard,$id)) { throw "Agenda control $id is missing" }

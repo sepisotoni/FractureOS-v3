@@ -215,6 +215,9 @@ func updateAddons(state map[string]installedAddon, request addonRequest) error {
 }
 
 func addonCommand(item installedAddon, action string) (string, error) {
+	if item.Package.Kind == addonTimer && action == "cancel" {
+		return "timer 0", nil
+	}
 	if !item.Enabled {
 		return "", errors.New("enable this add-on first")
 	}
@@ -234,17 +237,63 @@ func addonCommand(item installedAddon, action string) (string, error) {
 	return "", errors.New("this add-on does not have that action")
 }
 
-func writeAddonLibrary(w http.ResponseWriter, state map[string]installedAddon) {
+func sortedAddons(state map[string]installedAddon) []installedAddon {
 	items := make([]installedAddon, 0, len(state))
 	for _, item := range state {
 		items = append(items, item)
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Package.ID < items[j].Package.ID })
+	sort.Slice(items, func(i, j int) bool {
+		a, b := items[i].Package, items[j].Package
+		if a.Name == b.Name {
+			return a.ID < b.ID
+		}
+		return a.Name < b.Name
+	})
+	return items
+}
+
+func writeAddonLibrary(w http.ResponseWriter, state map[string]installedAddon) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(struct {
 		Catalog   []addonPackage   `json:"catalog"`
 		Installed []installedAddon `json:"installed"`
-	}{bundledAddons, items})
+	}{bundledAddons, sortedAddons(state)})
+}
+
+func changeAddonLibrary(ctx context.Context, dir string, request addonRequest) (map[string]installedAddon, int, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, http.StatusInternalServerError, errors.New("could not create add-on settings")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	unlock, err := lockAddonLibrary(ctx, filepath.Join(dir, "addons.lock"))
+	if err != nil {
+		return nil, http.StatusServiceUnavailable, errors.New("the add-on library is busy or unavailable")
+	}
+	defer unlock()
+	state, err := loadAddons(dir)
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("could not read add-ons: %w", err)
+	}
+	if err = updateAddons(state, request); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+	if err = saveAddons(dir, state); err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("could not save add-ons: %w", err)
+	}
+	return state, http.StatusOK, nil
+}
+
+func runAddon(ctx context.Context, c Config, item installedAddon, action string) error {
+	command, err := addonCommand(item, action)
+	if err != nil {
+		return err
+	}
+	_, err = hubCallContext(ctx, c, command)
+	if err != nil {
+		return fmt.Errorf("TomTom: %w", err)
+	}
+	return nil
 }
 
 func addonAPIRoute(w http.ResponseWriter, r *http.Request, c Config) {
@@ -278,41 +327,26 @@ func addonAPIRoute(w http.ResponseWriter, r *http.Request, c Config) {
 			http.Error(w, "Choose an installed add-on", http.StatusBadRequest)
 			return
 		}
-		command, err := addonCommand(item, request.Run)
-		if err != nil {
+		if _, err = addonCommand(item, request.Run); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if _, err = hubCallContext(r.Context(), c, command); err != nil {
-			http.Error(w, "TomTom: "+err.Error(), http.StatusBadGateway)
+		if err = runAddon(r.Context(), c, item, request.Run); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		// Read again so a concurrent install or removal is visible after a slow command.
+		state, err = loadAddons(dir)
+		if err != nil {
+			http.Error(w, "Could not read add-ons: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeAddonLibrary(w, state)
 		return
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		http.Error(w, "Could not create add-on settings", http.StatusInternalServerError)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-	unlock, err := lockAddonLibrary(ctx, filepath.Join(dir, "addons.lock"))
+	state, status, err := changeAddonLibrary(r.Context(), dir, request)
 	if err != nil {
-		http.Error(w, "The add-on library is busy or unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	defer unlock()
-	state, err := loadAddons(dir)
-	if err != nil {
-		http.Error(w, "Could not read add-ons: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err = updateAddons(state, request); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if err = saveAddons(dir, state); err != nil {
-		http.Error(w, "Could not save add-ons: "+err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), status)
 		return
 	}
 	writeAddonLibrary(w, state)

@@ -32,6 +32,7 @@ func TestAddonLibrary(t *testing.T) {
 	post(`{"action":"run","id":"fracture.focus-timer","run":"focus"}`, http.StatusOK)
 	post(`{"action":"enable","id":"fracture.focus-timer","enabled":false}`, http.StatusOK)
 	post(`{"action":"run","id":"fracture.focus-timer","run":"break"}`, http.StatusBadRequest)
+	post(`{"action":"run","id":"fracture.focus-timer","run":"cancel"}`, http.StatusOK)
 	post(`{"action":"enable","id":"fracture.focus-timer","enabled":true}`, http.StatusOK)
 	post(`{"action":"run","id":"fracture.focus-timer","run":"break"}`, http.StatusOK)
 
@@ -43,7 +44,7 @@ func TestAddonLibrary(t *testing.T) {
 	post(importPrefix+strings.Replace(palette, `"blue"`, `"invalid"`, 1)+"}", http.StatusBadRequest)
 	post(importPrefix+strings.TrimSuffix(palette, "}")+`,"script":"echo hello"}}`, http.StatusBadRequest)
 	post(`{"action":"run","id":"studio.lake","run":"apply"}`, http.StatusOK)
-	if got := e.dev.commands(); !slices.Equal(got, []string{"timer 2700", "timer 420", "theme blue"}) {
+	if got := e.dev.commands(); !slices.Equal(got, []string{"timer 2700", "timer 0", "timer 420", "theme blue"}) {
 		t.Fatalf("device commands = %q", got)
 	}
 

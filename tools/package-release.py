@@ -3,7 +3,7 @@
 import hashlib,json,os,shutil,subprocess,tarfile,tempfile,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
-VERSION='v0.1.22.4'
+VERSION='v0.1.22.5'
 OUT=ROOT/'build/release'
 developer=os.environ.get('FRACTURE_CHANNEL')=='developer'
 if developer:

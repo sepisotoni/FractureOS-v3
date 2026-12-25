@@ -20,7 +20,10 @@ import (
 
 var gdi32 = syscall.NewLazyDLL("gdi32.dll")
 
-const wmWallpaperPreview = 0x8005
+const (
+	wmWallpaperPreview = 0x8005
+	wmAddonAction      = 0x8007
+)
 
 type winRect struct{ Left, Top, Right, Bottom int32 }
 type winPoint struct{ X, Y int32 }
@@ -204,7 +207,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		return err
 	}
 	integrations := IntegrationSettings{Weather: defaultWeather()}
+	var addonState map[string]installedAddon
+	demoAddons := map[string]installedAddon{}
+	var addonPreview, addonPending bool
+	var addonSelected, addonProblem, addonNote, demoPalette string
+	var demoTimerEnd time.Time
+	type addonResult struct {
+		changed bool
+		message string
+	}
+	var addonResponse addonResult
 	var appsLoaded, waitingForApps bool
+	var appsRevision, displayedAppsRevision uint64
 	var visibleApps []dashboardApp
 	cataloguePage := dashboardAppsPage
 	appStart := 0
@@ -593,6 +607,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		}
 		user32.NewProc("EnableWindow").Call(fields[3334], uintptr(boolNumber(enabled && get(3331) == "Switch to Bedside")))
 	}
+	isAddonPage := func() bool {
+		return pageIndex == dashboardAddonsPage || pageIndex == dashboardInstalledAddonsPage || pageIndex == dashboardAddonSettingsPage
+	}
 	sectionTabs := func() {
 		type tab struct {
 			label string
@@ -605,7 +622,10 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		case 1:
 			tabs = []tab{{"Clock & colours", 1}, {"Wallpaper", 25}}
 		case dashboardAppsPage:
-			if pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage {
+			if isAddonPage() {
+				tabs = []tab{{"Browse add-ons", dashboardAddonsPage}, {"Installed add-ons", dashboardInstalledAddonsPage}, {"App settings", dashboardAddonSettingsPage}}
+				button(4530, "← Apps", 523, 86, 142)
+			} else if pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage {
 				tabs = []tab{{"All apps", dashboardAppsPage}, {"Enabled", dashboardEnabledPage}}
 				button(4530, "Browse add-ons…", 357, 86, 207)
 			} else {
@@ -667,8 +687,10 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			user32.NewProc("ShowWindow").Call(fields[id], uintptr(5*boolNumber(mode == 2)))
 		}
 	}
+	var lastForwardingState windowsForwardingState
 	updateForwardingButtons := func() {
 		state := forwarding.snapshot()
+		lastForwardingState = state
 		user32.NewProc("EnableWindow").Call(fields[4034], uintptr(boolNumber(!state.running && len(screenSources) > 0)))
 		user32.NewProc("EnableWindow").Call(fields[4035], uintptr(boolNumber(state.running)))
 		user32.NewProc("EnableWindow").Call(fields[4036], uintptr(boolNumber(state.folder != "")))
@@ -854,7 +876,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		switch pageIndex {
 		case dashboardDeveloperPage:
 			backLabel = "← Connection"
-		case 3, dashboardAgendaPage, dashboardMediaPage, dashboardSensorsPage:
+		case 3, dashboardAgendaPage, dashboardMediaPage, dashboardSensorsPage, dashboardAddonsPage, dashboardInstalledAddonsPage, dashboardAddonSettingsPage:
 			backLabel = "← Apps"
 		}
 		button(dashboardBackID, backLabel, 12, 10, 137)
@@ -862,6 +884,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		st := state
 		q := integrations
 		loaded := appsLoaded
+		displayedAppsRevision = appsRevision
 		waitingForApps = !loaded && (pageIndex == 3 || pageIndex == dashboardAgendaPage || pageIndex == dashboardAudioPage || pageIndex == dashboardMediaPage)
 		sampleOnly = lastSuccess.IsZero() && (pageIndex == dashboardDevicePage || (pageIndex == 1 && !wallpaperView))
 		mu.Unlock()
@@ -1011,6 +1034,85 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				button(4502, "Next", 183, 590, 143)
 			}
 			button(4503, "Refresh", 737, 86, 143)
+		case dashboardAddonsPage, dashboardInstalledAddonsPage, dashboardAddonSettingsPage:
+			if addonPreview {
+				addonState, addonProblem = demoAddons, ""
+			} else {
+				library, err := loadAddons(configDir())
+				addonState, addonProblem = library, ""
+				if err != nil {
+					addonProblem = err.Error()
+				}
+			}
+			previewLabel := "Try preview"
+			if addonPreview {
+				previewLabel = "Exit preview"
+			}
+			button(4531, previewLabel, 684, 86, 190)
+			if addonProblem != "" {
+				button(4532, "Reload library", 42, 184, 240)
+				break
+			}
+			if pageIndex == dashboardAddonsPage {
+				button(4533, "Import add-on…", 42, 146, 245)
+				button(4534, "Save example…", 300, 146, 213)
+				for i, pkg := range bundledAddons {
+					action := "Install"
+					if _, ok := addonState[pkg.ID]; ok {
+						action = "Open"
+					}
+					button(4540+i, action, 57, 287+i*140, 174)
+				}
+				break
+			}
+			items := sortedAddons(addonState)
+			if len(items) == 0 {
+				button(4539, "Browse add-ons", 42, 207, 225)
+				break
+			}
+			names := make([]string, 0, len(items))
+			selectedIndex := 0
+			for i, item := range items {
+				name := item.Package.Name
+				if !item.Enabled {
+					name += " (disabled)"
+				}
+				if item.Package.ID == addonSelected {
+					selectedIndex = i
+				}
+				names = append(names, name+" · "+item.Package.ID)
+			}
+			item := items[selectedIndex]
+			addonSelected = item.Package.ID
+			combo(4535, names, names[selectedIndex], 42, 143, 820)
+			if pageIndex == dashboardInstalledAddonsPage {
+				button(4536, "Open settings", 53, 294, 225)
+				toggleLabel := "Enable"
+				if item.Enabled {
+					toggleLabel = "Disable"
+				}
+				button(4537, toggleLabel, 291, 294, 195)
+				button(4538, "Uninstall…", 499, 294, 195)
+				break
+			}
+			if item.Package.Kind == addonTimer {
+				labelWide("Focus minutes", 53, 287, 300)
+				labelWide("Break minutes", 402, 287, 300)
+				edit(4542, strconv.Itoa(item.Package.Focus), 53, 315, 172, false)
+				edit(4543, strconv.Itoa(item.Package.Break), 402, 315, 172, false)
+				button(4544, "Save durations", 53, 362, 225)
+				button(4545, "Start focus", 53, 427, 218)
+				button(4546, "Start break", 281, 427, 218)
+				button(4547, "Cancel countdown", 509, 427, 311)
+				user32.NewProc("EnableWindow").Call(fields[4545], uintptr(boolNumber(item.Enabled)))
+				user32.NewProc("EnableWindow").Call(fields[4546], uintptr(boolNumber(item.Enabled)))
+			} else {
+				button(4548, "Apply palette", 53, 303, 223)
+				user32.NewProc("EnableWindow").Call(fields[4548], uintptr(boolNumber(item.Enabled)))
+				if !addonPreview {
+					button(3001, "Choose another palette", 300, 303, 341)
+				}
+			}
 		case dashboardMediaPage:
 			check(233, "Share Spotify from this PC", c.MediaEnabled, 48, 216, 370)
 			check(234, "Show the track on the clock", c.MediaStatus, 48, 277, 370)
@@ -1316,6 +1418,82 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			return hubCall(conf, command)
 		})
 	}
+	confirmAddon := func(title, body string) bool {
+		result, _, _ := user32.NewProc("MessageBoxW").Call(hwnd, uintptr(unsafe.Pointer(wide(body))), uintptr(unsafe.Pointer(wide(title))), 0x124)
+		return result == 6
+	}
+	showAddonMessage := func(note string, err error) {
+		if err != nil {
+			note = err.Error()
+		}
+		addonNote = note
+		invalidate()
+	}
+	performAddon := func(request addonRequest, note string) {
+		if addonPending {
+			return
+		}
+		if addonPreview {
+			if request.Action != "run" {
+				if err := updateAddons(demoAddons, request); err != nil {
+					showAddonMessage("", err)
+					return
+				}
+				addonNote = note
+				buildPage()
+				return
+			}
+			item := demoAddons[request.ID]
+			if _, err := addonCommand(item, request.Run); err != nil {
+				showAddonMessage("", err)
+				return
+			}
+			switch request.Run {
+			case "focus":
+				demoTimerEnd = time.Now().Add(time.Duration(item.Package.Focus) * time.Minute)
+			case "break":
+				demoTimerEnd = time.Now().Add(time.Duration(item.Package.Break) * time.Minute)
+			case "cancel":
+				demoTimerEnd = time.Time{}
+			case "apply":
+				demoPalette = item.Package.Palette
+			}
+			showAddonMessage(note, nil)
+			return
+		}
+		addonPending = true
+		showAddonMessage("Working…", nil)
+		go func() {
+			var err error
+			if request.Action == "run" {
+				var conf Config
+				var library map[string]installedAddon
+				if conf, err = readConfig(); err == nil {
+					library, err = loadAddons(configDir())
+				}
+				if err == nil {
+					item, ok := library[request.ID]
+					if !ok {
+						err = fmt.Errorf("this add-on was removed. Reload the library.")
+					} else {
+						err = runAddon(windowCtx, conf, item, request.Run)
+					}
+				}
+			} else {
+				_, _, err = changeAddonLibrary(windowCtx, configDir(), request)
+			}
+			if err != nil {
+				note = err.Error()
+			}
+			mu.Lock()
+			addonResponse = addonResult{changed: err == nil && request.Action != "run", message: note}
+			ok := alive
+			mu.Unlock()
+			if ok {
+				user32.NewProc("PostMessageW").Call(hwnd, wmAddonAction, 0, 0)
+			}
+		}()
+	}
 	dashboardWindowHandler = func(wnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		switch m {
 		case wmOpenDashboard:
@@ -1352,6 +1530,15 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			notifyCode := wp >> 16
 			if notifyCode == 1 {
 				switch id {
+				case 4535:
+					items := sortedAddons(addonState)
+					if index := sourceIndex(4535); index >= 0 && index < len(items) {
+						addonSelected = items[index].Package.ID
+						addonNote = ""
+						buildPage()
+						user32.NewProc("SetFocus").Call(fields[4535])
+					}
+					return 0
 				case 4030:
 					loadScreenSources()
 					updateForwardingButtons()
@@ -1444,6 +1631,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					pageIndex, target = 2, 3018
 				case 3, dashboardAgendaPage, dashboardMediaPage, dashboardSensorsPage:
 					pageIndex, target = cataloguePage, 3000+cataloguePage
+				case dashboardAddonsPage, dashboardInstalledAddonsPage, dashboardAddonSettingsPage:
+					pageIndex, target = cataloguePage, 4530
 				default:
 					menuOpen = true
 					target = 100 + dashboardNavIndex(pageIndex)
@@ -1469,11 +1658,14 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				if (target == dashboardAppsPage || target == dashboardEnabledPage) && (pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage) {
 					appStart = 0
 				}
-				wallpaperView = target == 25
-				if wallpaperView {
+				toWallpaper := target == 25
+				if toWallpaper {
 					target = 1
 				}
-				pageIndex = target
+				if pageIndex == target && wallpaperView == toWallpaper {
+					return 0
+				}
+				wallpaperView, pageIndex = toWallpaper, target
 				noticeSection, noticeEditor = 0, 0
 				buildPage()
 				return 0
@@ -1668,6 +1860,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					mu.Lock()
 					integrations = q
 					appsLoaded = true
+					appsRevision++
 					mu.Unlock()
 					return "Audio forwarding settings saved", nil
 				})
@@ -1908,6 +2101,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					q, err := integrationGetContext(windowCtx, conf)
 					mu.Lock()
 					appsLoaded = err == nil
+					appsRevision++
 					if err == nil {
 						integrations = q
 					}
@@ -1937,6 +2131,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					mu.Lock()
 					integrations = q
 					appsLoaded = true
+					appsRevision++
 					mu.Unlock()
 					return "Agenda saved", nil
 				})
@@ -1963,6 +2158,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 						mu.Lock()
 						integrations = q
 						appsLoaded = true
+						appsRevision++
 						mu.Unlock()
 					}
 					_, err := updateConfig(func(conf *Config) {
@@ -1970,8 +2166,94 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					})
 					return "Music settings saved", err
 				})
-			case 2203, 2205, 2490, 3318, 4530:
-				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers", 4530: "addons"}[id]
+			case 4530:
+				if isAddonPage() {
+					pageIndex = cataloguePage
+				} else {
+					pageIndex = dashboardAddonsPage
+				}
+				addonNote = ""
+				buildPage()
+			case 4531:
+				if addonPending {
+					return 0
+				}
+				addonPreview = !addonPreview
+				addonSelected, addonNote = "", ""
+				demoAddons = map[string]installedAddon{}
+				demoTimerEnd, demoPalette = time.Time{}, ""
+				buildPage()
+			case 4532:
+				addonNote = ""
+				buildPage()
+			case 4533, 4534:
+				if addonPending {
+					return 0
+				}
+				path, err := addonFileDialog(hwnd, id == 4534)
+				if err != nil {
+					showAddonMessage("", err)
+				} else if path != "" && id == 4534 {
+					showAddonMessage("Example saved", saveExampleAddon(path))
+				} else if path != "" {
+					pkg, err := readAddonPackageFile(path)
+					if err != nil {
+						showAddonMessage("", err)
+						return 0
+					}
+					action := fmt.Sprintf("Starts a %d-minute focus session or %d-minute break when you choose Start.", pkg.Focus, pkg.Break)
+					if pkg.Kind == addonTheme {
+						action = "Sets the " + pkg.Palette + " palette when you choose Apply."
+					}
+					if confirmAddon("Import "+pkg.Name+"?", "Author listed in file: "+pkg.Author+"\n\n"+action) {
+						performAddon(addonRequest{Action: "import", Package: &pkg}, "Add-on imported")
+					}
+				}
+			case 4536:
+				pageIndex = dashboardAddonSettingsPage
+				buildPage()
+			case 4537:
+				enabled := !addonState[addonSelected].Enabled
+				note := "Add-on disabled"
+				if enabled {
+					note = "Add-on enabled"
+				}
+				performAddon(addonRequest{Action: "enable", ID: addonSelected, Enabled: &enabled}, note)
+			case 4538:
+				item := addonState[addonSelected]
+				effect := "An applied palette stays in place until you change it."
+				if item.Package.Kind == addonTimer {
+					effect = "A running countdown continues. To stop it, cancel it first in App settings or use My TomTom → Timers & alarm."
+				}
+				if !addonPending && confirmAddon("Uninstall "+item.Package.Name+"?", "This removes the add-on and its saved settings.\n\n"+effect) {
+					performAddon(addonRequest{Action: "uninstall", ID: addonSelected}, "Add-on uninstalled")
+				}
+			case 4539:
+				pageIndex = dashboardAddonsPage
+				buildPage()
+			case 4540, 4541:
+				pkg := bundledAddons[id-4540]
+				if _, installed := addonState[pkg.ID]; installed {
+					addonSelected, pageIndex = pkg.ID, dashboardAddonSettingsPage
+					buildPage()
+				} else {
+					performAddon(addonRequest{Action: "install", ID: pkg.ID}, "Add-on installed")
+				}
+			case 4544:
+				focus, _ := strconv.Atoi(strings.TrimSpace(get(4542)))
+				rest, _ := strconv.Atoi(strings.TrimSpace(get(4543)))
+				performAddon(addonRequest{Action: "settings", ID: addonSelected, Focus: focus, Break: rest}, "Timer settings saved")
+			case 4545, 4546, 4547, 4548:
+				item := addonState[addonSelected]
+				if (id == 4545 || id == 4546) && (get(4542) != strconv.Itoa(item.Package.Focus) || get(4543) != strconv.Itoa(item.Package.Break)) {
+					showAddonMessage("Save the edited durations before starting.", nil)
+					return 0
+				}
+				actions := [...]string{"focus", "break", "cancel", "apply"}
+				notes := [...]string{"Focus countdown started", "Break countdown started", "Countdown cancelled", "Palette applied"}
+				performAddon(addonRequest{Action: "run", ID: addonSelected, Run: actions[id-4545]}, notes[id-4545])
+			case 2203, 2205, 2490, 3318:
+				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers"}[id]
 				async(func() (string, error) {
 					exe, err := os.Executable()
 					if err != nil {
@@ -2271,6 +2553,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					mu.Lock()
 					integrations = q
 					appsLoaded = true
+					appsRevision++
 					mu.Unlock()
 					if supportsMute {
 						mute := 0
@@ -2345,9 +2628,16 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			return 0
 		case 0x113:
 			minimized, _, _ := user32.NewProc("IsIconic").Call(wnd)
-			if minimized == 0 && menuOpen {
+			if minimized != 0 || menuOpen {
+				return 0
+			}
+			if isAddonPage() && addonPreview && !demoTimerEnd.IsZero() {
+				if !demoTimerEnd.After(time.Now()) {
+					demoTimerEnd = time.Time{}
+					addonNote = "Preview countdown ended"
+				}
 				invalidate()
-			} else if minimized == 0 && pageIndex == 0 {
+			} else if pageIndex == 0 {
 				setHomePreviewVisible(!forwarding.snapshot().running)
 				timerTicks++
 				if timerTicks%3 == 0 {
@@ -2355,12 +2645,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				} else if !forwarding.snapshot().running {
 					invalidate()
 				}
-			} else if minimized == 0 && pageIndex == dashboardScreenPage {
+			} else if pageIndex == dashboardScreenPage && forwarding.snapshot() != lastForwardingState {
 				updateForwardingButtons()
 				invalidate()
-			} else if minimized == 0 && pageIndex == 2 && experimentalWinUSB(c) {
+			} else if pageIndex == 2 && experimentalWinUSB(c) {
 				invalidate()
-			} else if minimized == 0 && pageIndex == 4 {
+			} else if pageIndex == 4 {
 				timerTicks++
 				if timerTicks%3 == 0 {
 					invalidate()
@@ -2373,12 +2663,13 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		case 0x8002:
 			mu.Lock()
 			loaded := appsLoaded
+			appsChanged := appsRevision != displayedAppsRevision
 			places, searchComplete := placeResults, placeSearchComplete
 			foundHub, originalHub := discoveredHub, discoveryOriginal
 			placeResults, placeSearchComplete = nil, false
 			discoveredHub, discoveryOriginal = "", ""
 			mu.Unlock()
-			if !menuOpen && (pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage || waitingForApps && loaded) {
+			if !menuOpen && ((pageIndex == dashboardAppsPage || pageIndex == dashboardEnabledPage) && appsChanged || waitingForApps && loaded) {
 				buildPage()
 				return 0
 			}
@@ -2396,6 +2687,20 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				user32.NewProc("SendMessageW").Call(list, 0x14e, 0, 0)
 			}
 			invalidate()
+			return 0
+		case wmAddonAction:
+			mu.Lock()
+			result := addonResponse
+			mu.Unlock()
+			addonPending = false
+			if !menuOpen && isAddonPage() {
+				addonNote = result.message
+				if result.changed {
+					buildPage()
+				} else {
+					invalidate()
+				}
+			}
 			return 0
 		case wmWallpaperPreview:
 			mu.Lock()
@@ -2516,7 +2821,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			activeNav := item.ID == uint32(100+dashboardNavIndex(pageIndex)) && !menuOpen
 			activeTab := item.ID == uint32(3000+pageIndex) && !wallpaperView || item.ID == 3025 && wallpaperView
 			activeSection := pageIndex == 1 && (item.ID == 2213 && !settingsSample || item.ID == 2214 && settingsSample) || pageIndex == 4 && item.ID == uint32(3320+noticeSection)
-			isPrimary := item.ID == 4510 || item.ID == 3316 || item.ID == 2202 || item.ID == 3001 && pageIndex == 0 || item.ID == 211 || item.ID == 227 || item.ID == 235 || item.ID == 247 || item.ID == 253 || item.ID == 271 || item.ID == 3315 || item.ID == 3337 || item.ID == 3338 || item.ID == 4034 || item.ID == 4054
+			isPrimary := item.ID == 4540 || item.ID == 4541 || item.ID == 4545 || item.ID == 4548 || item.ID == 4510 || item.ID == 3316 || item.ID == 2202 || item.ID == 3001 && pageIndex == 0 || item.ID == 211 || item.ID == 227 || item.ID == 235 || item.ID == 247 || item.ID == 253 || item.ID == 271 || item.ID == 3315 || item.ID == 3337 || item.ID == 3338 || item.ID == 4034 || item.ID == 4054
 			isProfileActive := (item.ID == 201 && activeProfile == "minimal") || (item.ID == 202 && activeProfile == "desk") || (item.ID == 203 && activeProfile == "bedside")
 			fill := raisedBrush
 			if activeNav || activeTab || activeSection || isProfileActive || item.State&1 != 0 {
@@ -2666,6 +2971,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			destination := dashboardNav[dashboardNavIndex(pageIndex)]
 			if pageIndex == dashboardDeveloperPage {
 				destination.title, destination.hint = "Developer settings", "Choose how much detail the Windows app shows."
+			}
+			if isAddonPage() {
+				destination.title, destination.hint = "Add-ons", "Install tools and palettes for your TomTom."
+				if addonPreview {
+					destination.title, destination.hint = "Add-ons preview", "Try the controls with a temporary library and simulated TomTom."
+				}
 			}
 			if destination.page == dashboardAppsPage {
 				for _, app := range dashboardApps {
@@ -2840,6 +3151,65 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 						hint("Access token (blank keeps saved token)", 456, 334, 399)
 					}
 				}
+			case dashboardAddonsPage, dashboardInstalledAddonsPage, dashboardAddonSettingsPage:
+				line := func(text string, y int, font, ink uintptr) {
+					draw(text, 42, y, clientWidth-84, 25, font, ink)
+				}
+				switch {
+				case addonProblem != "":
+					line("Could not load the library. "+addonProblem, 147, normal, muted)
+				case pageIndex == dashboardAddonsPage:
+					for i, pkg := range bundledAddons {
+						y := 194 + i*140
+						card(26, y, clientWidth-52, 136)
+						line(pkg.Name, y+9, sectionFont, foreground)
+						line(pkg.Description, y+40, normal, muted)
+						kind := "Tool"
+						if pkg.Kind == addonTheme {
+							kind = "Appearance"
+						}
+						line(kind+"  ·  TomTom  ·  Bundled", y+67, navFont, accent)
+					}
+				case addonSelected == "" || len(addonState) == 0:
+					line("No add-ons installed", 150, sectionFont, foreground)
+				default:
+					item := addonState[addonSelected]
+					pkg := item.Package
+					height := 158
+					if pageIndex == dashboardAddonSettingsPage {
+						height = 296
+					}
+					card(26, 186, clientWidth-52, height)
+					line(pkg.Name, 197, sectionFont, foreground)
+					line(pkg.Description, 227, normal, muted)
+					enabled := "Disabled"
+					if item.Enabled {
+						enabled = "Enabled"
+					}
+					line(enabled+"  ·  "+pkg.Author+"  ·  "+pkg.Version, 254, navFont, accent)
+					if pageIndex == dashboardAddonSettingsPage {
+						if pkg.Kind == addonTimer {
+							line("Starting or cancelling affects the TomTom’s shared countdown.", 399, navFont, muted)
+						} else {
+							line("Palette: "+pkg.Palette, 279, normal, muted)
+							line("The device keeps the applied palette until you change it.", 355, navFont, muted)
+						}
+					}
+				}
+				if addonPreview {
+					var demoStatus []string
+					if remaining := int(time.Until(demoTimerEnd) / time.Second); !demoTimerEnd.IsZero() && remaining >= 0 {
+						demoStatus = append(demoStatus, fmt.Sprintf("Countdown %d:%02d", remaining/60, remaining%60))
+					}
+					if demoPalette != "" {
+						demoStatus = append(demoStatus, "Palette "+demoPalette)
+					}
+					if len(demoStatus) > 0 {
+						line(strings.Join(demoStatus, "  ·  "), 485, navFont, accent)
+					}
+				}
+				note = addonNote
+
 			case dashboardAppsPage, dashboardEnabledPage:
 				if len(visibleApps) == 0 {
 					draw("No enabled apps to show", 25, 189, clientWidth-50, 40, sectionFont, foreground)
@@ -3230,6 +3600,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		mu.Lock()
 		integrations = q
 		appsLoaded = true
+		appsRevision++
 		mu.Unlock()
 		out, e := hubCallContext(windowCtx, initialConfig, "status")
 		if e == nil {
