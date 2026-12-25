@@ -18,3 +18,7 @@ Repository skills are in `skills/` and mirrored in `.claude/skills/`. Read `frac
 
 ## Releases and versions (mandatory for every agent)
 Before bumping a version, tagging, packaging or publishing, follow `docs/RELEASE-PROTOCOL.md` (also available as the `release-prep` skill in `.claude/skills/` and `skills/`). Use `python3 tools/release.py bump|check` for versions. Never commit credentials. Report test results honestly, including what could not be tested.
+
+## Visual review for TomTom changes
+
+For any change that directly affects how FractureOS looks on the TomTom, walk through the full device menu tree on hardware, in a VM, or in a harness running the device renderer. Capture screenshots of the menus and changed states, then open and inspect them. Check labels, selection, scrolling, back navigation, and consistency with the rest of the device. Check whether related screens need the same change. Record the captures inspected and any screen or behavior the test setup could not exercise.
