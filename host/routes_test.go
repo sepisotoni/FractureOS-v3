@@ -145,6 +145,7 @@ func TestUIConfigRoundTripAndPreservesHubSettings(t *testing.T) {
 	}
 	cur, _ := readConfig()
 	cur.Weather.Enabled, cur.Weather.Latitude = true, 12.5
+	cur.DeveloperMode = true
 	if err := saveConfig(cur); err != nil {
 		t.Fatal(err)
 	}
@@ -152,12 +153,13 @@ func TestUIConfigRoundTripAndPreservesHubSettings(t *testing.T) {
 	stale := cur
 	stale.Weather.Enabled, stale.Weather.Latitude = false, 1
 	stale.MediaEnabled = true
+	stale.DeveloperMode = false
 	raw, _ := json.Marshal(stale)
 	if code, body = uiDo(t, e, "POST", "/config", string(raw), uiSession); code != 200 {
 		t.Fatalf("save: %d %s", code, body)
 	}
 	after, _ := readConfig()
-	if !after.Weather.Enabled || after.Weather.Latitude != 12.5 || !after.MediaEnabled || after.Token != hubToken {
+	if !after.Weather.Enabled || after.Weather.Latitude != 12.5 || !after.MediaEnabled || !after.DeveloperMode || after.Token != hubToken {
 		t.Fatalf("settings not preserved/saved: %+v", after)
 	}
 }

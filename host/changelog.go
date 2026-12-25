@@ -10,6 +10,62 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.5",
+		Status:  "Manual Add-ons beta",
+		Changes: []string{
+			"Browse, import and manage add-ons inside the Windows dashboard.",
+			"Cancel the TomTom countdown from a timer preset and review what continues after uninstalling.",
+			"Open the Add-ons catalog and its preview from the web dashboard.",
+		},
+	},
+	{
+		Version: "v0.1.22.4",
+		Status:  "Manual Add-ons beta",
+		Changes: []string{
+			"Browse, install and manage TomTom presets from Apps → Browse add-ons.",
+			"Import a shared timer or palette package after reviewing its author and action.",
+			"Try the redesigned TomTom app menu and Quick settings with the matching device update.",
+		},
+	},
+	{
+		Version: "v0.1.22.3",
+		Status:  "Manual Horizon beta",
+		Changes: []string{
+			"Browse one section at a time on a small Windows display, with a back button that stays visible.",
+			"Show advanced controls with Developer mode in Connection settings.",
+			"Watch the sun and moon move across the Horizon clock as the day passes.",
+		},
+	},
+	{
+		Version: "v0.1.22.2",
+		Status:  "Horizon dashboard follow-up",
+		Changes: []string{
+			"Both manual Windows editions can retrieve matching TomTom tools.",
+			"Use Forwarding for screen, audio and browser sharing.",
+			"Keep the same dashboard as you resize it to the virtual display.",
+		},
+	},
+	{
+		Version: "v0.1.22.1",
+		Status:  "Horizon dashboard follow-up",
+		Changes: []string{
+			"Scroll the regular dashboard on smaller displays without switching views.",
+			"Find Screen, Audio and Browser pairing together under Forwarding.",
+			"Install the bundled Virtual Display Driver or VB-CABLE from Forwarding.",
+			"The developer edition can connect to the timed WinUSB trial from Connection.",
+		},
+	},
+	{
+		Version: "v0.1.22",
+		Status:  "Developer beta · manual install",
+		Changes: []string{
+			"Horizon reflects local sunrise, sunset and weather across the clock and menus.",
+			"Resize the Windows dashboard for compact quick settings on a second screen.",
+			"Run a Windows hub or try an explicit WinUSB session with a prepared test device.",
+			"Prepare a ONE v6 installation or update offline with the separate developer kit.",
+		},
+	},
+	{
 		Version: "v0.1.21.7",
 		Status:  "Prerelease",
 		Changes: []string{

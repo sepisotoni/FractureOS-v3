@@ -1,6 +1,6 @@
 # Current codebase architecture
 
-This is the implementation map for the local v0.1.15 Beta candidate based on v0.1.14. It is intentionally separate from [ARCHITECTURE.md](ARCHITECTURE.md), which specifies the broader target architecture. Source defines behavior; [RELEASE-VALIDATION.md](RELEASE-VALIDATION.md) records what was actually demonstrated. Read the newest sections first in the chronological implementation and validation records.
+This is an implementation map for the development branch. The latest stable release is v0.1.20.3 and v0.1.21.7 is a published prerelease; development changes may not be present in either release. It is intentionally separate from [ARCHITECTURE.md](ARCHITECTURE.md), which specifies the broader target architecture. Source defines behavior; [RELEASE-VALIDATION.md](RELEASE-VALIDATION.md) records what was actually demonstrated. Read the newest sections first in the chronological implementation and validation records.
 
 ## What this repository builds
 
@@ -8,7 +8,7 @@ FractureOS replaces the **application startup** of a TomTom ONE (v6) running Ope
 
 - **Device:** a small C program directly owns framebuffer, switch-style touch input, power-button sampling, local clock/tools, settings and bounded integration state.
 - **Linux host:** a mostly standard-library Go executable acts as TLS hub, CLI, settings server and supervisor for optional worker subprocesses. The opt-in agenda uses pinned iCalendar parsing and recurrence-expansion modules. Python tooling stages and verifies application payloads over the legacy device link.
-- **Windows:** the same Go source builds a native tray and separate Win32/GDI dashboard, with optional media and temperature workers. A small C DLL shares the home renderer; there is no Electron/WebView runtime. The published v0.1.11 installer is Inno Setup; the in-app updater downloads and checksum-verifies the release setup exe. Windows notification capture needs a packaged build and is not yet runtime validated.
+- **Windows:** the same Go source builds a native tray and separate Win32/GDI dashboard, with optional media and temperature workers. A small C DLL shares the home renderer; there is no Electron/WebView runtime. The published v0.1.11 installer is Inno Setup; the in-app updater downloads and checksum-verifies the release setup exe. Windows notification capture requires appropriate Windows packaging and permission; consult the validation record for the scope of individual tests.
 - **Assets:** declarative clock geometry/palettes and pre-rasterized fonts/artwork, not executable face plugins.
 
 ## Actual communication chain
@@ -30,17 +30,24 @@ single C framebuffer/input owner
 
 The optional web settings process serves a session-protected loopback UI; it is distinct from opening the authenticated hub API to a browser. Host-side weather/lyrics providers use HTTPS from the modern host; the TomTom does not contact those APIs or parse their JSON/images.
 
-The framed HMAC USB service, TLS WebSocket protocol, per-peer scopes, general subscription registry and revisioned configuration transactions in `ARCHITECTURE.md` are **design**, not the current transport. In particular, do not debug a nonexistent device TCP listener on port 47832.
+The framed HMAC USB service, TLS WebSocket protocol, per-peer scopes, general subscription registry and revisioned configuration transactions in `ARCHITECTURE.md` are **design**, not the normal transport. A separate, unreleased raw WinUSB prototype has limited physical test evidence and is not wired into normal startup; see [its protocol and limits](../drivers/usb/PROTOCOL.md). In particular, do not debug a nonexistent device TCP listener on port 47832.
 
 The owner's current network separates Linux/hub `.105`, device USB `.115`, and forwarded device LAN alias `.114`. Older design documents describe `.114` as the Linux address; that is historical. [NETWORK.md](NETWORK.md) owns the host-specific mapping and interface-rename recovery details. These addresses are deployment facts, not authentication or portable installer requirements. Do not expose root Telnet to the Internet; remote access terminates on the modern host over a private network/VPN.
+
+## Other current pathways
+
+- **Screen and browser sharing:** Windows capture and the browser extension feed the host mirror path ([`host/mirror.go`](../host/mirror.go)); the device displays the stream. The extension is distributed separately in prereleases. The optional indirect-display driver supplies frames to the same mirror path; see [Windows drivers](WINDOWS-DRIVERS.md).
+- **Audio:** Host capture feeds the device audio receiver ([`host/audio.go`](../host/audio.go), [`device/src`](../device/src)). Audio output and a branded Windows playback driver have separate validation and signing gates; see [audio validation](AUDIO-VALIDATION.md) and [driver notes](WINDOWS-DRIVERS.md).
+- **Device updates:** The host stages and activates application slots, with client and orchestration in [`host/device_update_client.go`](../host/device_update_client.go) and [`host/device_update.go`](../host/device_update.go). This is application deployment, not a bootloader or full firmware update. See [release validation](RELEASE-VALIDATION.md) and [boot-chain investigation](BOOT-CHAIN.md) for tested rollback and recovery limits.
+- **Experimental raw USB:** A Windows-only explicit hub command creates a session using [`host/raw_usb_cli_windows.go`](../host/raw_usb_cli_windows.go); the broker can route application streams over it. A temporary GadgetFS service owns the device controller during trials, replacing Ethernet while active. It is separate from normal startup; [protocol and evidence](../drivers/usb/PROTOCOL.md) explain its limits.
 
 ## Device ownership and state
 
 `device/src/fracture.c` is the executable entry point and integration owner. The headers beside it are C implementation slices included into that translation unit, not separately launched modules. They share renderer/app state and must stay compatible with the legacy compiler. The core remains resident; only selected assets, forecast/lyric windows and artwork are allocated on demand.
 
-The app owns one process lock, the framebuffer, input descriptors, control socket and PWM handle. It maintains local clock/profile/settings, timer/stopwatch/visual alarm state and transient integration leases. It polls input at 50 ms because of the legacy button driver, but redraws according to visible content/events. A minute-only clock is not a zero-wakeup process. Device details and command/data contracts are in [DEVICE-RUNTIME.md](DEVICE-RUNTIME.md).
+The app owns one process lock, the framebuffer, input descriptors, control socket and PWM handle. It maintains local clock/profile/settings, timer/stopwatch/visual alarm state and transient integration leases. It polls input at 50 ms because of the legacy button driver, but redraws according to visible content/events. A minute-only clock is not a zero-wakeup process. See [device source](../device/src/fracture.c) for the current command and data handling.
 
-`boot.sh` supervises the selected application and retains the original OpenTom recovery path. It must remain foreground: the original `/etc/rc` application chain can force a reboot if it returns. Live deployment cannot simply kill every old startup shell. [OPERATIONS.md](OPERATIONS.md) explains staging, activation, restoration and the limits of that recovery mechanism.
+`boot.sh` supervises the selected application and retains the original OpenTom recovery path. It must remain foreground: the original `/etc/rc` application chain can force a reboot if it returns. Live deployment cannot simply kill every old startup shell. See [boot-chain investigation](BOOT-CHAIN.md) and [release validation](RELEASE-VALIDATION.md) for recovery evidence and limits.
 
 ## Demand-driven host work
 
@@ -56,17 +63,21 @@ The single Go executable has different command modes; optional collection is imp
 | Windows tray | PC temperature enabled and telemetry requested | PawnIO sensor reads; optional explicitly authorized elevated helper |
 | Windows dashboard | Home preview visible | Selected assets + compact model -> shared C renderer -> local BGRA image |
 
-Feature disablement and disappearance of consumers stop the relevant work; individual paths have documented polling/cache/grace periods rather than one universal lease framework. A short-lived cached value is not proof of a still-running collector. Conversely, hiding a UI element does not establish process unloading: inspect the actual owner and lifecycle. See [HOST-RUNTIME.md](HOST-RUNTIME.md).
+Feature disablement and disappearance of consumers stop the relevant work; individual paths have documented polling/cache/grace periods rather than one universal lease framework. A short-lived cached value is not proof of a still-running collector. Conversely, hiding a UI element does not establish process unloading: inspect the actual owner and lifecycle. See [host source](../host) and [implementation history](IMPLEMENTATION.md) for individual worker paths.
 
 ## Windows display extension in development
 
-The optional [Windows display driver](WINDOWS-DRIVERS.md) supplies a 320×240 BGRA frame to `host/extended_display_windows.go`. The companion validates it in `host/extended_display.go`, converts it to RGB565 and uses the existing mirror stream. Only **Share screen → Extend desktop → Start sharing** requests a monitor. Closing the dashboard while keeping a share active retains the tray-owned stream. Normal screen capture, audio playback endpoints and the USB network adapter are separate.
+The optional [Windows display driver](WINDOWS-DRIVERS.md) supplies a 320×240 BGRA frame to `host/extended_display_windows.go`. The companion validates it in `host/extended_display.go`, converts it to RGB565 and uses the existing mirror stream. In the dashboard, **Share screen → Extend desktop → Start sharing** requests a monitor. Closing the dashboard while keeping a share active retains the tray-owned stream. Normal screen capture, audio playback endpoints and the USB network adapter are separate.
+
+The [experimental direct extension command](../drivers/usb/README.md#direct-desktop-preview-on-windows) can also request a monitor. It feeds local frames into the same sender as the hub. The sender keeps the latest complete image and computes changed tiles against the last confirmed frame. The command uses a single WinUSB session and stops sharing after disconnection.
 
 ## Shared home preview
 
 The preview is not screen streaming. `device/src/preview.c` compiles the common home drawing path without Linux device/input/socket/navigation code. The device exports a bounded `FPR1` snapshot and allowlisted selected drawing assets. The host validates/transfers assets by content hash. The Windows dashboard calls `fracture-preview.dll`, converts output to its native GDI surface, and releases the DLL/frame/asset allocations when preview is hidden, minimized or closed.
 
 The local theme editor also draws a Settings root sample in `device/src/preview.c`. It uses the device drawing primitives and the packaged UI font. Keep the sample aligned with `navigation.h` through `tests/preview_drift.sh`. Live previews continue to show the home screen. There are two platform build paths. Changes to shared home state/layout can require coordinated edits to `fracture.c`, `home_model.h`, `preview.c`, `host/preview.go`, `host/preview_windows.go` and dashboard lifecycle code. Building only the Go EXE does not rebuild the C DLL. One release check matched a device capture pixel-for-pixel; that is evidence for that case, not an exhaustive parity proof.
+
+The native dashboard switches from its sidebar to a section list and a fixed **← All sections** button when the window narrows. Detail pages keep their native controls and scroll vertically. Changing window size keeps the selected page and its current inputs. Individual apps such as Weather, Agenda and Music return to the Apps list. **Connection → Developer settings** controls a saved Windows companion preference. The everyday pages keep normal setup, playback, notifications and device controls accessible. Enabling the preference reveals manual weather settings, capture diagnostics and recording, widget editing and other technical controls. The developer build also offers the pre-existing WinUSB trial controls when the preference is enabled. The preference affects the Windows dashboard layout and leaves running sessions and stored settings intact.
 
 ## Persistence and boundaries
 

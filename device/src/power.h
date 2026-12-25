@@ -16,12 +16,57 @@ static void power_open(void){
  if((power_regs[0x50/4]&3)!=0&&(power_regs[0x50/4]&3)!=2){munmap(p,4096);power_regs=NULL;return;}power_armed=(power_regs[0x54/4]&1)!=0;
 #endif
 }
-static void power_action(int action){
+/* The ONE v6 uses active-low GPF1 for USB_HOST_DETECT and ACPWR.
+ * The Barcelona driver rechecks external power and board support before
+ * asserting PWR_RST. Its power-off ioctl never returns on success. */
+static const char *shutdown_blocked(void){
+ unsigned int pins,config;
+ if(!power_regs||gpio<0)return "Shutdown unavailable on this device";
+ config=power_regs[0x50/4];
+ if(((config>>2)&3)!=0&&((config>>2)&3)!=2)return "Cannot check USB power";
+ pins=power_regs[0x54/4];
+ if(!(pins&2))return "Unplug USB to shut down";
+ if(!(pins&1))return "Release Power and try again";
+ return NULL;
+}
 #ifdef __arm__
- int fd,ok;if(save()){info_text="Settings could not be saved";page_open(PAGE_INFO);return;}sync();
+static void audio_stop(void);
+static void shutdown_device(void){
+ const char *problem;
+ unsigned int unused=0;
+ audio_stop();
+ if(chime_pid>0){
+  kill(chime_pid,SIGTERM);
+  while(waitpid(chime_pid,NULL,0)<0&&errno==EINTR){}
+  chime_pid=-1;
+ }
+ gps_shutdown();
+ mirror_release();
+ sync();
+ problem=shutdown_blocked();
+ if(!problem){
+  /* Do not fall back to RB_POWER_OFF. Its bootloader resume path left
+   * this model unable to wake from the power button. */
+  ioctl(gpio,IOW_POKE_RESET_BUTTON,&unused);
+  problem=shutdown_blocked();
+ }
+ info_text=problem?problem:"Shutdown failed. Try Suspend";
+ page_open(PAGE_INFO);
+}
+#endif
+static void power_action(int action){
+ if(action==3){
+  const char *problem=shutdown_blocked();
+  if(problem){info_text=problem;page_open(PAGE_INFO);return;}
+ }
+#ifdef __arm__
+ int fd,ok;
+ if(save()){info_text="Settings could not be saved";page_open(PAGE_INFO);return;}
+ if(action==3){shutdown_device();return;}
+ sync();
  if(action==1){fd=open("/sys/power/state",O_WRONLY);if(fd<0){info_text="Suspend is unavailable";page_open(PAGE_INFO);return;}
  if(light>=0)ioctl(light,IOW_BACKLIGHT_UPDATE,0);ok=write(fd,"mem\n",4)==4;close(fd);brightness();power_ignore_until=mono()+1;power_down=0;power_armed=0;tap_due=power_due=0;touch_down=touch_held=0;page_open(PAGE_CLOCK);if(!ok){info_text="Suspend failed";page_open(PAGE_INFO);}return;}
- if(action==2)reboot(RB_AUTOBOOT);else if(action==3)reboot(RB_POWER_OFF);
+ if(action==2)reboot(RB_AUTOBOOT);
  info_text="Power request failed";page_open(PAGE_INFO);
 #else
  (void)action;info_text="Power actions require the TomTom";page_open(PAGE_INFO);

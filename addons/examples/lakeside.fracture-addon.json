@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "example.lakeside",
+  "name": "Lakeside",
+  "author": "Example",
+  "version": "1.0.0",
+  "description": "Apply the TomTom’s teal menu colours.",
+  "kind": "palette-preset",
+  "palette": "teal"
+}

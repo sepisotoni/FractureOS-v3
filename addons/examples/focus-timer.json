@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "fracture.focus-timer",
+  "version": "0.1.0",
+  "name": "Focus Timer",
+  "description": "A start-and-break routine using the TomTom countdown.",
+  "category": "tool",
+  "targets": ["device"],
+  "requires": ["device.timer"],
+  "settings": [
+    {
+      "key": "focus_minutes",
+      "label": "Focus minutes",
+      "owner": "device",
+      "location": "app",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 120,
+      "default": 25
+    },
+    {
+      "key": "break_minutes",
+      "label": "Break minutes",
+      "owner": "device",
+      "location": "app",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "default": 5
+    },
+    {
+      "key": "keep_screen_awake",
+      "label": "Keep the timer on screen",
+      "owner": "device",
+      "location": "app-settings",
+      "visibility": "developer",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

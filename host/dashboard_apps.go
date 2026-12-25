@@ -57,8 +57,11 @@ func appCatalogue(c Config, q IntegrationSettings, loaded, onlyEnabled bool) []d
 	return list
 }
 
-func appTile(i int) dashboardBounds {
-	return dashboardBounds{x: 25 + i%2*439, y: 142 + i/2*222, width: 417, height: 205}
+func appTile(i int, developer bool) dashboardBounds {
+	if developer {
+		return dashboardBounds{x: 25 + i%2*439, y: 142 + i/2*222, width: 417, height: 205}
+	}
+	return dashboardBounds{x: 25 + i%2*439, y: 132 + i/2*130, width: 417, height: 116}
 }
 
 func agendaFromEditor(previous AgendaConfig, enabled, locations bool, feed, count, days, reminder string) (AgendaConfig, error) {

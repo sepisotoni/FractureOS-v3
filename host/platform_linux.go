@@ -33,6 +33,10 @@ func assetsPath() string {
 		return p
 	}
 	exe, _ := os.Executable()
+	root := filepath.Dir(filepath.Dir(exe))
+	if _, err := os.Stat(filepath.Join(root, "tools", "deploy-device.py")); err == nil {
+		return root
+	}
 	p := filepath.Join(filepath.Dir(exe), "..", "share", "fracture-v3", "current")
 	if _, e := os.Stat(filepath.Join(p, "tools", "deploy-device.py")); e == nil {
 		return p

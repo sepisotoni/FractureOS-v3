@@ -591,7 +591,7 @@
     <aside class="sidebar" aria-label="Main navigation">
       <div class="brand">
         <img src="/fracture.svg" alt="">
-        <div><div class="brand-name">FractureOS</div><div class="brand-sub">TomTom companion · 0.1.21.7</div></div>
+        <div><div class="brand-name">FractureOS</div><div class="brand-sub">TomTom companion · 0.1.22.5</div></div>
       </div>
       <div class="nav-group">
         <div class="nav-label">Main</div>
@@ -888,6 +888,7 @@
             <button type="button" role="tab" data-section="notifications" aria-selected="false">Notifications</button>
             <button type="button" role="tab" data-section="media" aria-selected="false">Media &amp; sensors</button>
             <button type="button" role="tab" data-section="audio" aria-selected="false">Forwarding</button>
+            <button type="button" id="openAddons">Add-ons</button>
           </div>
           <section class="card" data-section-panel="weather" id="cardWeather">
             <div class="card-head"><div class="card-icon"><svg><use href="#i-cloud"/></svg></div><div><h2 class="card-title">Weather</h2><p class="card-description">Current conditions and forecast are supplied by Open-Meteo; the TomTom does not make internet requests.</p></div></div>
@@ -991,7 +992,7 @@
       </main>
 
       <footer class="pane-footer">
-        <div class="pane-footer-left"><span class="status-dot live" id="footerDot"></span><span id="footerSummary">FractureOS 0.1.21.7 · Dual-mode companion</span></div>
+        <div class="pane-footer-left"><span class="status-dot live" id="footerDot"></span><span id="footerSummary">FractureOS 0.1.22.5 · Dual-mode companion</span></div>
         <div class="pane-footer-actions">
           <button class="button sm" id="refresh" type="button">Refresh status</button>
           <button class="button sm primary" type="button" data-go="integrations">Manage integrations</button>
@@ -1147,6 +1148,7 @@
     window.addEventListener("hashchange", () => { const r = parseRoute(location.hash.slice(1)); if (r) setView(r.page, r.section); });
     document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => setView(button.dataset.page)));
     document.querySelectorAll("[data-go]").forEach(button => button.addEventListener("click", () => setView(button.dataset.go)));
+    $("openAddons").addEventListener("click", () => { location.href = "/addons#" + encodeURIComponent(session); });
     const warningNames = ["", "Thunderstorms", "Heavy rain", "Ice or snow", "High heat", "Low temperature", "Strong gusts"];
     function weatherName(code) {
       return ({0:"Clear",1:"Mostly clear",2:"Partly cloudy",3:"Overcast",45:"Fog",48:"Rime fog",51:"Light drizzle",53:"Drizzle",55:"Heavy drizzle",56:"Light freezing drizzle",57:"Heavy freezing drizzle",61:"Light rain",63:"Rain",65:"Heavy rain",66:"Light freezing rain",67:"Heavy freezing rain",71:"Light snow",73:"Snow",75:"Heavy snow",77:"Snow grains",80:"Light rain showers",81:"Rain showers",82:"Heavy rain showers",85:"Snow showers",86:"Heavy snow showers",95:"Thunderstorm",96:"Thunderstorm with hail",99:"Thunderstorm with heavy hail"})[code] || "Unknown";

@@ -33,7 +33,36 @@ static void wake_handler(int signal_number)
     /* Rearm even if the alarm fires just before read starts. */
     if (signal_number == SIGALRM) alarm(1);
 }
+#ifdef FRACTURE_USB_MUX
+/* This hook runs only in the dedicated mux subprocess. Never arm it while
+ * waiting for an idle host; a timeout terminates the whole child so the ep0
+ * parent can release the endpoints and the launcher can restore USB. */
+static void mux_guard(int armed) { alarm(armed ? 5 : 0); }
+#endif
 static unsigned get16(const unsigned char *p) { return (unsigned)p[0] | (unsigned)p[1] << 8; }
+
+/* Optional, read-only test hook for the investigated device's bus-power
+ * status. Distinguish missing/unreadable data from a confirmed power loss. */
+static int vbus_status(const char *path)
+{
+    char value[3];
+    ssize_t n;
+    int fd;
+    if (!path || !*path) return -1;
+    fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    do { n = read(fd, value, sizeof value); } while (n < 0 && errno == EINTR);
+    close(fd);
+    if (n < 1 || n > 2 || (value[0] != '0' && value[0] != '1') ||
+        (n > 1 && value[1] != '\n')) return -1;
+    return value[0] - '0';
+}
+
+static int vbus_disconnected(int power, int worker_running, int *seen)
+{
+    if (power == 1) *seen = 1;
+    return worker_running && *seen && power == 0;
+}
 
 /* A failed data worker must not leave the control endpoint and modules held
  * forever. WNOHANG also keeps the control loop responsive while it runs. */
@@ -125,6 +154,8 @@ int main(int argc, char **argv)
     int ep0 = -1, out_fd = -1, in_fd = -1, result = 1;
     pid_t child = -1;
     struct sigaction action;
+    const char *vbus_path = getenv("FRACTURE_USB_VBUS_PATH");
+    int vbus_seen = 0;
 #ifdef FRACTURE_USB_MUX
     int mux_mode = 0, i, first = 4;
     uint16_t mux_ports[16];
@@ -224,7 +255,12 @@ int main(int argc, char **argv)
         struct event events[4];
         ssize_t n;
         size_t i, count;
+        int power = vbus_status(vbus_path);
         int exited = worker_exited(&child);
+        if (vbus_disconnected(power, child > 0, &vbus_seen)) {
+            fprintf(stderr, "USB bus power lost; restarting gadget\n");
+            goto cleanup;
+        }
         if (exited) { if (exited < 0) perror("wait for USB worker"); goto cleanup; }
 #ifdef FRACTURE_USB_FILES
         exited = worker_exited(&file_child);
@@ -258,7 +294,8 @@ int main(int argc, char **argv)
 #ifdef FRACTURE_USB_MUX
                     if (mux_mode) {
                         signal(SIGTERM, SIG_DFL);
-                        (void)fracture_mux_run(out_fd, in_fd, mux_address, mux_ports, mux_port_count);
+                        signal(SIGALRM, SIG_DFL);
+                        (void)fracture_mux_run_guarded(out_fd, in_fd, mux_address, mux_ports, mux_port_count, mux_guard);
                         _exit(1);
                     }
 #endif
