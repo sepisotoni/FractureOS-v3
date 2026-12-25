@@ -14,4 +14,6 @@ Start with `docs/CODEBASE-ARCHITECTURE.md`, then inspect the current implementat
 - Native Windows and web views may expose different controls; provide a working direct link when an advanced action belongs in the web dashboard. Validate Windows-specific UI and integrations on Windows before claiming runtime acceptance.
 - For notifications, separate Windows capture, transport, device display and asynchronous artwork when diagnosing latency; preserve mute, exclusions and user privacy.
 
+For TomTom appearance changes, follow the full device-menu screenshot and inspection rule in `AGENTS.md`.
+
 Use `docs/E2E-CHECKLIST.md` where applicable. Report actual checks and platform limitations. For versioning, packaging or publishing, follow `docs/RELEASE-PROTOCOL.md` and the `release-prep` skill.

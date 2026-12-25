@@ -55,6 +55,14 @@ The portable developer packages contain the ARM multiplexer, matching ONE v6 `co
 3. Confirm the trial, save the connection in Windows and move the cable if needed. The dashboard shows WinUSB connection status. The device stages files in RAM and attempts to restore Ethernet at the end of the timed test. Bring the cable back to the original host and verify Ethernet. A failed restore may require a reset.
 4. Use Forwarding for screen, browser and Windows audio. Device updates require USB Ethernet. Select the original connection mode and save when you finish. A standalone Windows developer hub can still use `fracture-hub.exe serve-usb-experimental VID PID`.
 
+## Device Developer menu prototype
+
+The device build on the app-platform development branch adds **Settings → System → Developer**. Create a file named `fracture-dev.enable` at the root of the TomTom SD card, beside the `fracture-v3` directory, containing just `FRACTURE-DEV-V1`. This file opts in to the menu. Package and firmware trust use their own checks.
+
+With the matching device code and USB trial files, prepare the trial over USB Ethernet in the usual way. Choose `MENU` at the staging prompt or pass `--arm-device-menu` to `tools/usb_trial.py`. When the device menu shows **Start WinUSB trial**, select it using the power button. A staged trial expires after five minutes if you leave it idle. An active trial lasts three minutes. Choose **Return to Ethernet** to end it early. Removing the marker also ends a menu-initiated trial. The watchdog attempts Ethernet restoration, and the menu requests a restart if that check fails.
+
+The menu and launcher state changes have renderer and simulated controller coverage. Module swaps and restoration still need validation on the physical ONE v6.
+
 ## ONE v6 storage setup
 
 Use a spare copy of the storage, mounted offline. Run **ONE v6 storage setup** or `python3 tools/card_setup.py --wizard` from the portable package. Passing just the volume path to the Python command inspects it without writing. A stock conversion requires your own working ONE v6 OpenTom build with `build/ttsystem` and `opentom_dist`. This replaces the storage boot image on the target. The original device's separate boot flash is never written. Keep the original card, a full private backup and independent recovery media. A pending root `system` file blocks setup. Do not boot a candidate with that file present.
