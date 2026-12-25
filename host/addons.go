@@ -242,13 +242,7 @@ func sortedAddons(state map[string]installedAddon) []installedAddon {
 	for _, item := range state {
 		items = append(items, item)
 	}
-	sort.Slice(items, func(i, j int) bool {
-		a, b := items[i].Package, items[j].Package
-		if a.Name == b.Name {
-			return a.ID < b.ID
-		}
-		return a.Name < b.Name
-	})
+	sort.Slice(items, func(i, j int) bool { return items[i].Package.ID < items[j].Package.ID })
 	return items
 }
 
