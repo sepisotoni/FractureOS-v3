@@ -2,6 +2,8 @@
 
 ## Unreleased .6 development checks
 
+The Windows dashboard repaint fix was exercised with the x64 executable under Wine using an offline configuration. At 1066×720, the original build left stale pixels after entering Personalise and Apps, changing the preview selection, and scrolling the editor. Resizing to 640×480 also left stale controls. After the fix, those five views matched a forced full repaint pixel for pixel. An additional Horizon/amber capture matched outside the animated clock preview. The compact layout showed the complete Clock & colours tab and menu preview caption. This check did not run on the owner's Windows desktop.
+
 The icon refresh was reviewed across [55 device menu captures](DEVICE-MENU-REVIEW.md#icon-review-for-6-development). The ARM build and native navigation tests passed. The Windows companion cross-built for x64 and ARM64.
 
 The latest-beta check found the public .5 release, verified its archive against the GitHub manifest, extracted the TomTom payload and loaded the packaged deployer. Tests exercised selection across multiple release pages, incomplete and draft releases, the same or a newer installed version, and keeping the chosen tag through the update request. Chromium exercised cancel, an up-to-date device, confirmation, a lost start response, and resuming progress after reload against a simulated hub. Ten deployer tests covered staging, verification and recovery paths. No physical application slot was changed during these checks.

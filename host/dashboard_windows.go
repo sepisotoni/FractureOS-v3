@@ -404,6 +404,11 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			}
 			user32.NewProc("MoveWindow").Call(v, uintptr(bounds.x), uintptr(bounds.y-offsetY), uintptr(bounds.width), uintptr(bounds.height), 0)
 		}
+		// MoveWindow defers painting while sibling positions and clipping regions
+		// change. Queue one paint for the finished layout, including child
+		// borders. The dashboard's own paint excludes child windows.
+		const redrawLayout = 0x0001 | 0x0004 | 0x0080 | 0x0400 // INVALIDATE | ERASE | ALLCHILDREN | FRAME
+		user32.NewProc("RedrawWindow").Call(hwnd, 0, 0, redrawLayout)
 	}
 	scrollEditor := func(next int) {
 		editorScroll = max(0, min(next, appearanceRows-appearanceVisibleRows))
@@ -416,7 +421,6 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		var client winRect
 		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 		layoutChildren(int(client.Right))
-		invalidate()
 	}
 	labelWide := func(s string, x, y, w int) {
 		captions = append(captions, dashboardCaption{s, x, y, w})
@@ -502,11 +506,17 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		packet, err := nativeClockSample(choice)
 		previewHint = "Clock face and time format"
 		if settingsSample {
-			previewHint = "Menu colours and selection highlight"
+			previewHint = "Selected menu colours"
 			packet.Model = strings.Replace(packet.Model, "\nEND\n", "\npreview_settings=1\nEND\n", 1)
 		} else if changed == 2204 || hourOnly >= 0 {
 			packet.Model = onTheHourModel(packet.Model, packet.Received, offset)
 			previewHint = "How the clock looks on the hour"
+		}
+		// The preview buttons draw their selection from settingsSample.
+		for _, id := range []int{2213, 2214} {
+			if button := fields[id]; button != 0 {
+				user32.NewProc("InvalidateRect").Call(button, 0, 0)
+			}
 		}
 		clockPreview, clockPreviewError = packet, ""
 		if err != nil {
@@ -616,10 +626,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			page  int
 		}
 		var tabs []tab
+		tabWidth := 152
 		switch dashboardNav[dashboardNavIndex(pageIndex)].page {
 		case dashboardDevicePage:
 			tabs = []tab{{"General", dashboardDevicePage}, {"Quiet hours", dashboardQuietPage}, {"Timers & alarm", dashboardTimersPage}}
 		case 1:
+			tabWidth = 190
 			tabs = []tab{{"Clock & colours", 1}, {"Wallpaper", 25}}
 		case dashboardAppsPage:
 			if isAddonPage() {
@@ -637,7 +649,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			tabs = []tab{{"Software updates", 5}, {"What's new", dashboardNewsPage}}
 		}
 		for i, tab := range tabs {
-			button(3000+tab.page, tab.label, 25+i*166, 86, 152)
+			button(3000+tab.page, tab.label, 25+i*(tabWidth+14), 86, tabWidth)
 		}
 	}
 	sourceIndex := func(id int) int {
@@ -806,7 +818,6 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 		}
 		layoutChildren(int(client.Right))
-		invalidate()
 	}
 	scrollViewport := func(request uintptr) {
 		position := &scrollY
