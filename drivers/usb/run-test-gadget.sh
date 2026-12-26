@@ -1,8 +1,8 @@
 #!/bin/sh
 # Private, RAM-only ONE v6 developer session. The caller supplies both IDs.
 set -u
-if test "$#" != 3; then
-    echo "Usage: $0 STAGING_DIRECTORY VENDOR_ID PRODUCT_ID" >&2
+if test "$#" != 3 && { test "$#" != 4 || test "$4" != --wait-for-menu; }; then
+    echo "Usage: $0 STAGING_DIRECTORY VENDOR_ID PRODUCT_ID [--wait-for-menu]" >&2
     exit 2
 fi
 d=$1
@@ -41,12 +41,33 @@ cd "$d" || exit 1
 exec >"$d/log" 2>&1
 original=/lib/modules/2.6.13-LeddaZ/kernel/drivers/usb/gadget
 changed=0
+control=/tmp/fracture-usb-menu
+marker=/mnt/sdcard/fracture-dev.enable
+armed=${4:-}
+developer_enabled() {
+    test -f "$marker" &&
+        test "$(tr -d '\r' < "$marker")" = FRACTURE-DEV-V1
+}
+phase() {
+    printf '%s\n' "$1" > "$control/phase.new" &&
+        mv -f "$control/phase.new" "$control/phase"
+}
+if ! (umask 077; mkdir "$control"); then
+    echo 'A USB trial already owns the controller'
+    exit 1
+fi
 cleanup() {
     echo 'restoring original USB modules'
     test ! -f "$d/worker" || kill "$(cat "$d/worker")" 2>/dev/null || :
     test ! -f "$d/worker" || wait "$(cat "$d/worker")" 2>/dev/null || :
     test ! -f "$d/watchdog" || kill "$(cat "$d/watchdog")" 2>/dev/null || :
     test ! -f "$d/watchdog" || wait "$(cat "$d/watchdog")" 2>/dev/null || :
+    if test "$changed" = 0 && test ! -f "$d/ethernet-down"; then
+        rm -f "$control/phase" "$control/phase.new" "$control/start" "$control/stop"
+        rmdir "$control"
+        return
+    fi
+    phase restoring
     if test "$changed" = 1; then
         retries=0
         while ! umount "$d/gadget" 2>/dev/null; do
@@ -66,12 +87,38 @@ cleanup() {
     if test -n "$gateway"; then
         route add default gw "$gateway" usb0 || echo 'USB gateway restore failed'
     fi
+    if ! ifconfig usb0 2>/dev/null | grep -F "inet addr:$address " >/dev/null; then
+        phase recovery
+        echo 'USB Ethernet did not return; restart the TomTom'
+        return
+    fi
     echo 'restore attempt complete'
+    rm -f "$control/phase" "$control/phase.new" "$control/start" "$control/stop"
+    rmdir "$control"
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
-sleep 10
+if test "$armed" = --wait-for-menu; then
+    developer_enabled || exit 1
+    phase ready || exit 1
+    elapsed=0
+    while test ! -f "$control/start"; do
+        test "$elapsed" -lt 300 && developer_enabled || exit 0
+        sleep 1
+        elapsed=$((elapsed + 1))
+    done
+    developer_enabled || exit 0
+fi
+phase starting || exit 1
+elapsed=0
+while test "$elapsed" -lt 10; do
+    test ! -f "$control/stop" || exit 0
+    if test "$armed" = --wait-for-menu; then developer_enabled || exit 0; fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+done
 echo 'stopping USB Ethernet'
+touch "$d/ethernet-down" || exit 1
 ifconfig usb0 down || exit 1
 rmmod g_ether || exit 1
 changed=1
@@ -80,8 +127,14 @@ insmod "$d/controller.ko" || exit 1
 insmod "$d/gadgetfs.ko" || exit 1
 mkdir "$d/gadget" || exit 1
 mount -t gadgetfs gadgetfs "$d/gadget" || exit 1
+phase active || exit 1
 (
-    sleep 180
+    elapsed=0
+    while test "$elapsed" -lt 180 && test ! -f "$control/stop" && test ! -f "$d/stop"; do
+        if test "$armed" = --wait-for-menu; then developer_enabled || break; fi
+        sleep 1
+        elapsed=$((elapsed + 1))
+    done
     touch "$d/stop"
     test ! -f "$d/worker" || kill "$(cat "$d/worker")" 2>/dev/null || :
 ) &

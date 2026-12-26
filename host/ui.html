@@ -576,6 +576,8 @@
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-face" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14a4 4 0 0 0 8 0M9 9h.01M15 9h.01"/></symbol>
     <symbol id="i-wallpaper" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 4-4 3 3 4-5 5 6"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18M7 15h2m4 0h2"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M8 17V6l12-3v11M8 10l12-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .4-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9Z"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l3-3A5 5 0 0 0 13 2.9l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.7-1.7"/></symbol>
@@ -604,7 +606,7 @@
       <div class="nav-group">
         <div class="nav-label">Connect</div>
         <nav class="nav" aria-label="Integration sections">
-          <button type="button" data-page="integrations"><svg><use href="#i-cloud"/></svg>Integrations</button>
+          <button type="button" data-page="integrations"><svg><use href="#i-link"/></svg>Integrations</button>
         </nav>
       </div>
       <div class="nav-group">
@@ -907,7 +909,7 @@
             <p class="help">Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> under CC BY 4.0. Location data from GeoNames.</p>
           </section>
           <section class="card" data-section-panel="agenda" hidden id="cardAgenda">
-            <div class="card-head"><div class="card-icon"><svg><use href="#i-clock"/></svg></div><div><h2 class="card-title">Upcoming events</h2><p class="card-description">Read-only ICS events. The hub fetches while Agenda is open or reminders are enabled.</p></div></div>
+            <div class="card-head"><div class="card-icon"><svg><use href="#i-calendar"/></svg></div><div><h2 class="card-title">Upcoming events</h2><p class="card-description">Read-only ICS events. The hub fetches while Agenda is open or reminders are enabled.</p></div></div>
             <label class="check-row"><input id="agendaEnabled" type="checkbox">Enable the agenda feed</label>
             <div class="field"><label for="agendaURL">ICS feed URL (HTTPS)</label><input id="agendaURL" type="url" autocomplete="off" placeholder="https://calendar.example/calendar.ics"><p class="help">The URL is saved only in the host's local settings and is not included in logs.</p></div>
             <div class="grid" style="margin-top:12px">
@@ -945,7 +947,7 @@
             <div class="buttons"><button class="button primary" id="saveNotifications" type="button">Save notifications</button><button class="button" id="testNotifications" type="button">Send test</button></div>
           </section>
           <section class="card" data-section-panel="media" hidden id="cardMedia">
-            <div class="card-head"><div class="card-icon"><svg><use href="#i-link"/></svg></div><div><h2 class="card-title">Windows media and lyrics</h2><p class="card-description">Share media-session details from the Windows PC without Spotify account credentials.</p></div></div>
+            <div class="card-head"><div class="card-icon"><svg><use href="#i-music"/></svg></div><div><h2 class="card-title">Windows media and lyrics</h2><p class="card-description">Share media-session details from the Windows PC without Spotify account credentials.</p></div></div>
             <label class="check-row"><input id="media_enabled" type="checkbox">Share and control Spotify from this Windows PC</label>
             <label class="check-row"><input id="media_status" type="checkbox">Show the current track in the clock status bar</label>
             <label class="check-row"><input id="windows_temperature" type="checkbox">Use this Windows PC's CPU temperature (PawnIO)</label>
@@ -983,6 +985,9 @@
             <div class="card-head"><div class="card-icon"><svg><use href="#i-refresh"/></svg></div><div><h2 class="card-title">Updates</h2><p class="card-description">Checks GitHub, verifies downloaded checksums and preserves your settings.</p></div></div>
             <div class="buttons" style="margin-top:0"><button class="button" id="checkUpdate" type="button">Check for updates</button><button class="button primary" id="installUpdate" type="button">Update this app</button></div>
             <p id="updateStatus" class="status-line" role="status"></p>
+            <h3>TomTom software</h3>
+            <button class="button" id="deviceBeta" type="button">Latest TomTom beta…</button>
+            <p id="deviceBetaStatus" class="status-line" role="status">Connect your TomTom over USB Ethernet to check for a device beta.</p>
           </section>
         </div>
 
@@ -1006,7 +1011,10 @@
        #appearance/wallpaper are only used in-page, after the token is consumed. */
     const ROUTE_RE = /^([a-z]{1,20})(?:\/([a-z-]{1,20}))?$/;
     const rawHash = location.hash.slice(1);
-    const session = ROUTE_RE.test(rawHash) ? "" : rawHash;
+    // Keep the launch credential in this tab when navigation replaces its hash.
+    const sessionKey = "fracture.dashboardSession";
+    if (/^[a-f0-9]{64}$/.test(rawHash)) sessionStorage.setItem(sessionKey, rawHash);
+    const session = sessionStorage.getItem(sessionKey) || "";
     const initialPage = new URLSearchParams(location.search).get("page") || (ROUTE_RE.test(rawHash) ? rawHash : "");
     history.replaceState(null, "", location.pathname);
     const $ = id => document.getElementById(id);
@@ -1015,7 +1023,7 @@
       dashboard:    { title: "Overview",     sub: "Live TomTom preview, active profile, and host telemetry", icon: "#i-overview" },
       device:       { title: "Device",       sub: "Clock behavior, timers and optional features for your TomTom", icon: "#i-clock" },
       appearance:   { title: "Appearance",   sub: "Clock faces, theme colours and wallpaper", icon: "#i-face" },
-      integrations: { title: "Integrations", sub: "Weather, calendar agenda, notifications, media, and audio", icon: "#i-cloud" },
+      integrations: { title: "Integrations", sub: "Weather, calendar agenda, notifications, media, and audio", icon: "#i-link" },
       system:       { title: "System",       sub: "Choose Direct USB to this PC or Remote Linux hub and install updates", icon: "#i-system" },
       changelog:    { title: "What's new",   sub: "Release notes compiled directly into the application binary", icon: "#i-history" }
     };
@@ -1595,8 +1603,8 @@
       const cards = [
         { name: "Weather", on: !!(integrations && integrations.weather && integrations.weather.enabled), icon: "#i-cloud" },
         { name: "Notifications", on: !!(integrations && integrations.notifications && integrations.notifications.enabled), icon: "#i-bell" },
-        { name: "Agenda", on: !!(integrations && integrations.agenda && integrations.agenda.enabled), icon: "#i-clock" },
-        { name: "Media & Audio", on: !!(config.media_enabled || (integrations && integrations.audio && integrations.audio.enabled)), icon: "#i-link" }
+        { name: "Agenda", on: !!(integrations && integrations.agenda && integrations.agenda.enabled), icon: "#i-calendar" },
+        { name: "Media & Audio", on: !!(config.media_enabled || (integrations && integrations.audio && integrations.audio.enabled)), icon: "#i-music" }
       ];
       for (const c of cards) {
         const tile = document.createElement("div");
@@ -2292,6 +2300,59 @@
       } catch (error) { show(error.message, true); }
     };
 
+    const betaJobKey = "fracture.tomtomBetaJob";
+    async function trackBetaJob(job) {
+      const line = $("deviceBetaStatus");
+      let failures = 0;
+      while (true) {
+        let state;
+        try {
+          state = JSON.parse(await api("/tomtom-beta", {operation:"status", id:job}));
+          if (!state || state.id !== job) throw Error("The hub returned a different update.");
+          failures = 0;
+        } catch (error) {
+          state = null;
+          if (++failures >= 3 && error.message.includes("Update status is no longer available")) {
+            sessionStorage.removeItem(betaJobKey);
+            throw Error("The hub has no record of this request. Check the TomTom version before starting another update.");
+          }
+          if (failures >= 3) throw Error("Could not confirm the update. Check the hub connection and select Resume update status. " + error.message);
+          line.textContent = "Reconnecting to the hub…";
+        }
+        if (state) {
+          line.textContent = state.error || state.step;
+          if (state.done) { sessionStorage.removeItem(betaJobKey); return; }
+          if (!state.running) throw Error("The hub lost track of this update.");
+        }
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+    async function latestTomTomBeta() {
+      const button = $("deviceBeta"), line = $("deviceBetaStatus");
+      button.disabled = true;
+      try {
+        const pending = sessionStorage.getItem(betaJobKey);
+        if (pending) { await trackBetaJob(pending); return; }
+        line.textContent = "Checking your TomTom and published betas…";
+        const offer = JSON.parse(await api("/tomtom-beta", {operation:"check-beta"}));
+        if (!offer.available) { line.textContent = "TomTom " + offer.current + " is up to date. Latest beta: " + offer.version; return; }
+        if (!confirm("Install TomTom beta " + offer.version + " over " + offer.current + "? Stop sharing and keep the TomTom connected.")) {
+          line.textContent = "Update canceled."; return;
+        }
+        const job = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
+        sessionStorage.setItem(betaJobKey, job);
+        line.textContent = "Preparing TomTom beta " + offer.version + "…";
+        try { await api("/tomtom-beta", {operation:"start-beta", version:"dev-"+offer.version, id:job}); }
+        catch (error) { line.textContent = "Checking whether the hub received the update request. " + error.message; }
+        await trackBetaJob(job);
+      } catch (error) { line.textContent = error.message; }
+      finally {
+        button.disabled = false;
+        button.textContent = sessionStorage.getItem(betaJobKey) ? "Resume update status" : "Latest TomTom beta…";
+      }
+    }
+    $("deviceBeta").onclick = latestTomTomBeta;
+    if (sessionStorage.getItem(betaJobKey)) latestTomTomBeta();
     action("checkUpdate", async () => {
       const result = JSON.parse(await api("/update", {action:"check"}));
       $("updateStatus").textContent = result.available ? "Available: " + result.version : "Already up to date: " + result.current;

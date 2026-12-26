@@ -80,7 +80,9 @@ static void glass_rounded(int x,int y,int w,int h,int r,uint16_t tint,int alpha)
  }
 }
 static void stroke(int x,int y,int x2,int y2,uint16_t color){int dx=abs(x2-x),sx=x<x2?1:-1,dy=-abs(y2-y),sy=y<y2?1:-1,e=dx+dy,t;for(;;){rect(x,y,2,2,color);if(x==x2&&y==y2)break;t=2*e;if(t>=dy){e+=dy;x+=sx;}if(t<=dx){e+=dx;y+=sy;}}}
+#include "menu_icons.h"
 static void icon(int x,int y,int kind,uint16_t c,uint16_t bg){int i;
+ if(kind>=ICON_CALENDAR && kind<=ICON_SPEAKER){draw_menu_icon(x,y,kind,c);return;}
  if(kind==16){rounded(x+8,y,7,17,3,c);rounded(x+10,y+2,3,13,1,bg);rounded(x+5,y+13,13,10,5,c);rect(x+11,y+7,1,11,c);rect(x+18,y+4,3,2,c);rect(x+18,y+9,3,2,c);return;}
  if(kind==14){rounded(x+1,y+4,21,14,4,c);rounded(x+3,y+6,17,10,2,bg);rect(x+5,y+12,2,2,c);rect(x+16,y+12,3,2,c);return;}
  if(kind==15){stroke(x+5,y+1,x+5,y+19,c);stroke(x+1,y+15,x+5,y+19,c);stroke(x+9,y+15,x+5,y+19,c);stroke(x+17,y+19,x+17,y+1,c);stroke(x+13,y+5,x+17,y+1,c);stroke(x+21,y+5,x+17,y+1,c);return;}

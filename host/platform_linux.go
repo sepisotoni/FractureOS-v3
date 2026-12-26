@@ -61,9 +61,12 @@ func deviceManagement(args []string) error {
 }
 
 func platformDeviceUpdate(address string, output io.Writer) error {
-	p := assetsPath()
-	cmd := exec.Command("python3", filepath.Join(p, "tools", "deploy-device.py"), "install", "--host", address, "--package", p)
-	cmd.Stdout, cmd.Stderr = output, output
+	return runPackagedDeviceTool(context.Background(), assetsPath(), []string{"install"}, address, output, output, nil)
+}
+func runPackagedDeviceTool(ctx context.Context, root string, args []string, address string, stdout, stderr io.Writer, stdin io.Reader) error {
+	cmdArgs := []string{filepath.Join(root, "tools", "deploy-device.py"), args[0], "--host", address, "--package", root}
+	cmd := exec.CommandContext(ctx, "python3", append(cmdArgs, args[1:]...)...)
+	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, stdin
 	return cmd.Run()
 }
 func platformUninstall() error {

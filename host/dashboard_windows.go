@@ -404,6 +404,11 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			}
 			user32.NewProc("MoveWindow").Call(v, uintptr(bounds.x), uintptr(bounds.y-offsetY), uintptr(bounds.width), uintptr(bounds.height), 0)
 		}
+		// MoveWindow defers painting while sibling positions and clipping regions
+		// change. Queue one paint for the finished layout, including child
+		// borders. The dashboard's own paint excludes child windows.
+		const redrawLayout = 0x0001 | 0x0004 | 0x0080 | 0x0400 // INVALIDATE | ERASE | ALLCHILDREN | FRAME
+		user32.NewProc("RedrawWindow").Call(hwnd, 0, 0, redrawLayout)
 	}
 	scrollEditor := func(next int) {
 		editorScroll = max(0, min(next, appearanceRows-appearanceVisibleRows))
@@ -416,7 +421,6 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		var client winRect
 		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 		layoutChildren(int(client.Right))
-		invalidate()
 	}
 	labelWide := func(s string, x, y, w int) {
 		captions = append(captions, dashboardCaption{s, x, y, w})
@@ -502,11 +506,17 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		packet, err := nativeClockSample(choice)
 		previewHint = "Clock face and time format"
 		if settingsSample {
-			previewHint = "Menu colours and selection highlight"
+			previewHint = "Selected menu colours"
 			packet.Model = strings.Replace(packet.Model, "\nEND\n", "\npreview_settings=1\nEND\n", 1)
 		} else if changed == 2204 || hourOnly >= 0 {
 			packet.Model = onTheHourModel(packet.Model, packet.Received, offset)
 			previewHint = "How the clock looks on the hour"
+		}
+		// The preview buttons draw their selection from settingsSample.
+		for _, id := range []int{2213, 2214} {
+			if button := fields[id]; button != 0 {
+				user32.NewProc("InvalidateRect").Call(button, 0, 0)
+			}
 		}
 		clockPreview, clockPreviewError = packet, ""
 		if err != nil {
@@ -616,10 +626,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			page  int
 		}
 		var tabs []tab
+		tabWidth := 152
 		switch dashboardNav[dashboardNavIndex(pageIndex)].page {
 		case dashboardDevicePage:
 			tabs = []tab{{"General", dashboardDevicePage}, {"Quiet hours", dashboardQuietPage}, {"Timers & alarm", dashboardTimersPage}}
 		case 1:
+			tabWidth = 190
 			tabs = []tab{{"Clock & colours", 1}, {"Wallpaper", 25}}
 		case dashboardAppsPage:
 			if isAddonPage() {
@@ -637,7 +649,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			tabs = []tab{{"Software updates", 5}, {"What's new", dashboardNewsPage}}
 		}
 		for i, tab := range tabs {
-			button(3000+tab.page, tab.label, 25+i*166, 86, 152)
+			button(3000+tab.page, tab.label, 25+i*(tabWidth+14), 86, tabWidth)
 		}
 	}
 	sourceIndex := func(id int) int {
@@ -806,7 +818,6 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 		}
 		layoutChildren(int(client.Right))
-		invalidate()
 	}
 	scrollViewport := func(request uintptr) {
 		position := &scrollY
@@ -1390,7 +1401,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				labelWide("Windows app updates verify downloads and reopen the app when ready.", 42, 261, 820)
 			}
 			button(272, "Update TomTom", 42, 322, 220)
-			labelWide("Install the TomTom software matching this Windows app. Keep your TomTom connected.", 42, 374, 820)
+			button(273, "Latest TomTom beta…", 42, 382, 244)
+			labelWide("Install a device beta over USB Ethernet, directly or through your hub.", 42, 425, 820)
 		}
 		syncViewport()
 		if sampleOnly {
@@ -2365,7 +2377,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 				}
 				async(func() (string, error) { return installUpdate(context.Background()) })
-			case 272:
+			case 272, 273:
 				if experimentalWinUSB(c) {
 					mu.Lock()
 					message = "Use USB Ethernet or your hub to update the TomTom."
@@ -2373,9 +2385,11 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					invalidate()
 					return 0
 				}
-				answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Install the TomTom software matching this Windows app? Keep the TomTom connected and leave FractureOS open until the update finishes."))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
-				if answer != 6 {
-					return 0
+				if id == 272 {
+					answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Install the TomTom software matching this Windows app? Keep the TomTom connected and leave FractureOS open until the update finishes."))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
+					if answer != 6 {
+						return 0
+					}
 				}
 				mu.Lock()
 				if busy {
@@ -2398,6 +2412,26 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					conf, err := readConfig()
 					if err != nil {
 						return "", err
+					}
+					if id == 273 {
+						ctx := context.Background()
+						offer, err := checkDeviceBetaViaHub(ctx, conf)
+						if err != nil {
+							return "", err
+						}
+						if !offer.Available {
+							return fmt.Sprintf("TomTom %s is up to date. Latest beta: %s.", offer.Current, offer.Version), nil
+						}
+						prompt := fmt.Sprintf("Install TomTom beta %s over %s? Stop sharing and keep the TomTom connected until it finishes.", offer.Version, offer.Current)
+						answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide(prompt))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
+						if answer != 6 {
+							return "TomTom update canceled.", nil
+						}
+						err = deviceUpdateFromRelease(ctx, conf, reportProgress, hubRequestContext, time.Second, "start-beta", "dev-"+offer.Version)
+						if err != nil {
+							return "", err
+						}
+						return "TomTom beta " + offer.Version + " installed.", nil
 					}
 					if effectiveConnectionMode(conf) == "hub" {
 						if err := deviceUpdateViaHub(context.Background(), conf, reportProgress); err != nil {
@@ -3375,7 +3409,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case 5, dashboardQuietPage, dashboardTimersPage:
 				height := 226
 				if pageIndex == 5 {
-					height = 300
+					height = 346
 				}
 				if pageIndex == dashboardQuietPage {
 					height = 340

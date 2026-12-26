@@ -639,11 +639,12 @@ type mirrorSession struct {
 }
 
 type Broker struct {
-	ctx         context.Context
-	mu          sync.Mutex
-	audioMu     sync.Mutex
-	audioActive bool
-	device      string
+	ctx            context.Context
+	mu             sync.Mutex
+	audioMu        sync.Mutex
+	audioActive    bool
+	deviceUpdating atomic.Bool
+	device         string
 	// Experimental transport, fixed at broker construction; nil uses Ethernet.
 	rawUSB             *rawUSBSession
 	rawUSBCommandPort  uint16
@@ -669,6 +670,10 @@ func (b *Broker) beginMirror(parent context.Context, override bool) (context.Con
 	defer timer.Stop()
 	for {
 		b.mirrorSessionMu.Lock()
+		if b.deviceUpdating.Load() {
+			b.mirrorSessionMu.Unlock()
+			return nil, nil, nil, errors.New("TomTom update in progress")
+		}
 		active := b.mirrorSession
 		if active == nil {
 			ctx, cancel := context.WithCancel(parent)
@@ -1050,6 +1055,43 @@ func newSettingsMux(token string, touch func()) *http.ServeMux {
 			if e = json.NewEncoder(w).Encode(releaseNotes); e != nil {
 				http.Error(w, "could not encode changelog", 500)
 			}
+		case "/tomtom-beta":
+			if r.Method != http.MethodPost {
+				http.Error(w, "POST required", 405)
+				return
+			}
+			var q struct {
+				Operation string `json:"operation"`
+				Version   string `json:"version,omitempty"`
+				ID        string `json:"id,omitempty"`
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 1024)
+			dec := json.NewDecoder(r.Body)
+			dec.DisallowUnknownFields()
+			if dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF {
+				http.Error(w, "Invalid update request", 400)
+				return
+			}
+			if q.Operation == "check-beta" {
+				offer, err := checkDeviceBetaViaHub(r.Context(), c)
+				if err != nil {
+					http.Error(w, err.Error(), 502)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(offer)
+				return
+			}
+			if (q.Operation != "start-beta" && q.Operation != "status") || q.ID == "" || (q.Operation == "start-beta" && !betaDeviceTag(q.Version)) {
+				http.Error(w, "Invalid beta update operation", 400)
+				return
+			}
+			result, err := hubRequestContext(r.Context(), c, "/api/device-update", q)
+			if err != nil {
+				http.Error(w, err.Error(), 502)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, result)
 		case "/update":
 			if r.Method != "POST" {
 				http.Error(w, "POST required", 405)

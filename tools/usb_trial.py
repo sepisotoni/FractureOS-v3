@@ -26,6 +26,8 @@ def main():
     parser.add_argument("vendor", type=usb_id)
     parser.add_argument("product", type=usb_id)
     parser.add_argument("--host", type=ipaddress.IPv4Address, default="192.168.101.115")
+    parser.add_argument("--arm-device-menu", action="store_true",
+                        help="Prepare the trial and wait for Start WinUSB trial in TomTom Settings")
     args = parser.parse_args()
     host = str(args.host)
     if not args.host.is_private or args.host.is_loopback:
@@ -42,6 +44,11 @@ def main():
             parser.error(
                 "Use the beta device app and stop audio and screen sharing first"
             )
+        menu_ready = status.get("usb_menu_supported", False) and device.checked(
+            "cat /mnt/sdcard/fracture-dev.enable 2>/dev/null || :"
+        ).strip() == "FRACTURE-DEV-V1"
+        if args.arm_device_menu and not menu_ready:
+            parser.error("Install the device build with Developer settings and add its card marker first")
         slot = device.checked("cat " + app + "/current").strip()
         if not re.fullmatch(r"v[0-9]+[.0-9a-zA-Z_-]*", slot):
             parser.error("Invalid release slot")
@@ -61,7 +68,13 @@ def main():
         print(
             "This briefly removes USB Ethernet. A failed restore can require a reset."
         )
-        if input("Type USB to switch for up to three minutes: ").strip() != "USB":
+        prompt = "Type USB to switch for up to three minutes"
+        if menu_ready and not args.arm_device_menu:
+            prompt += ", or MENU to start later from the TomTom"
+        choice = input(prompt + ": ").strip()
+        if choice == "MENU" and menu_ready:
+            args.arm_device_menu = True
+        elif choice != "USB":
             return
         stage = "/tmp/fracture-mux-" + secrets.token_hex(6)
         device.checked("mkdir -m 700 " + stage)
@@ -75,10 +88,15 @@ def main():
                 raise RuntimeError("Readback failed before USB switch")
         device.checked("chmod 700 " + stage + "/echo")
         # The launcher owns cleanup after Ethernet goes away.
+        wait_flag = " --wait-for-menu" if args.arm_device_menu else ""
         device.checked(
-            f"( trap '' HUP; /bin/sh {stage}/run.sh {stage} {args.vendor} {args.product} </dev/null >{stage}/startlog 2>&1 ) & echo $!"
+            f"( trap '' HUP; /bin/sh {stage}/run.sh {stage} {args.vendor} {args.product}{wait_flag} </dev/null >{stage}/startlog 2>&1 ) & echo $!"
         )
-        print("Switch scheduled in ten seconds. Device log", stage + "/log")
+        if args.arm_device_menu:
+            print("Select Settings → System → Developer → Start WinUSB trial on the TomTom within five minutes.")
+        else:
+            print("Switch scheduled in ten seconds.")
+        print("Device log", stage + "/log")
 
 
 if __name__ == "__main__":
