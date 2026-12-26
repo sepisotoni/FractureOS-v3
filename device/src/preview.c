@@ -16,7 +16,7 @@ static double preview_at(double age){return age>=100000?0:1000-age;}
  * in navigation.h via tests/preview_drift.sh. No navigation or device I/O. */
 static void preview_settings(void){
  static const char *labels[]={"Clock","Display","Apps & alerts","System"};
- static const int symbols[]={0,2,8,12};
+ static const int symbols[]={0,ICON_MONITOR,ICON_BELL,12};
  int i,scenery;
  struct tm clock;
  char value[16];

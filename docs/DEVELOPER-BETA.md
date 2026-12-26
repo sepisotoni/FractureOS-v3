@@ -70,3 +70,11 @@ Use a spare copy of the storage, mounted offline. Run **ONE v6 storage setup** o
 The wizard checks the hardware marker, offers the bundled version only when newer, asks for a new backup location outside the device and verifies the copies before activation. Existing FractureOS settings, device IP and previous application remain available. It cannot identify arbitrary older forks. Cancel if the detected installation is unexpected. If preparation fails, restore the original backup to the spare media before trying to boot. A successful readback does not establish physical boot or power-loss recovery. For a raw FAT image of an existing OpenTom installation, see PORTABLE-IMAGE.md.
 
 For a running FractureOS device use **Updates → Update TomTom** with the matching hub. The host and device are separate updates. The companion installer never automatically converts a stock TomTom.
+
+## Latest TomTom beta in the .6 development build
+
+Open **Updates → Latest TomTom beta…** in the Windows companion, or **System → Updates → Latest TomTom beta…** in the web dashboard. The button checks the running TomTom version and shows the published beta version. Cancel there to keep the current installation. If the TomTom already runs that version or a newer one, the check ends without downloading a package.
+
+Use direct USB Ethernet or a paired Linux or Windows hub with the new update handler. Stop screen and audio sharing before confirming. The connected host downloads the selected release, verifies its SHA-256, and runs the included TomTom application deployer with the selected version pinned. The deployer verifies the staged files and reports activation. The web dashboard can resume progress after reloading the same tab. The companion's normal app update channel stays separate.
+
+In the published .5 Windows companion, **Updates → Update TomTom** installs the device software matching .5. The latest-beta button is part of the development branch.

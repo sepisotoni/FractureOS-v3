@@ -1390,7 +1390,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				labelWide("Windows app updates verify downloads and reopen the app when ready.", 42, 261, 820)
 			}
 			button(272, "Update TomTom", 42, 322, 220)
-			labelWide("Install the TomTom software matching this Windows app. Keep your TomTom connected.", 42, 374, 820)
+			button(273, "Latest TomTom beta…", 42, 382, 244)
+			labelWide("Install a device beta over USB Ethernet, directly or through your hub.", 42, 425, 820)
 		}
 		syncViewport()
 		if sampleOnly {
@@ -2365,7 +2366,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 				}
 				async(func() (string, error) { return installUpdate(context.Background()) })
-			case 272:
+			case 272, 273:
 				if experimentalWinUSB(c) {
 					mu.Lock()
 					message = "Use USB Ethernet or your hub to update the TomTom."
@@ -2373,9 +2374,11 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					invalidate()
 					return 0
 				}
-				answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Install the TomTom software matching this Windows app? Keep the TomTom connected and leave FractureOS open until the update finishes."))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
-				if answer != 6 {
-					return 0
+				if id == 272 {
+					answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Install the TomTom software matching this Windows app? Keep the TomTom connected and leave FractureOS open until the update finishes."))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
+					if answer != 6 {
+						return 0
+					}
 				}
 				mu.Lock()
 				if busy {
@@ -2398,6 +2401,26 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					conf, err := readConfig()
 					if err != nil {
 						return "", err
+					}
+					if id == 273 {
+						ctx := context.Background()
+						offer, err := checkDeviceBetaViaHub(ctx, conf)
+						if err != nil {
+							return "", err
+						}
+						if !offer.Available {
+							return fmt.Sprintf("TomTom %s is up to date. Latest beta: %s.", offer.Current, offer.Version), nil
+						}
+						prompt := fmt.Sprintf("Install TomTom beta %s over %s? Stop sharing and keep the TomTom connected until it finishes.", offer.Version, offer.Current)
+						answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide(prompt))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
+						if answer != 6 {
+							return "TomTom update canceled.", nil
+						}
+						err = deviceUpdateFromRelease(ctx, conf, reportProgress, hubRequestContext, time.Second, "start-beta", "dev-"+offer.Version)
+						if err != nil {
+							return "", err
+						}
+						return "TomTom beta " + offer.Version + " installed.", nil
 					}
 					if effectiveConnectionMode(conf) == "hub" {
 						if err := deviceUpdateViaHub(context.Background(), conf, reportProgress); err != nil {
@@ -3375,7 +3398,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case 5, dashboardQuietPage, dashboardTimersPage:
 				height := 226
 				if pageIndex == 5 {
-					height = 300
+					height = 346
 				}
 				if pageIndex == dashboardQuietPage {
 					height = 340

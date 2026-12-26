@@ -79,6 +79,15 @@ int main(int argc,char **argv){
    selected=n-1;snprintf(name,sizeof name,"%s-scroll",names[i]);capture(argv[2],name);
   }
  }
+ /* Exercise the same row with both stopwatch actions and the second page
+  * of an enabled quiet-hours schedule. */
+ page_open(PAGE_WATCH);selected=0;choose();assert(watch_start);
+ capture(argv[2],"stopwatch-running");
+ choose();assert(!watch_start);page_back();assert(menu==PAGE_CLOCK_TOOLS);
+ cfg.quiet_mode=1;page_open(PAGE_QUIET);selected=0;
+ capture(argv[2],"quiet-hours-enabled");
+ event("tap");event("tap");event("tap");event("tap");assert(selected==4);
+ menu_anim_start=0;capture(argv[2],"quiet-hours-enabled-scroll");
  unlink(marker);assert(!developer_enabled());
  page_open(PAGE_SETTINGS_SYSTEM);assert(page_count()==3);
  puts("Developer marker, menu entry, start, stop and return passed");

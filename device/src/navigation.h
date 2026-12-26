@@ -10,45 +10,45 @@ typedef struct {const char *label; int symbol, page, action;} SettingsRow;
 typedef struct {const char *label; int symbol, page;} AppEntry;
 static const AppEntry app_entries[]={
  {"Home",9,PAGE_CLOCK},{"Clock",0,PAGE_CLOCK_TOOLS},
- {"Agenda",8,PAGE_AGENDA},{"Media",11,PAGE_MEDIA},
- {"Weather",6,PAGE_WEATHER},{"GPS",7,PAGE_GPS},
+ {"Agenda",ICON_CALENDAR,PAGE_AGENDA},{"Media",11,PAGE_MEDIA},
+ {"Weather",ICON_FORECAST,PAGE_WEATHER},{"GPS",ICON_PIN,PAGE_GPS},
  {"Settings",12,PAGE_SETTINGS}
 };
 
 static const SettingsRow *settings_rows(int page,int *count){
  static const SettingsRow root[]={
   {"Clock",0,PAGE_SETTINGS_CLOCK,SETTING_OPEN},
-  {"Display",2,PAGE_SETTINGS_DISPLAY,SETTING_OPEN},
-  {"Apps & alerts",8,PAGE_SETTINGS_ALERTS,SETTING_OPEN},
+  {"Display",ICON_MONITOR,PAGE_SETTINGS_DISPLAY,SETTING_OPEN},
+  {"Apps & alerts",ICON_BELL,PAGE_SETTINGS_ALERTS,SETTING_OPEN},
   {"System",12,PAGE_SETTINGS_SYSTEM,SETTING_OPEN}
  };
  static const SettingsRow clock[]={
   {"Clock mode",0,PAGE_MODES,SETTING_OPEN},
   {"Faces",0,PAGE_FACES,SETTING_PREVIEW},
   {"Clock format",0,0,SETTING_CLOCK_FORMAT},
-  {"Time zone",7,0,SETTING_OFFSET},
+  {"Time zone",ICON_GLOBE,0,SETTING_OFFSET},
   {"Hour only at :00",0,0,SETTING_HOUR_ONLY},
-  {"Quick presets",0,PAGE_PRESETS,SETTING_PREVIEW}
+  {"Quick presets",ICON_SLIDERS,PAGE_PRESETS,SETTING_PREVIEW}
  };
  static const SettingsRow display[]={
-  {"Wallpaper",2,PAGE_WALLPAPER,SETTING_OPEN},
+  {"Wallpaper",ICON_PICTURE,PAGE_WALLPAPER,SETTING_OPEN},
   {"Brightness",6,0,SETTING_BRIGHTNESS},
-  {"Themes",12,PAGE_THEMES,SETTING_PREVIEW},
+  {"Themes",ICON_PALETTE,PAGE_THEMES,SETTING_PREVIEW},
   {"Appearance",2,0,SETTING_APPEARANCE},
-  {"Wallpaper contrast",12,0,SETTING_CONTRAST},
-  {"Wallpaper style",2,PAGE_HUB_WALLPAPER,SETTING_OPEN}
+  {"Wallpaper contrast",ICON_CONTRAST,0,SETTING_CONTRAST},
+  {"Wallpaper style",ICON_SLIDERS,PAGE_HUB_WALLPAPER,SETTING_OPEN}
  };
  static const SettingsRow alerts[]={
   {"Quiet hours",2,PAGE_QUIET,SETTING_OPEN},
-  {"Notification time",8,0,SETTING_NOTICE_TIME},
-  {"Features",12,PAGE_FEATURES,SETTING_OPEN},
-  {"Hub settings",12,PAGE_HUB_AUDIO,SETTING_OPEN}
+  {"Notification time",ICON_BELL,0,SETTING_NOTICE_TIME},
+  {"Features",ICON_SLIDERS,PAGE_FEATURES,SETTING_OPEN},
+  {"Hub settings",ICON_SLIDERS,PAGE_HUB_AUDIO,SETTING_OPEN}
  };
  static const SettingsRow system[]={
-  {"Menu timeout",3,0,SETTING_MENU_TIMEOUT},
+  {"Menu timeout",ICON_HOURGLASS,0,SETTING_MENU_TIMEOUT},
   {"Hold indicator",6,0,SETTING_HOLD},
   {"Power",13,PAGE_POWER,SETTING_OPEN},
-  {"Developer",12,PAGE_DEVELOPER,SETTING_OPEN}
+  {"Developer",ICON_CODE,PAGE_DEVELOPER,SETTING_OPEN}
  };
  switch(page){
  case PAGE_SETTINGS:*count=sizeof root/sizeof root[0];return root;
@@ -365,31 +365,31 @@ static void page_label(int i,char *s,size_t cap,int *symbol){
   else snprintf(s,cap,"%s",row->label);
   return;
  }
- *symbol=9;switch(menu){
+ *symbol=ICON_BACK;switch(menu){
  case PAGE_APPS:v=app_entries[i].label;*symbol=app_entries[i].symbol;break;
- case PAGE_CLOCK_TOOLS:{static const char *labels[]={"Timer","Stopwatch","Alarm","Back"};static const int icons[]={3,5,8,9};v=labels[i];*symbol=icons[i];break;}
+ case PAGE_CLOCK_TOOLS:{static const char *labels[]={"Timer","Stopwatch","Alarm","Back"};static const int icons[]={ICON_HOURGLASS,5,8,ICON_BACK};v=labels[i];*symbol=icons[i];break;}
  case PAGE_QUICK:
   if(i==0){v="Brightness";*symbol=6;}
-  else if(i==1){v=cfg.muted?"Muted":notifications_muted()?"Quiet hours":"Mute";*symbol=8;}
+  else if(i==1){v=cfg.muted?"Muted":notifications_muted()?"Quiet hours":"Mute";*symbol=ICON_BELL;}
   else if(i==2){v=effective_profile()==2?"Bedside on":"Bedside";*symbol=2;}
   else{v="Settings";*symbol=12;}
   break;
- case PAGE_QUICK_MORE:{static const char *labels[]={"Theme","Weather","Agenda","Settings"};static const int icons[]={2,6,0,12};v=labels[i];*symbol=icons[i];break;}
+ case PAGE_QUICK_MORE:{static const char *labels[]={"Theme","Weather","Agenda","Settings"};static const int icons[]={ICON_PALETTE,ICON_FORECAST,ICON_CALENDAR,12};v=labels[i];*symbol=icons[i];break;}
  case PAGE_QUIET:
-  if(i==0){snprintf(s,cap,"Schedule / %s",cfg.quiet_mode?"on":"off");return;}
+  if(i==0){*symbol=ICON_CALENDAR;snprintf(s,cap,"Schedule / %s",cfg.quiet_mode?"on":"off");return;}
   if(!cfg.quiet_mode||i==5)break;
-  if(i==1){snprintf(s,cap,"Behavior / %s",cfg.quiet_mode==1?"mute":"bedside");return;}
-  if(i==2||i==3){int minute=i==2?cfg.quiet_start:cfg.quiet_end;snprintf(s,cap,"%s / %02d:%02d",i==2?"Start":"End",minute/60,minute%60);return;}
-  snprintf(s,cap,"Bedside brightness / %d",cfg.bedside_brightness);return;
- case PAGE_TIMER:{static const char *labels[]={"5 minutes","15 minutes","25 minutes","Custom duration","Cancel timer","Back"};v=labels[i];*symbol=3;break;}
- case PAGE_TIMER_CUSTOM:if(i<3){snprintf(s,cap,"%s   %02d",i==0?"Hours":i==1?"Minutes":"Seconds",custom_timer[i]);*symbol=3;return;}v="Start timer";*symbol=3;break;
- case PAGE_WATCH:v=i==0?(watch_start?"Pause":watch_elapsed?"Resume":"Start"):i==1?"Record lap":i==2?"Reset":"Back";*symbol=5;break;
- case PAGE_ALARM:{static const char *labels[]={"07:00 daily","08:00 daily","Custom time","Disable alarm","Back"};v=labels[i];*symbol=8;break;}
- case PAGE_ALARM_CUSTOM:if(i<2){snprintf(s,cap,"%s   %02d",i?"Minutes":"Hour",custom_alarm[i]);*symbol=8;return;}v="Save daily alarm";*symbol=8;break;
+  if(i==1){*symbol=cfg.quiet_mode==1?ICON_BELL:2;snprintf(s,cap,"Behavior / %s",cfg.quiet_mode==1?"mute":"bedside");return;}
+  if(i==2||i==3){int minute=i==2?cfg.quiet_start:cfg.quiet_end;*symbol=0;snprintf(s,cap,"%s / %02d:%02d",i==2?"Start":"End",minute/60,minute%60);return;}
+  *symbol=6;snprintf(s,cap,"Bedside brightness / %d",cfg.bedside_brightness);return;
+ case PAGE_TIMER:{static const char *labels[]={"5 minutes","15 minutes","25 minutes","Custom duration","Cancel timer","Back"};static const int icons[]={ICON_HOURGLASS,ICON_HOURGLASS,ICON_HOURGLASS,ICON_SLIDERS,ICON_CANCEL,ICON_BACK};v=labels[i];*symbol=icons[i];break;}
+ case PAGE_TIMER_CUSTOM:if(i<3){snprintf(s,cap,"%s   %02d",i==0?"Hours":i==1?"Minutes":"Seconds",custom_timer[i]);*symbol=ICON_HOURGLASS;return;}v="Start timer";*symbol=ICON_START;break;
+ case PAGE_WATCH:v=i==0?(watch_start?"Pause":watch_elapsed?"Resume":"Start"):i==1?"Record lap":i==2?"Reset":"Back";*symbol=i==0?(watch_start?ICON_PAUSE:ICON_START):i==1?ICON_FLAG:i==2?ICON_RESTART:ICON_BACK;break;
+ case PAGE_ALARM:{static const char *labels[]={"07:00 daily","08:00 daily","Custom time","Disable alarm","Back"};static const int icons[]={8,8,ICON_SLIDERS,ICON_CANCEL,ICON_BACK};v=labels[i];*symbol=icons[i];break;}
+ case PAGE_ALARM_CUSTOM:if(i<2){snprintf(s,cap,"%s   %02d",i?"Minutes":"Hour",custom_alarm[i]);*symbol=8;return;}v="Save daily alarm";*symbol=ICON_CHECK;break;
  case PAGE_HUB_WALLPAPER:case PAGE_HUB_AUDIO:{
   int field=menu==PAGE_HUB_AUDIO?HUB_LYRICS+i:i;
   int value=hub_pending&&hub_pending_field==field?hub_pending_value:hub_values[field];
-  *symbol=field==HUB_CHIME?8:field==HUB_LYRICS?11:2;
+  *symbol=field==HUB_CHIME?ICON_BELL:field==HUB_LYRICS?ICON_CAPTIONS:ICON_SLIDERS;
   if(!hub_settings_ready())snprintf(s,cap,"%s",hub_options[field].name);
   else if(hub_options[field].hi==1)snprintf(s,cap,"%s / %s",hub_options[field].name,value?"on":"off");
   else snprintf(s,cap,"%s / %d%%",hub_options[field].name,value);
@@ -398,18 +398,18 @@ static void page_label(int i,char *s,size_t cap,int *symbol){
  case PAGE_DEVELOPER:
   if(i==0){
    int phase=developer_usb_phase();
-   *symbol=12;
+   *symbol=ICON_USB;
    v=phase==USB_MENU_READY?"Start WinUSB trial":phase==USB_MENU_ACTIVE||phase==USB_MENU_STARTING?"Return to Ethernet":phase==USB_MENU_RESTORING?"Check restore status":phase==USB_MENU_RECOVERY?"Recovery instructions":"Prepare WinUSB on host";
   }
   break;
  case PAGE_WALLPAPER:*symbol=2;v=i==0?"PC wallpaper":i<=3?wallpaper_presets[i-1]:wallpaper_options[i-4].name;break;
  case PAGE_PRESETS:v=clock_presets[i].label;*symbol=0;break;
- case PAGE_FEATURES:snprintf(s,cap,"%s / %s",i==0?"Telemetry":i==1?"Weather":i==2?"Notifications":"Media",i==1?(cfg.weather==0?"off":cfg.weather==1?"unusual":"always"):(i==0?cfg.telemetry:i==2?cfg.notifications:cfg.media)?"on":"off");*symbol=i==0?1:i==1?6:i==2?8:11;return;
+ case PAGE_FEATURES:snprintf(s,cap,"%s / %s",i==0?"Telemetry":i==1?"Weather":i==2?"Notifications":"Media",i==1?(cfg.weather==0?"off":cfg.weather==1?"unusual":"always"):(i==0?cfg.telemetry:i==2?cfg.notifications:cfg.media)?"on":"off");*symbol=i==0?1:i==1?ICON_FORECAST:i==2?ICON_BELL:11;return;
  case PAGE_MODES:{static const char *labels[]={"Minimal","Desk","Bedside"};v=labels[i];*symbol=i;break;}
- case PAGE_POWER:v=i==0?"Suspend":i==1?"Restart":"Shut down";*symbol=13;break;
- case PAGE_CONFIRM:v=i==0?"Cancel":i==2?"Suspend instead":pending_power==1?"Suspend now":pending_power==2?"Restart now":"Shut down now";*symbol=i?13:9;break;
+ case PAGE_POWER:v=i==0?"Suspend":i==1?"Restart":"Shut down";*symbol=i==0?2:i==1?ICON_RESTART:13;break;
+ case PAGE_CONFIRM:v=i==0?"Cancel":i==2?"Suspend instead":pending_power==1?"Suspend now":pending_power==2?"Restart now":"Shut down now";*symbol=i==0?ICON_CANCEL:i==2||pending_power==1?2:pending_power==2?ICON_RESTART:13;break;
  case PAGE_MEDIA:v="Spotify";*symbol=SYM_SPOTIFY;break;
- case PAGE_MEDIA_MORE:v=i==0?"Lyrics / subtitles":i==1?"Audio output":"Back";*symbol=11;break;
+ case PAGE_MEDIA_MORE:v=i==0?"Lyrics / subtitles":i==1?"Audio output":"Back";*symbol=i==0?ICON_CAPTIONS:i==1?ICON_SPEAKER:ICON_BACK;break;
  default:break;}snprintf(s,cap,"%s",v);}
 static void weather_draw(void){char s[80],label[32],value[40];int i,start=(selected/4)*4;struct tm clock;uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted),accent=menu_accent();text(16,7,menu==PAGE_WEATHER_HOURS?"Hourly":menu==PAGE_WEATHER_DAYS?"7 days":"Weather",3,fg);localtime_now(&clock);clock_label(s,sizeof s,&clock);text(W-14-measured(s),13,s,1,muted);forecast_age(s,sizeof s);text_fit(16,43,s,288,1,muted);
  if(menu_backdrop_active())glass_rounded(8,65,W-16,148,12,menu_backdrop_panel(rgb(10,14,24)),160);
@@ -466,7 +466,7 @@ static void quick_settings_draw(void){
  char level[24];
  const char *titles[]={"Brightness","Alerts","Bedside","Settings"};
  const char *values[]={level, cfg.muted?"Muted":notifications_muted()?"Quiet hours":"On",bedside?"On":"Off","Device"};
- const int symbols[]={6,8,2,12};
+ const int symbols[]={6,ICON_BELL,2,12};
  if(bedside)snprintf(level,sizeof level,"%d%%  bedside",cfg.bedside_brightness);
  else if(cfg.dynamic_brightness&&horizon_enabled())snprintf(level,sizeof level,"Auto %d%%",cfg.brightness);
  else snprintf(level,sizeof level,"%d%%",cfg.brightness);

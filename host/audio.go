@@ -321,7 +321,7 @@ func (b *Broker) openAudioSink(ctx context.Context, token string) (io.WriteClose
 func (b *Broker) audioTryBusy() bool {
 	b.audioMu.Lock()
 	defer b.audioMu.Unlock()
-	if b.audioActive {
+	if b.audioActive || b.deviceUpdating.Load() {
 		return false
 	}
 	b.audioActive = true

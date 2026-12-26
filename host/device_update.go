@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -21,9 +22,10 @@ type deviceUpdateStatus struct {
 }
 
 type deviceUpdateManager struct {
-	mu     sync.Mutex
-	status deviceUpdateStatus
-	run    func(io.Writer) error
+	mu        sync.Mutex
+	status    deviceUpdateStatus
+	run       func(io.Writer, string) error
+	checkBeta func(context.Context) (updateOffer, error)
 }
 
 func (m *deviceUpdateManager) snapshot() deviceUpdateStatus {
@@ -32,7 +34,7 @@ func (m *deviceUpdateManager) snapshot() deviceUpdateStatus {
 	return m.status
 }
 
-func (m *deviceUpdateManager) start(id string) (deviceUpdateStatus, error) {
+func (m *deviceUpdateManager) start(id, tag string) (deviceUpdateStatus, error) {
 	if id == "" {
 		var err error
 		id, err = randomToken()
@@ -61,7 +63,7 @@ func (m *deviceUpdateManager) start(id string) (deviceUpdateStatus, error) {
 			m.status.Step = step
 			m.mu.Unlock()
 		}}
-		err := m.run(output)
+		err := m.run(output, tag)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.status.Running = false
@@ -116,13 +118,29 @@ func (m *deviceUpdateManager) handler(token string) http.HandlerFunc {
 		}
 		var status deviceUpdateStatus
 		switch q.Operation {
-		case "start":
-			if q.Version != version {
+		case "check-beta":
+			offer, err := m.checkBeta(r.Context())
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(offer)
+			return
+		case "start", "start-beta":
+			tag := ""
+			if q.Operation == "start-beta" {
+				tag = q.Version
+				if !betaDeviceTag(tag) {
+					http.Error(w, "Invalid TomTom beta", http.StatusBadRequest)
+					return
+				}
+			} else if q.Version != version {
 				http.Error(w, fmt.Sprintf("Update the hub to version %s before updating the TomTom", q.Version), http.StatusConflict)
 				return
 			}
 			var err error
-			status, err = m.start(q.ID)
+			status, err = m.start(q.ID, tag)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
@@ -143,13 +161,28 @@ func (m *deviceUpdateManager) handler(token string) http.HandlerFunc {
 }
 
 func registerDeviceUpdate(mux *http.ServeMux, b *Broker, token string) {
-	m := &deviceUpdateManager{run: func(output io.Writer) error {
+	m := &deviceUpdateManager{checkBeta: func(ctx context.Context) (updateOffer, error) {
+		if b.rawUSB != nil {
+			return updateOffer{}, fmt.Errorf("Use USB Ethernet to update the TomTom")
+		}
+		raw, err := b.call("status")
+		if err != nil {
+			return updateOffer{}, fmt.Errorf("Connect the TomTom over USB Ethernet: %w", err)
+		}
+		var device struct{ Version string }
+		if err = json.Unmarshal([]byte(raw), &device); err != nil {
+			return updateOffer{}, fmt.Errorf("Could not read the installed TomTom version")
+		}
+		return latestDeviceBeta(ctx, device.Version)
+	}, run: func(output io.Writer, tag string) error {
 		// Exclude other device commands while the deployer changes the slot.
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if b.rawUSB != nil {
 			return fmt.Errorf("TomTom updates over experimental raw USB are not available yet; use the Linux hub")
 		}
+		b.deviceUpdating.Store(true)
+		defer b.deviceUpdating.Store(false)
 		b.audioMu.Lock()
 		audioActive := b.audioActive
 		b.audioMu.Unlock()
@@ -160,6 +193,9 @@ func registerDeviceUpdate(mux *http.ServeMux, b *Broker, token string) {
 			return fmt.Errorf("Stop audio and screen sharing before updating")
 		}
 		defer func() { b.cachedAt = time.Time{} }()
+		if tag != "" {
+			return installDeviceBeta(context.Background(), b.device, tag, output)
+		}
 		return platformDeviceUpdate(b.device, output)
 	}}
 	mux.HandleFunc("/api/device-update", m.handler(token))
