@@ -9,11 +9,16 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 )
 
 const (
-	rawUSBMaxStreams = 8
-	rawUSBWindow     = 8192
+	rawUSBMaxStreams = 8 // slots in the TomTom multiplexer; extra opens wait
+	// Stream IDs are odd 16-bit numbers. Past rawUSBRecycleID they are
+	// renumbered at the first idle moment, long before they can run out.
+	rawUSBRecycleID   = 32768
+	rawUSBMaxStreamID = 65535
+	rawUSBWindow      = 8192
 )
 
 // rawUSBSession is an experimental, bounded client-side multiplexer. It has
@@ -29,10 +34,20 @@ type rawUSBSession struct {
 	mu         sync.Mutex
 	streams    map[uint16]*rawUSBStream
 	nextID     uint32
+	freed      chan struct{} // closed and replaced whenever a stream slot frees
 	err        error
 	resetting  bool
 	resetNonce [4]byte
 	resetDone  chan struct{}
+}
+
+// rawUSBRejected is the device's reason for refusing a stream.
+type rawUSBRejected byte
+
+const rawUSBDeviceBusy rawUSBRejected = 2
+
+func (r rawUSBRejected) Error() string {
+	return fmt.Sprintf("TomTom rejected USB stream (code %d)", byte(r))
 }
 
 type rawUSBStream struct {
@@ -57,7 +72,7 @@ func newRawUSBSession(link io.ReadWriteCloser) *rawUSBSession {
 func newRawUSBSessionState(link io.ReadWriteCloser, nonce *[4]byte) *rawUSBSession {
 	s := &rawUSBSession{link: link, writer: rawUSBPacketWriter{endpoint: link},
 		sendLock: make(chan struct{}, 1), openLock: make(chan struct{}, 1), heartbeat: make(chan struct{}, 1), done: make(chan struct{}),
-		streams: make(map[uint16]*rawUSBStream), nextID: 1}
+		streams: make(map[uint16]*rawUSBStream), nextID: 1, freed: make(chan struct{})}
 	if nonce != nil {
 		s.resetting = true
 		s.resetNonce = *nonce
@@ -200,22 +215,102 @@ func (s *rawUSBSession) Open(ctx context.Context, port uint16) (*rawUSBStream, e
 	case <-s.openLock:
 	}
 	defer func() { s.openLock <- struct{}{} }()
-	s.mu.Lock()
-	if s.err != nil {
-		err := s.err
+	for {
+		stream, err := s.openReserved(ctx, port)
+		var rejected rawUSBRejected
+		if !errors.As(err, &rejected) || rejected != rawUSBDeviceBusy {
+			return stream, err
+		}
+		// The device frees a slot slightly after our CLOSE reaches it.
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("TomTom USB link is busy: %w", ctx.Err())
+		case <-s.done:
+			return nil, io.ErrClosedPipe
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+// reserve waits for a free slot and returns a stream with an unused ID.
+// The caller holds openLock.
+func (s *rawUSBSession) reserve(ctx context.Context) (*rawUSBStream, error) {
+	for {
+		s.mu.Lock()
+		if s.err != nil {
+			err := s.err
+			s.mu.Unlock()
+			return nil, err
+		}
+		if len(s.streams) == 0 && s.nextID >= rawUSBRecycleID {
+			s.mu.Unlock()
+			if err := s.recycleIDs(ctx); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if s.nextID > rawUSBMaxStreamID {
+			// A long-lived stream prevented an idle renumber. Replace the
+			// session; the hub supervisor reconnects by itself.
+			s.mu.Unlock()
+			err := errors.New("TomTom USB link is restarting to renumber its streams")
+			s.shutdown(err)
+			return nil, err
+		}
+		if len(s.streams) < rawUSBMaxStreams {
+			stream := &rawUSBStream{session: s, id: uint16(s.nextID), notify: make(chan struct{}), wireGate: make(chan struct{}, 1), buffer: make([]byte, 0, rawUSBWindow)}
+			stream.wireGate <- struct{}{}
+			s.streams[stream.id] = stream
+			s.nextID += 2
+			s.mu.Unlock()
+			return stream, nil
+		}
+		freed := s.freed
 		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("TomTom USB link is busy: %w", ctx.Err())
+		case <-s.done:
+			return nil, io.ErrClosedPipe
+		case <-freed:
+		}
+	}
+}
+
+// recycleIDs restarts stream numbering with the in-band RESET the device
+// already supports. Only call with no streams registered and openLock held.
+func (s *rawUSBSession) recycleIDs(ctx context.Context) error {
+	var nonce [4]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	s.mu.Lock()
+	s.resetting, s.resetNonce, s.resetDone = true, nonce, done
+	s.mu.Unlock()
+	if err := s.sendFrame(ctx, rawUSBFrame{Kind: rawUSBReset, Payload: nonce[:]}); err != nil {
+		return err
+	}
+	select {
+	case <-done:
+		s.mu.Lock()
+		s.nextID = 1
+		s.mu.Unlock()
+		return nil
+	case <-ctx.Done():
+		s.shutdown(ctx.Err())
+		return ctx.Err()
+	case <-s.done:
+		return io.ErrClosedPipe
+	}
+}
+
+func (s *rawUSBSession) openReserved(ctx context.Context, port uint16) (*rawUSBStream, error) {
+	stream, err := s.reserve(ctx)
+	if err != nil {
 		return nil, err
 	}
-	if len(s.streams) >= rawUSBMaxStreams || s.nextID > 65535 {
-		s.mu.Unlock()
-		return nil, errors.New("raw USB stream limit reached; reconnect to start a new session")
-	}
-	id := uint16(s.nextID)
-	s.nextID += 2
-	stream := &rawUSBStream{session: s, id: id, notify: make(chan struct{}), wireGate: make(chan struct{}, 1), buffer: make([]byte, 0, rawUSBWindow)}
-	stream.wireGate <- struct{}{}
-	s.streams[id] = stream
-	s.mu.Unlock()
+	id := stream.id
 	var payload [2]byte
 	binary.LittleEndian.PutUint16(payload[:], port)
 	if err := s.sendFrame(ctx, rawUSBFrame{Kind: rawUSBOpen, Stream: id, Payload: payload[:]}); err != nil {
@@ -319,7 +414,11 @@ func (s *rawUSBStream) signal() {
 
 func (s *rawUSBStream) forget() {
 	s.session.mu.Lock()
-	delete(s.session.streams, s.id)
+	if s.session.streams[s.id] == s {
+		delete(s.session.streams, s.id)
+		close(s.session.freed)
+		s.session.freed = make(chan struct{})
+	}
 	s.session.mu.Unlock()
 }
 
@@ -366,7 +465,7 @@ func (s *rawUSBStream) receiveFrame(frame rawUSBFrame) error {
 		}
 		s.remote = true
 	case rawUSBError:
-		s.err = fmt.Errorf("TomTom rejected USB stream (code %d)", frame.Payload[0])
+		s.err = rawUSBRejected(frame.Payload[0])
 	default:
 		return errors.New("unexpected raw USB stream frame")
 	}
@@ -543,7 +642,7 @@ func (s *rawUSBStream) Close(ctx context.Context) error {
 	s.closed = true
 	s.signal()
 	s.mu.Unlock()
-	s.forget()
+	defer s.forget() // after CLOSE is on the wire, so a renumber cannot overtake it
 	if err := s.acquireWire(ctx); err != nil {
 		s.session.shutdown(err)
 		return err
