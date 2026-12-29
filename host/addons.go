@@ -114,12 +114,21 @@ func loadAddons(dir string) (map[string]installedAddon, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > 256*1024 || json.Unmarshal(data, &state) != nil || state == nil || len(state) > 100 {
-		return nil, errors.New("the installed add-ons file is invalid")
+	// One bad entry (a newer version's add-on, a half-written file) must not
+	// lock the whole library. Keep what is valid and set the original aside.
+	damaged := len(data) > 256*1024 || json.Unmarshal(data, &state) != nil || state == nil || len(state) > 100
+	if damaged {
+		state = map[string]installedAddon{}
 	}
 	for id, item := range state {
 		if id != item.Package.ID || item.Package.validate() != nil {
-			return nil, errors.New("the installed add-ons file contains invalid data")
+			delete(state, id)
+			damaged = true
+		}
+	}
+	if damaged {
+		if err := os.WriteFile(filepath.Join(dir, "addons.json.bad"), data, 0600); err != nil {
+			return nil, errors.New("the installed add-ons file is invalid and could not be backed up")
 		}
 	}
 	return state, nil

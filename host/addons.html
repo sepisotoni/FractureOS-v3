@@ -71,6 +71,7 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);bo
 .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 13px}
 .tools a{color:var(--accent);font-size:14px;margin-left:auto}
 .card{min-height:147px}
+.card-bottom button,.tabs button{white-space:nowrap}
 .card p{color:var(--muted)}
 .badges{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:4px}
 .tag{display:inline-block;padding:2px 6px;border:1px solid #484e5a;border-radius:5px;font-size:12px;color:var(--muted)}
@@ -208,7 +209,9 @@ async function request(path, operation) {
     init.headers['Content-Type']='application/json';
     init.body=JSON.stringify(operation);
   }
-  const response=await fetch('/addons/'+path, init);
+  let response;
+  try { response=await fetch('/addons/'+path, init); }
+  catch { throw Error('FractureOS on this PC is not answering. Open Add-ons again from the app.'); }
   if (response.status===401) throw Error('This session expired. Open Add-ons again from the Windows app.');
   if (!response.ok) throw Error(await response.text());
   return response;
@@ -332,6 +335,8 @@ el('example-button').onclick=async ()=>{
   } else {
     try {library=await (await request('api')).json();}
     catch(error) {status(error.message,true);}
+    // The local settings server exits after 5 idle minutes; an open page is not idle.
+    setInterval(()=>request('api').catch(error=>status(error.message,true)),60_000);
   }
   render();
 })();
