@@ -652,16 +652,30 @@ static void inputs(double now){struct input_event e;ssize_t n;
  if(tap_due&&now>=tap_due){tap_due=0;event("tap");}
  power_poll(now);
  if(power_due&&now>=power_due){power_due=0;event("power");}}
+/* Startup breadcrumbs on the card, plus a watchdog. Console output is lost at
+ * boot, so without these a unit stuck on the logo leaves no evidence. If no
+ * screen is drawn in time SIGALRM ends the process and boot.sh retries. */
+#define BOOT_WATCHDOG_SECONDS 25 /* under boot.sh's 30 s "healthy run" mark */
+static int boot_watching;
+static void boot_stage(const char *stage){
+ char path[640],old[650];const char *slash=strrchr(config_path,'/');struct stat info;FILE *f;
+ snprintf(path,sizeof path,"%.*s/boot.log",slash?(int)(slash-config_path):1,slash?config_path:".");
+ if(!stat(path,&info)&&info.st_size>8192){snprintf(old,sizeof old,"%s.old",path);rename(path,old);}
+ if(!(f=fopen(path,"a")))return;
+ fprintf(f,"%ld pid=%ld %s %s\n",(long)time(NULL),(long)getpid(),FRACTURE_VERSION,stage);
+ fflush(f);fsync(fileno(f));fclose(f);
+}
+static void boot_ready(void){if(!boot_watching)return;alarm(0);boot_watching=0;boot_stage("ready");}
 static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];double start=mono(),last_tick=-1,backlight_due=0;int count,client,last_bedside=-1,last_mute=-1,last_horizon_frame=-1;char line[CONTROL_LINE_SIZE],reply[20000];FILE *pid;struct tm t;
  lockfd=open("/tmp/fracture-v3.lock",O_CREAT|O_RDWR,0600);if(lockfd<0||flock(lockfd,LOCK_EX|LOCK_NB)){fprintf(stderr,"Already running\n");return 1;}
- if(framebuffer()){perror("framebuffer");return 1;}listener=socket(AF_UNIX,SOCK_STREAM,0);if(listener<0)return 1;memset(&addr,0,sizeof addr);addr.sun_family=AF_UNIX;strcpy(addr.sun_path,SOCK);unlink(SOCK);umask(077);
- if(bind(listener,(struct sockaddr*)&addr,sizeof addr)||listen(listener,4)){perror("control socket");return 1;}
+ if(framebuffer()){perror("framebuffer");boot_stage("FAILED to open screen");return 1;}boot_stage("screen open");listener=socket(AF_UNIX,SOCK_STREAM,0);if(listener<0)return 1;memset(&addr,0,sizeof addr);addr.sun_family=AF_UNIX;strcpy(addr.sun_path,SOCK);unlink(SOCK);umask(077);
+ if(bind(listener,(struct sockaddr*)&addr,sizeof addr)||listen(listener,4)){perror("control socket");boot_stage("FAILED to open control socket");return 1;}
  input=open("/dev/input/event0",O_RDONLY|O_NONBLOCK);
 #ifdef __arm__
  gpio=open("/dev/hwstatus",O_RDONLY|O_NONBLOCK);if(gpio>=0){GPIO_BUTTON_EVENT b;if(!ioctl(gpio,IOR_BUTTON_EVENT,&b))last_button=b.sequence;}
  light=open("/dev/pwm",O_RDONLY|O_NONBLOCK);if(light>=0)old_light=ioctl(light,IOR_BACKLIGHT_CURRENT,0);
 #endif
- power_open();brightness();signal(SIGTERM,stop);signal(SIGINT,stop);signal(SIGPIPE,SIG_IGN);pid=fopen("/tmp/fracture-v3.pid","w");if(pid){fprintf(pid,"%ld\n",(long)getpid());fclose(pid);}
+ power_open();brightness();boot_stage("hardware open");signal(SIGTERM,stop);signal(SIGINT,stop);signal(SIGPIPE,SIG_IGN);pid=fopen("/tmp/fracture-v3.pid","w");if(pid){fprintf(pid,"%ld\n",(long)getpid());fclose(pid);}
  fprintf(stderr,"FractureOS %s running\n",FRACTURE_VERSION);
  if(access("/tmp/fracture-started",F_OK)){int marker=open("/tmp/fracture-started",O_WRONLY|O_CREAT,0600);if(marker>=0)close(marker);startup_at=mono();}
  while(running){double now=mono();int wait_ms=50,scene_moving=0;if(seconds>0&&now-start>=seconds)break;inputs(now);menu_timeout_tick(now);if(link_at&&now-link_at>=15){link_at=0;dirty=1;}if(weather_at&&now-weather_at>=1800){weather_at=0;dirty=1;}if(stats_at&&now-stats_at>=7){stats_at=0;dirty=1;}if(notice_until&&now>=notice_until){notice_clear();dirty=1;}if(media_at&&now-media_at>=20){media_at=0;media_release_art();lyrics_reset("Windows media is offline");dirty=1;}if(menu_anim_start){dirty=1;if(now-menu_anim_start>=0.18)menu_anim_start=0;}
@@ -696,7 +710,7 @@ static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];do
  if(hub_pending||hub_state_at)hub_settings_tick(now);
  if(menu==PAGE_LYRICS&&lyrics_sync())dirty=1;
  if(startup_at){double elapsed=now-startup_at;if(elapsed>=1.4||menu||touch_down||power_down||mirror_frame){startup_at=0;dirty=1;}else if((int)(elapsed*12)!=startup_frame){startup_frame=(int)(elapsed*12);startup_draw(elapsed);present();dirty=0;}}
- if(dirty&&!startup_at){render();present();dirty=0;if(mapped)mirror_presented();}
+ if(dirty&&!startup_at){render();present();dirty=0;if(mapped)mirror_presented();boot_ready();}
  /* Sleep only to the next animation boundary, accounting for render time.
   * Keep the 50 ms idle input ceiling and wake immediately for socket I/O. */
  if(scene_moving){
@@ -728,6 +742,7 @@ int main(int argc,char **argv){int i,seconds=0;char asset_directory[640];const c
  if(slash){snprintf(asset_directory,sizeof asset_directory,"%.*s/faces",(int)(slash-argv[0]),argv[0]);assets_path=asset_directory;}
  if(argc>1&&!strcmp(argv[1],"ctl")){alarm(5);return control(argc-2,argv+2);}
  for(i=1;i<argc;i++){if(!strcmp(argv[i],"--version")){puts(FRACTURE_VERSION);return 0;}else if(!strcmp(argv[i],"--config")&&i+1<argc)config_path=argv[++i];else if(!strcmp(argv[i],"--assets")&&i+1<argc)assets_path=argv[++i];else if(!strcmp(argv[i],"--seconds")&&i+1<argc)seconds=atoi(argv[++i]);else if(!strcmp(argv[i],"--preview")&&i+1<argc)preview=argv[++i];else if(!strcmp(argv[i],"--snapshot")&&i+1<argc)snapshot=argv[++i];else if(!strcmp(argv[i],"--at")&&i+1<argc)wall_override=(time_t)atol(argv[++i]);else{fprintf(stderr,"Unknown argument\n");return 2;}}
- load();theme_load();face_load();ui_font_load();wallpaper_load();forecast_header();if(preview){render();return ppm(preview)?1:0;}if(snapshot){int y;if(framebuffer())return 1;for(y=0;y<H;y++)memcpy(pixels+y*W,mapped+(y+var.yoffset)*fix.line_length+var.xoffset*2,W*2);return ppm(snapshot)?1:0;}return daemon_run(seconds);}
+ if(!preview&&!snapshot){signal(SIGALRM,SIG_DFL);alarm(BOOT_WATCHDOG_SECONDS);boot_watching=1;boot_stage("start");}
+ load();theme_load();face_load();ui_font_load();wallpaper_load();forecast_header();if(boot_watching)boot_stage("files loaded");if(preview){render();return ppm(preview)?1:0;}if(snapshot){int y;if(framebuffer())return 1;for(y=0;y<H;y++)memcpy(pixels+y*W,mapped+(y+var.yoffset)*fix.line_length+var.xoffset*2,W*2);return ppm(snapshot)?1:0;}return daemon_run(seconds);}
 
 #endif /* FRACTURE_RENDER_ONLY */

@@ -42,6 +42,8 @@ while test ! -f "$root/disabled"; do
     fi
     started=$(date +%s)
     "$executable" --assets "$root/releases/$version/faces" --config "$root/settings.cfg"
+    status=$?
+    test "$status" = 0 || echo "$(date +%s) boot.sh $version exited with status $status" >> "$root/boot.log"
     ended=$(date +%s)
     # An updater can select another slot while this process is exiting. Do
     # not roll that newly selected slot back for the old process's failure.
@@ -58,4 +60,5 @@ while test ! -f "$root/disabled"; do
     sleep 1
 done
 echo 'FractureOS stopped: returning to preserved OpenTom environment' >&2
+echo "$(date +%s) boot.sh gave up, starting stock-start.sh" >> "$root/boot.log"
 exec /bin/sh "$root/stock-start.sh"
