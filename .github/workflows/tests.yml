@@ -23,6 +23,8 @@ jobs:
           GOOS=windows go vet -mod=readonly ./...
       - name: Go tests with race detector
         run: go test -mod=readonly -race ./...
+      - name: Python test dependency
+        run: sudo apt-get update && sudo apt-get install -y python3-pil
       - name: Python tests
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Extension tests
