@@ -275,13 +275,20 @@ static void choose(void){
   if(phase==USB_MENU_READY){
    if(mirror_frame||audio_pid>0)info_text="Stop screen and audio sharing first";
    else if(developer_usb_request("start"))break;
-   else info_text="Trial preparation expired";
+   else info_text="WinUSB preparation expired";
   }else if(phase==USB_MENU_STARTING||phase==USB_MENU_ACTIVE){
    if(developer_usb_request("stop"))break;
    info_text="USB Ethernet is returning";
   }else if(phase==USB_MENU_RESTORING)info_text="USB Ethernet is returning";
   else if(phase==USB_MENU_RECOVERY)info_text="Restart the TomTom to restore Ethernet";
-  else info_text="Prepare a WinUSB trial from the host";
+  else{
+   char kit[768];
+   if(developer_usb_pid>0)break;
+   if(!developer_usb_kit(kit,sizeof kit))info_text="Install the Developer USB kit first";
+   else if(mirror_frame||audio_pid>0)info_text="Stop screen and audio sharing first";
+   else if(developer_usb_launch())break;
+   else info_text="Could not start WinUSB. Try again";
+  }
   page_open(PAGE_INFO);
   break;
  }
@@ -399,7 +406,8 @@ static void page_label(int i,char *s,size_t cap,int *symbol){
   if(i==0){
    int phase=developer_usb_phase();
    *symbol=ICON_USB;
-   v=phase==USB_MENU_READY?"Start WinUSB trial":phase==USB_MENU_ACTIVE||phase==USB_MENU_STARTING?"Return to Ethernet":phase==USB_MENU_RESTORING?"Check restore status":phase==USB_MENU_RECOVERY?"Recovery instructions":"Prepare WinUSB on host";
+   char kit[768];
+   v=phase==USB_MENU_READY?"Start WinUSB":phase==USB_MENU_ACTIVE||phase==USB_MENU_STARTING?"Return to Ethernet":phase==USB_MENU_RESTORING?"Check restore status":phase==USB_MENU_RECOVERY?"Recovery instructions":developer_usb_pid>0||developer_usb_kit(kit,sizeof kit)?"Switch to WinUSB":"WinUSB setup";
   }
   break;
  case PAGE_WALLPAPER:*symbol=2;v=i==0?"PC wallpaper":i<=3?wallpaper_presets[i-1]:wallpaper_options[i-4].name;break;
@@ -602,11 +610,13 @@ static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4
  else if(menu==PAGE_ALARM)text(20,43,"Daily / silent visual alerts",1,muted);
  else if(menu==PAGE_DEVELOPER){
   int phase=developer_usb_phase();
-  const char *message=phase==USB_MENU_READY?"WinUSB ready / 3-minute trial":
-   phase==USB_MENU_STARTING?"Switching from USB Ethernet":
-   phase==USB_MENU_ACTIVE?"WinUSB active / returns automatically":
+  const char *message=phase==USB_MENU_READY?"WinUSB ready to start":
+   phase==USB_MENU_ACTIVE?"WinUSB active":
    phase==USB_MENU_RESTORING?"Restoring the Ethernet connection":
-   phase==USB_MENU_RECOVERY?"Ethernet recovery needs a restart":"USB Ethernet / no trial ready";
+   phase==USB_MENU_RECOVERY?"Ethernet recovery needs a restart":
+   phase==USB_MENU_STARTING?"Switching from USB Ethernet":
+   developer_usb_pid>0?"Starting WinUSB":
+   developer_usb_failed?"Could not start / USB Ethernet":"USB Ethernet";
   text_fit(20,43,message,280,1,fg);
  }
  else if(menu==PAGE_MEDIA)text(20,43,"Controls your connected Spotify player",1,muted);

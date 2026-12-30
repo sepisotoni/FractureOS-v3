@@ -683,6 +683,7 @@ static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];do
  localtime_now(&t);
  {int scheduled=quiet_schedule_active(&t),bedside=cfg.profile==2||(scheduled&&cfg.quiet_mode==2),muted=cfg.muted||bedside||scheduled;
  reap_child(&chime_pid);
+ developer_usb_reap();
  if(bedside!=last_bedside){brightness();dirty=1;last_bedside=bedside;}
  if(muted!=last_mute){if(muted)notice_clear();dirty=1;last_mute=muted;}}
  if(cfg.dynamic_brightness&&now>=backlight_due){
