@@ -212,7 +212,7 @@ static void gps_shutdown(void){
 }
 static void gps_draw(void){
  char value[64];
- uint16_t fg=theme_color(theme.foreground),muted=theme_color(theme.muted);
+ uint16_t fg=theme_color(theme.foreground),muted=theme_muted();
  int age=gps_fix.at?(int)(mono()-gps_fix.at):-1;
  center(20,"GPS",3,fg);
  if(age<0)center(97,gps_status,1,muted);

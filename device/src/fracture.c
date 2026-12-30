@@ -272,6 +272,12 @@ static void load(void){char line[128],key[40];int n;FILE *f=fopen(config_path,"r
  else if(!strcmp(key,"last_alarm_day"))cfg.last_alarm_day=n;}}
  fclose(f);if(cfg.quiet_mode)cfg.quiet_action=cfg.quiet_mode;}
 #include "symbols.h"
+/* Secondary text: theme files keep their muted colour, drawn a third of the way
+ * toward the foreground so hints and unselected rows stay readable. */
+static uint16_t theme_muted(void){
+ uint16_t a=theme_color(theme.muted),b=theme_color(theme.foreground);
+ return (uint16_t)(((((a>>11)*2+(b>>11))/3)<<11)|(((((a>>5)&63)*2+((b>>5)&63))/3)<<5)|(((a&31)*2+(b&31))/3));
+}
 #include "dashboard.h"
 #include "weather.h"
 #include "media.h"
@@ -340,7 +346,7 @@ static void render(void){char s[64];int height,horizon_face=!alert&&horizon_enab
  if(mirror_frame&&!alert){mirror_draw();power_draw();return;}
 #endif
  if(horizon_face&&t.tm_year>=120&&!menu){horizon_draw(&t,phase,epoch);power_draw();return;}
- bg=theme_color(theme.background);fg=theme_color(theme.foreground);muted=theme_color(theme.muted);accent=theme_color(theme.accent);
+ bg=theme_color(theme.background);fg=theme_color(theme.foreground);muted=theme_muted();accent=theme_color(theme.accent);
 #ifndef FRACTURE_RENDER_ONLY
  if(horizon_face&&t.tm_year>=120&&horizon_menu_uses_scene())
   horizon_menu_active=horizon_menu_frame(bg,epoch,phase);

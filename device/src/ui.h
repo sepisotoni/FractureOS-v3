@@ -40,6 +40,8 @@ static void ui_text(int x,int y,const char *s,int scale,uint16_t color){
     uint16_t dst;
     /* Repeating a sample along a one-pixel axis gives the same average. */
     alpha>>=2;
+    /* Lift edge coverage: thin strokes otherwise vanish on this panel. */
+    alpha=255-(255-alpha)*(255-alpha)/255;
     if((unsigned int)dx>=W||!alpha)continue;
     if(alpha==255){pixels[dy*W+dx]=color;continue;}
     inv=255-alpha;

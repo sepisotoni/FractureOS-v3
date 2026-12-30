@@ -23,7 +23,7 @@ static void preview_settings(void){
  uint16_t fg,muted,accent,bg,surface,panel;
  localtime_now(&clock);
  appearance_apply(clock.tm_hour);
- fg=theme_color(theme.foreground);muted=theme_color(theme.muted);
+ fg=theme_color(theme.foreground);muted=theme_muted();
  accent=theme_color(theme.accent);bg=theme_color(theme.background);
  surface=theme_color(theme.surface);
  scenery=horizon_enabled()&&wallpaper;
