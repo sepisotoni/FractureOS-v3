@@ -35,7 +35,7 @@ At handoff, Go formatting, vet, race suite and four cross-builds passed; 59 Pyth
 - [x] Install the early FractureOS startup logo on the owner's TomTom. After a hardware reset, the owner observed the Fracture logo and a flash readback matched the intended logo and version changes. See [boot investigation](docs/BOOT-CHAIN.md).
 - [ ] Establish independent bootloader recovery and verify a full power-off cold boot. The older SD `system` file alone is not a verified rollback method.
 - [ ] Design and test a portable install image against a spare card or equivalent recovery media. Specify partition layout, licensed contents, device compatibility, settings migration, integrity checks and recovery; distinguish this from the existing application installer. A [private image builder](docs/PORTABLE-IMAGE.md) passes FAT16 fixtures and a FAT32 check with a local OpenTom base. Physical boot and recovery remain open.
-- [ ] Verify the archived kernel source, local patch, configuration and kernel image in `vendor/tomtom-kernel` with a reproducible build before treating them as a replacement. The full `ttsystem` remains private and is not included in the repository.
+- [ ] Verify the archived kernel source, local patch, configuration and kernel image in `third_party/tomtom-kernel` with a reproducible build before treating them as a replacement. The full `ttsystem` remains private and is not included in the repository.
 
 ## R — Initial deployable release (bounded subset of the roadmap)
 

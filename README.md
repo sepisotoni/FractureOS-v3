@@ -178,7 +178,7 @@ fracture config set connection_mode direct
 - [USB experiments](drivers/usb/README.md) and [protocol](drivers/usb/PROTOCOL.md) — WinUSB, Telnet and test limits
 - [Network & Recovery](docs/NETWORK.md) & [Device Validation](docs/DEVICE-VALIDATION.md) — USB networking and hardware notes
 - [Boot chain investigation](docs/BOOT-CHAIN.md) — startup logo, audio, updater traces and physical-device evidence
-- [TomTom kernel reference](vendor/tomtom-kernel/README.md) — archived source, configuration and kernel image; private full boot image excluded
+- [TomTom kernel reference](third_party/tomtom-kernel/README.md) — archived source, configuration and kernel image; private full boot image excluded
 
 Build & test from source (requires Go 1.22+ and OpenTom GCC 3.3.4 SDK via `FRACTURE_SDK` for device binaries):
 

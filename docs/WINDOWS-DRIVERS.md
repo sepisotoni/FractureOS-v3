@@ -126,7 +126,7 @@ A Windows-side ECM solution needs a trusted compatible driver or a signed NDIS/N
 
 ### Choosing a USB transport for the ONE v6
 
-Prefer the working ECM link through Linux for now. It carries existing commands, audio and screen frames without adding a conversion task to the device. For direct Windows use, test a trusted ECM driver first. The [archived configuration](../vendor/tomtom-kernel/kernel.config#L981) selects the full-speed controller, Ethernet, gadget filesystem, mass storage and serial modules. It disables RNDIS. The configuration alone cannot establish which modules are available on the running device.
+Prefer the working ECM link through Linux for now. It carries existing commands, audio and screen frames without adding a conversion task to the device. For direct Windows use, test a trusted ECM driver first. The [archived configuration](../third_party/tomtom-kernel/kernel.config#L981) selects the full-speed controller, Ethernet, gadget filesystem, mass storage and serial modules. It disables RNDIS. The configuration alone cannot establish which modules are available on the running device.
 
 | Option | Fit for this device |
 | --- | --- |
@@ -147,7 +147,7 @@ On 2026-12-13 an experimental RAM-only gadget on the owner's ONE v6 bound automa
 
 A later test sent actual status commands on two simultaneous streams over the experimental Go/C multiplexers. The normal connection and original controller were restored after an additional cleanup step. The Windows application does not yet use this transport; video, audio and file transfers remain untested. [Protocol and limitations](../drivers/usb/PROTOCOL.md)
 
-Source references below are relative to `drivers/usb/gadget/` in [the archived kernel](../vendor/tomtom-kernel/). The relevant source files matched the local OpenTom build tree. The local initramfs loads `s3c24xx_udc.ko` and `g_ether.ko` and includes `gadgetfs.ko`. The contents of the running system were not checked in this experiment.
+Source references below are relative to `drivers/usb/gadget/` in [the archived kernel](../third_party/tomtom-kernel/). The relevant source files matched the local OpenTom build tree. The local initramfs loads `s3c24xx_udc.ko` and `g_ether.ko` and includes `gadgetfs.ko`. The contents of the running system were not checked in this experiment.
 
 - `s3c24xx_udc.c` lines 345–360 and 1747–1775 reject a second gadget driver and require full speed. The data endpoints are OUT `0x01` and IN `0x82`, each with 64-byte packets. A raw session would displace the current Ethernet connection and its management route.
 - `inode.c` lines 1756–1766 and 2016–2020 probe for a controller at high speed. Registration fails before the probe can record its name. The [experimental patch](../drivers/usb/gadgetfs-s3c-probe.patch) makes the probe use full speed on this controller. The normal GadgetFS driver already uses full speed in this configuration.

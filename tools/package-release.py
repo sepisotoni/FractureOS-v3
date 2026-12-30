@@ -83,7 +83,7 @@ if developer:
  kernel_source=OUT/f'fracture-{VERSION}-one-v6-usb-source.zip'
  with zipfile.ZipFile(kernel_source,'w',zipfile.ZIP_DEFLATED) as archive:
   for name in ('linux-cc70c3ea.tar.gz','local-changes.patch','kernel.config','README.md'):
-   source=Path('vendor/tomtom-kernel')/name
+   source=Path('third_party/tomtom-kernel')/name
    archive.write(ROOT/source,source)
   for patch in sorted((ROOT/'drivers/usb').glob('*.patch')):
    archive.write(patch,patch.relative_to(ROOT))
