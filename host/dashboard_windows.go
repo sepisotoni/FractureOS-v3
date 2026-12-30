@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -215,6 +216,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	type addonResult struct {
 		changed bool
 		message string
+		// replace holds a start request waiting for "replace the countdown?".
+		replace *addonRequest
+		done    string
 	}
 	var addonResponse addonResult
 	var appsLoaded, waitingForApps bool
@@ -1120,6 +1124,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			} else {
 				button(4548, "Apply palette", 53, 303, 223)
 				user32.NewProc("EnableWindow").Call(fields[4548], uintptr(boolNumber(item.Enabled)))
+				if item.PreviousTheme != "" {
+					button(4549, "Restore previous colours", 53, 359, 300)
+				}
 				if !addonPreview {
 					button(3001, "Choose another palette", 300, 303, 341)
 				}
@@ -1460,7 +1467,19 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				showAddonMessage("", err)
 				return
 			}
+			if (request.Run == "focus" || request.Run == "break") && !request.Replace && time.Until(demoTimerEnd) > 0 {
+				if !confirmAddon("Replace the running countdown?", "A countdown is already running. Starting this one replaces it.") {
+					return
+				}
+			}
 			switch request.Run {
+			case "revert":
+				demoPalette = item.PreviousTheme
+				item.PreviousTheme = ""
+				demoAddons[request.ID] = item
+				addonNote = note
+				buildPage()
+				return
 			case "focus":
 				demoTimerEnd = time.Now().Add(time.Duration(item.Package.Focus) * time.Minute)
 			case "break":
@@ -1468,7 +1487,15 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case "cancel":
 				demoTimerEnd = time.Time{}
 			case "apply":
+				item.PreviousTheme = demoPalette
+				if item.PreviousTheme == "" {
+					item.PreviousTheme = "teal"
+				}
+				demoAddons[request.ID] = item
 				demoPalette = item.Package.Palette
+				addonNote = note
+				buildPage()
+				return
 			}
 			showAddonMessage(note, nil)
 			return
@@ -1488,17 +1515,25 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					if !ok {
 						err = fmt.Errorf("this add-on was removed. Reload the library.")
 					} else {
-						err = runAddon(windowCtx, conf, item, request.Run)
+						err = runAddon(windowCtx, configDir(), conf, item, request)
 					}
 				}
 			} else {
 				_, _, err = changeAddonLibrary(windowCtx, configDir(), request)
 			}
-			if err != nil {
+			result := addonResult{changed: err == nil && (request.Action != "run" || request.Run == "apply" || request.Run == "revert")}
+			var busy countdownRunning
+			if errors.As(err, &busy) {
+				again := request
+				again.Replace = true
+				result.replace, result.done = &again, note
+				note = busy.Error()
+			} else if err != nil {
 				note = err.Error()
 			}
+			result.message = note
 			mu.Lock()
-			addonResponse = addonResult{changed: err == nil && request.Action != "run", message: note}
+			addonResponse = result
 			ok := alive
 			mu.Unlock()
 			if ok {
@@ -2255,14 +2290,14 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				focus, _ := strconv.Atoi(strings.TrimSpace(get(4542)))
 				rest, _ := strconv.Atoi(strings.TrimSpace(get(4543)))
 				performAddon(addonRequest{Action: "settings", ID: addonSelected, Focus: focus, Break: rest}, "Timer settings saved")
-			case 4545, 4546, 4547, 4548:
+			case 4545, 4546, 4547, 4548, 4549:
 				item := addonState[addonSelected]
 				if (id == 4545 || id == 4546) && (get(4542) != strconv.Itoa(item.Package.Focus) || get(4543) != strconv.Itoa(item.Package.Break)) {
 					showAddonMessage("Save the edited durations before starting.", nil)
 					return 0
 				}
-				actions := [...]string{"focus", "break", "cancel", "apply"}
-				notes := [...]string{"Focus countdown started", "Break countdown started", "Countdown cancelled", "Palette applied"}
+				actions := [...]string{"focus", "break", "cancel", "apply", "revert"}
+				notes := [...]string{"Focus countdown started", "Break countdown started", "Countdown cancelled", "Palette applied", "Previous colours restored"}
 				performAddon(addonRequest{Action: "run", ID: addonSelected, Run: actions[id-4545]}, notes[id-4545])
 			case 2203, 2205, 2490, 3318:
 				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers"}[id]
@@ -2733,6 +2768,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					buildPage()
 				} else {
 					invalidate()
+				}
+				if result.replace != nil && confirmAddon("Replace the running countdown?", result.message+". Starting this one replaces it.") {
+					performAddon(*result.replace, result.done)
 				}
 			}
 			return 0

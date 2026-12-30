@@ -44,7 +44,7 @@ func TestAddonLibrary(t *testing.T) {
 	post(importPrefix+strings.Replace(palette, `"blue"`, `"invalid"`, 1)+"}", http.StatusBadRequest)
 	post(importPrefix+strings.TrimSuffix(palette, "}")+`,"script":"echo hello"}}`, http.StatusBadRequest)
 	post(`{"action":"run","id":"studio.lake","run":"apply"}`, http.StatusOK)
-	if got := e.dev.commands(); !slices.Equal(got, []string{"timer 2700", "timer 0", "timer 420", "theme blue"}) {
+	if got := slices.DeleteFunc(e.dev.commands(), func(c string) bool { return c == "status" }); !slices.Equal(got, []string{"timer 2700", "timer 0", "timer 420", "theme blue"}) {
 		t.Fatalf("device commands = %q", got)
 	}
 

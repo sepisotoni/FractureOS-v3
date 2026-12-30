@@ -185,7 +185,7 @@ function settingsPanel() {
   if (p.kind==='timer-preset') {
     fields='<p>Timer durations are saved on this PC.</p><form id="timer-settings"><label class="setting">Focus minutes<input name="focus" type="number" required min="1" max="120" value="'+p.focus_minutes+'"></label><label class="setting">Break minutes<input name="rest" type="number" required min="1" max="60" value="'+p.break_minutes+'"></label><button type="submit">Save settings</button></form><fieldset><legend>TomTom countdown</legend><p>The TomTom has one shared countdown. Starting or cancelling a timer changes that countdown.</p><div class="actions">'+button('run-focus','Start focus',p.id,'primary')+button('run-break','Start break',p.id)+button('run-cancel','Cancel countdown',p.id)+'</div></fieldset>';
   } else {
-    fields='<p>The '+esc(p.palette)+' palette changes the TomTom’s built-in menu colours.</p><fieldset><legend>TomTom appearance</legend>'+button('run-apply','Apply palette',p.id,'primary')+'</fieldset>';
+    fields='<p>The '+esc(p.palette)+' palette changes the TomTom’s built-in menu colours.</p><fieldset><legend>TomTom appearance</legend>'+button('run-apply','Apply palette',p.id,'primary')+(installed(p.id)?.previous_theme?button('run-revert','Restore previous colours',p.id):'')+'</fieldset>';
   }
   return '<div class="settings"><nav aria-label="Installed apps">'+library.installed.map(a=>'<button type="button" data-action="manage" data-id="'+esc(a.package.id)+'" aria-pressed="'+(a.package.id===p.id)+'">'+esc(a.package.name)+'</button>').join('')+'</nav><article class="panel"><h2>'+esc(p.name)+'</h2><div class="badges">'+badge(kind(p),'blue')+badge(item.enabled?'Enabled':'Disabled',item.enabled?'on':'')+'</div>'+fields+'</article></div>';
 }
@@ -213,7 +213,7 @@ async function request(path, operation) {
   try { response=await fetch('/addons/'+path, init); }
   catch { throw Error('FractureOS on this PC is not answering. Open Add-ons again from the app.'); }
   if (response.status===401) throw Error('This session expired. Open Add-ons again from the Windows app.');
-  if (!response.ok) throw Error(await response.text());
+  if (!response.ok) { const e=Error((await response.text()).trim()); e.status=response.status; throw e; }
   return response;
 }
 function demoOperation(q) {
@@ -231,7 +231,9 @@ function demoOperation(q) {
   } else if (q.action==='run') {
     if (!item.enabled&&q.run!=='cancel') throw Error('Enable this add-on first.');
     if (q.run==='cancel') demoTimerEnd=0;
-    else if (q.run==='apply') demoPalette=item.package.palette;
+    else if (q.run==='apply') { item.previous_theme=demoPalette||'teal'; demoPalette=item.package.palette; }
+    else if (q.run==='revert') { demoPalette=item.previous_theme; delete item.previous_theme; }
+    else if (!q.replace&&demoTimerEnd>Date.now()) { const e=Error('A countdown is already running'); e.status=409; throw e; }
     else demoTimerEnd=Date.now()+60_000*(q.run==='focus'?item.package.focus_minutes:item.package.break_minutes);
     updatePreviewDevice();
   }
@@ -244,10 +246,11 @@ async function perform(q, message, nextView) {
     if (demo) demoOperation(q);
     else library=await (await request('api',q)).json();
     if (nextView) view=nextView;
-    if (q.action!=='run') render();
+    if (q.action!=='run'||q.run==='apply'||q.run==='revert') render();
     status(demo ? 'Preview · '+message : message);
   } catch (error) {
-    status(error.message,true);
+    if (error.status===409&&q.action==='run') review('Replace the running countdown?',error.message+'. Starting this one replaces it.','Replace',()=>perform({...q,replace:true},message,nextView));
+    else status(error.message,true);
   } finally {
     busy=false;
     el('body').setAttribute('aria-busy','false');
@@ -287,7 +290,7 @@ el('body').addEventListener('click', e=>{
         return;
       }
     }
-    perform({action:'run',id,run:action.slice(4)},action==='run-apply'?'Palette applied.':action==='run-cancel'?'Countdown cancelled.':'Timer started.');
+    perform({action:'run',id,run:action.slice(4)},action==='run-apply'?'Palette applied.':action==='run-revert'?'Previous colours restored.':action==='run-cancel'?'Countdown cancelled.':'Timer started.');
   }
 });
 el('body').addEventListener('submit', e=>{
