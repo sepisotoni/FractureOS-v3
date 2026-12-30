@@ -1278,6 +1278,11 @@
         rects[2] = [55, 120, 100, 120]; rects[3] = [165, 120, 100, 120];
       }
       const hourRects = [[38, 0, 120, 240], [162, 0, 120, 240]];
+      if (only && f.show_date && !top && f.date_y < 60) {
+        // Matches the device: a top date gets its own band above the digits.
+        const clear = f.date_y + (f.date_scale === 1 ? 16 : f.date_scale * 9 + 3) + 4;
+        hourRects.forEach(r => { r[1] = clear; r[3] = 236 - clear; });
+      }
       const chars = [clock.hhStr[0], clock.hhStr[1], clock.mmStr[0], clock.mmStr[1]];
       const isOutline = f.atlas === "digit-atlas.pgm";
       const isSerif = f.atlas === "digit-atlas-numerals.pgm";

@@ -144,6 +144,8 @@ static void face_digit(int digit,int rx,int ry,int rw,int rh,uint16_t color,int 
 /* Draw at final geometry; small labels are never shrunk with the framebuffer. */
 static void face_draw_height(const struct tm *t,int height){int format=cfg.clock_format?cfg.clock_format:face.time_format,hour=t->tm_hour,only=face.hour_only&&t->tm_min==0,values[4],i,top=height<180&&face.show_date?22:0,draw_height=height-top,left=(W-W*draw_height/H)/2;int horizontal=!face.studio_layout&&(height<170||!strcmp(cfg.face,"neon")),hour_rects[2][4]={{38,0,120,240},{162,0,120,240}};char date[32];uint16_t bg=face_color(theme.face_colors?theme.background:face.background),label=face_color(theme.face_colors?theme.minute_color:face.minute_color);if(appearance_day){bg=rgb(245,247,250);label=rgb(7,55,100);}clock_background(bg,height);
  if(format==12){hour%=12;if(!hour)hour=12;}values[0]=hour/10;values[1]=hour%10;values[2]=t->tm_min/10;values[3]=t->tm_min%10;
+ /* The hour-only digits are screen height: keep them clear of a top date. */
+ if(only&&face.show_date&&!top&&face.date_y<60){int clear=face.date_y+ui_height(face.date_scale)+4;for(i=0;i<2;i++){hour_rects[i][1]=clear;hour_rects[i][3]=236-clear;}}
  for(i=0;i<(only?2:4);i++){int *r=only?hour_rects[i]:face.digit[i],rw=r[2]*draw_height/H,rh=r[3]*draw_height/H,rx=left+r[0]*draw_height/H,ry=top+r[1]*draw_height/H;uint16_t color; if(horizontal){rw=only?90:62;rh=draw_height-12;if(rh>140)rh=140;if(rh<8)rh=8;rx=only?64+i*102:8+i*72+(i>1?16:0);ry=top+(draw_height-rh)/2;} color=face_color(i<2?(theme.face_colors?theme.hour_color:face.hour_color):(theme.face_colors?theme.minute_color:face.minute_color));
  if(appearance_day)color=i<2?rgb(8,30,60):rgb(7,85,145);
  face_digit(values[i],rx,ry,rw,rh,color,0);}
