@@ -131,9 +131,6 @@ func loadAddons(dir string) (map[string]installedAddon, error) {
 			state[id] = item
 		}
 	}
-	if damaged {
-		state = map[string]installedAddon{}
-	}
 	for id, item := range state {
 		if id != item.Package.ID || item.Package.validate() != nil {
 			delete(state, id)
