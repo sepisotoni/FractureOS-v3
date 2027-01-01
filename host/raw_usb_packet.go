@@ -43,15 +43,29 @@ func (r *rawUSBPacketReader) Read(out []byte) (int, error) {
 	return n, nil
 }
 
-// rawUSBPacketWriter limits each endpoint write to one full-speed packet.
-// Callers must serialize the complete frame, not just individual writes.
-type rawUSBPacketWriter struct{ endpoint io.Writer }
+// A bulk-capable host can submit a whole payload and let the USB stack
+// split it into endpoint packets. Other endpoints require one packet per call.
+type rawUSBBulkWriter interface {
+	writeUSBBulk([]byte) (int, error)
+}
+
+// Callers must serialize the complete frame, including the separate header.
+type rawUSBPacketWriter struct {
+	endpoint io.Writer
+	bulk     bool
+}
 
 func (w rawUSBPacketWriter) Write(data []byte) (int, error) {
+	write, limit := w.endpoint.Write, rawUSBPacketSize
+	if w.bulk && len(data) > rawUSBPacketSize {
+		if endpoint, ok := w.endpoint.(rawUSBBulkWriter); ok {
+			write, limit = endpoint.writeUSBBulk, rawUSBMaxPayload
+		}
+	}
 	written := 0
 	for len(data) > 0 {
-		size := min(len(data), rawUSBPacketSize)
-		n, err := w.endpoint.Write(data[:size])
+		size := min(len(data), limit)
+		n, err := write(data[:size])
 		if n < 0 || n > size {
 			return written, errors.New("invalid USB packet write count")
 		}

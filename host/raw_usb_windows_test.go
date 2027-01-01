@@ -9,16 +9,78 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
 )
+
+func TestWindowsRawUSBClosureWaitsForPendingTransfer(t *testing.T) {
+	oldSubmit, oldResult := usbSubmitTransfer, usbTransferResult
+	oldCancel, oldFree, oldClose := usbCancelTransfers, usbFreeInterface, usbCloseDevice
+	t.Cleanup(func() {
+		usbSubmitTransfer, usbTransferResult = oldSubmit, oldResult
+		usbCancelTransfers, usbFreeInterface, usbCloseDevice = oldCancel, oldFree, oldClose
+	})
+	submitted, allowSubmit := make(chan struct{}), make(chan struct{})
+	cancelled, completed, freed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	usbSubmitTransfer = func(string, uintptr, byte, []byte, *syscall.Overlapped) (uintptr, error) {
+		close(submitted)
+		<-allowSubmit
+		return 0, syscall.Errno(997)
+	}
+	usbTransferResult = func(uintptr, *syscall.Overlapped, *uint32) (uintptr, error) {
+		<-completed
+		return 0, syscall.Errno(995)
+	}
+	usbCancelTransfers = func(syscall.Handle) { close(cancelled) }
+	usbFreeInterface = func(uintptr) { close(freed) }
+	usbCloseDevice = func(syscall.Handle) error { return nil }
+	w := &windowsRawUSB{handle: 1, usb: 2}
+	readDone := make(chan error, 1)
+	go func() { _, err := w.transfer("WinUsb_ReadPipe", 0x82, make([]byte, 64)); readDone <- err }()
+	<-submitted
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- w.Close() }()
+	select {
+	case <-cancelled:
+		t.Fatal("Close canceled before the transfer was submitted")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(allowSubmit)
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not request cancellation")
+	}
+	select {
+	case <-freed:
+		t.Fatal("interface freed before canceled I/O completed")
+	default:
+	}
+	close(completed)
+	if err := <-readDone; !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("pending transfer returned %v", err)
+	}
+	if err := <-closeDone; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-freed:
+	default:
+		t.Fatal("interface not released after completion")
+	}
+	if _, err := w.transfer("WinUsb_ReadPipe", 0x82, make([]byte, 64)); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("closed transfer returned %v", err)
+	}
+}
 
 func TestWindowsRawUSBStructureLayout(t *testing.T) {
 	if unsafe.Sizeof(windowsUSBInterface{}) != 32 || unsafe.Sizeof(windowsUSBDeviceDescriptor{}) != 18 ||
@@ -438,11 +500,10 @@ func TestLiveWindowsRawUSBAudio(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	link, err := waitForWindowsRawUSB(ctx, 0x1209, 0x0002)
+	session, err := waitForWindowsRawUSBSession(ctx, 0x1209, 0x0002)
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := newRawUSBSession(link)
 	defer session.Close()
 	broker := &Broker{ctx: ctx, rawUSB: session}
 	var key [16]byte
@@ -681,7 +742,8 @@ func TestLiveWindowsUSBBridgeSustainedMedia(t *testing.T) {
 		defer sink.Close()
 		pcm := make([]byte, audioFrameBytes)
 		audioBegan := time.Now()
-		last, maxGap := audioBegan, time.Duration(0)
+		last, maxGap, maxLate := audioBegan, time.Duration(0), time.Duration(0)
+		lateFrames := 0
 		for i := 0; i < 500; i++ {
 			if err := writeDeviceAudioFrame(sink, uint32(i), pcm); err != nil {
 				result <- fmt.Errorf("audio frame %d (largest preceding send gap %s): %w", i, maxGap, err)
@@ -692,9 +754,17 @@ func TestLiveWindowsUSBBridgeSustainedMedia(t *testing.T) {
 				maxGap = gap
 			}
 			last = now
-			time.Sleep(20 * time.Millisecond)
+			deadline := audioBegan.Add(time.Duration(i+1) * audioFrameMS * time.Millisecond)
+			if delay := now.Sub(deadline); delay > 0 {
+				lateFrames++
+				if delay > maxLate {
+					maxLate = delay
+				}
+			} else {
+				time.Sleep(-delay)
+			}
 		}
-		t.Logf("audio: 500 frames in %s; longest send gap %s", time.Since(audioBegan).Round(time.Millisecond), maxGap.Round(time.Millisecond))
+		t.Logf("audio: 500 frames in %s; longest send gap %s; %d late frames, maximum lateness %s", time.Since(audioBegan).Round(time.Millisecond), maxGap.Round(time.Millisecond), lateFrames, maxLate.Round(time.Millisecond))
 		result <- nil
 	}()
 	go func() {
@@ -732,7 +802,9 @@ func TestLiveWindowsUSBBridgeSustainedMedia(t *testing.T) {
 				return
 			}
 			copy(previous, pixels)
-			time.Sleep(100 * time.Millisecond)
+			if wait := time.Until(screenBegan.Add(time.Duration(i+1) * 100 * time.Millisecond)); wait > 0 {
+				time.Sleep(wait)
+			}
 		}
 		t.Logf("screen: 100 acknowledged frames in %s", time.Since(screenBegan).Round(time.Millisecond))
 		result <- nil

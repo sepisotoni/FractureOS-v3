@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-var dashboardFaces = []string{"nunito", "neon", "blue-outline", "weather-blue", "aqua", "sunset", "numerals-duo", "lavender", "roboto", "ubuntu"}
+var dashboardFaces = []string{"nunito", "neon", "blue-outline", "weather-blue", "aqua", "sunset", "numerals-duo", "lavender", "roboto", "ubuntu", "horizon"}
 var dashboardThemes = []string{"midnight", "teal", "amber", "blue"}
 
 func nativeClockSample(choice clockSample) (homePreviewPacket, error) {

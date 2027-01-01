@@ -23,7 +23,7 @@ static int agenda_remind(const char *id,const char *encoded_title){
  if(!cfg.notifications||notifications_muted()||alert)return 1;
  notice_clear();
  strcpy(notice_app,"Calendar reminder");strcpy(notice_title,title);
- notice_until=mono()+cfg.notice_seconds;
+ notice_arm(cfg.notice_seconds);
  return 1;
 }
 static int agenda_command(const char *name,char *arg){

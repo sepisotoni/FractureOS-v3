@@ -139,7 +139,13 @@ func encodeMirrorRGB332Frame(packet, current, previous []byte, keyframe bool) []
 		changed := keyframe
 		for row := 0; row < mirrorTile && !changed; row++ {
 			at := start + row*mirrorWidth*2
-			changed = !bytes.Equal(current[at:at+mirrorTile*2], previous[at:at+mirrorTile*2])
+			// Ignore RGB565 changes in bits that are discarded by RGB332.
+			for end := at + mirrorTile*2; at < end; at += 2 {
+				if (binary.LittleEndian.Uint16(current[at:])^binary.LittleEndian.Uint16(previous[at:]))&0xe718 != 0 {
+					changed = true
+					break
+				}
+			}
 		}
 		if !changed {
 			continue
@@ -225,7 +231,11 @@ func (s *rawUSBMirrorSink) Write(p []byte) (int, error) {
 		ctx, cancel = context.WithDeadline(ctx, deadline)
 	}
 	defer cancel()
-	return s.stream.Write(ctx, p)
+	// Use a per-write copy. Concurrent audio, control and file streams keep
+	// the session's original packet size, including during screen sharing.
+	writer := s.stream.session.writer
+	writer.bulk = true
+	return s.stream.write(ctx, p, writer)
 }
 func (s *rawUSBMirrorSink) Close() error { return closeRawUSBStream(s.stream) }
 func (s *rawUSBMirrorSink) SetWriteDeadline(t time.Time) error {
@@ -467,6 +477,118 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 	// The capture client waits for this response before reading the desktop.
 	w.WriteHeader(http.StatusContinue)
 
+	// Always consume incoming deltas, even while the device is busy. Each delta
+	// depends on its predecessor, so reconstruct the latest image before dropping
+	// intermediate updates; the device receives a fresh delta from its last image.
+	latest := newMirrorLatest()
+	readDone := make(chan error, 1)
+	readerExited := make(chan struct{})
+	var deadlineMu sync.Mutex
+	stopping := false
+	go func() {
+		defer close(readerExited)
+		buffer := make([]byte, mirrorMaxPacket)
+		first := true
+		for {
+			deadlineMu.Lock()
+			if stopping {
+				deadlineMu.Unlock()
+				return
+			}
+			err := controller.SetReadDeadline(time.Now().Add(4 * time.Second))
+			deadlineMu.Unlock()
+			if err != nil {
+				readDone <- err
+				return
+			}
+			frame, err := readMirrorFrame(source, buffer, first)
+			if err != nil {
+				readDone <- err
+				return
+			}
+			latest.mu.Lock()
+			applyMirrorFrame(latest.pixels, frame)
+			latest.publishLocked()
+			latest.mu.Unlock()
+			first = false
+		}
+	}()
+	defer func() {
+		// Interrupt a blocked upload and wait before returning the HTTP response.
+		deadlineMu.Lock()
+		stopping = true
+		_ = controller.SetReadDeadline(time.Now())
+		deadlineMu.Unlock()
+		_ = source.Close()
+		<-readerExited
+	}()
+
+	return relayLatestMirror(ctx, latest, readDone, sink, ack, func() bool { return rgb332 }, meter)
+}
+
+// Both network and local capture keep one complete image. Only the sender
+// owns the baseline used for deltas, and only advances it after delivery.
+type mirrorLatest struct {
+	mu         sync.Mutex
+	pixels     []byte
+	generation uint64
+	updates    chan struct{}
+}
+
+func newMirrorLatest() *mirrorLatest {
+	return &mirrorLatest{pixels: make([]byte, mirrorPixelBytes), updates: make(chan struct{}, 1)}
+}
+
+func (m *mirrorLatest) publishLocked() {
+	m.generation++
+	select {
+	case m.updates <- struct{}{}:
+	default:
+	}
+}
+
+// Local capture runs on its caller's desktop thread. It never waits for USB
+// acknowledgements and does not need to encode and re-parse network deltas.
+func relayLocalMirror(ctx context.Context, capture func(context.Context, []byte) error, sink mirrorSink, compact func() bool, meter *mirrorMeter) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	latest := newMirrorLatest()
+	done := make(chan error, 1)
+	go func() {
+		done <- relayLatestMirror(ctx, latest, nil, sink, true, compact, meter)
+		cancel()
+	}()
+	tick := time.NewTicker(mirrorInterval)
+	defer tick.Stop()
+	frame := make([]byte, mirrorPixelBytes)
+	var lastUpdate time.Time
+	for {
+		if err := capture(ctx, frame); err != nil {
+			cancel()
+			result := <-done
+			if result != nil || errors.Is(err, context.Canceled) {
+				return result
+			}
+			return err
+		}
+		latest.mu.Lock()
+		// A stationary desktop still needs a heartbeat before the receiver's
+		// five-second idle timeout. Avoid a USB round trip on every idle tick.
+		if time.Since(lastUpdate) >= time.Second || !bytes.Equal(frame, latest.pixels) {
+			latest.pixels, frame = frame, latest.pixels
+			latest.publishLocked()
+			lastUpdate = time.Now()
+		}
+		latest.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return <-done
+		case <-tick.C:
+		}
+	}
+}
+
+func relayLatestMirror(ctx context.Context, latest *mirrorLatest, readDone <-chan error, sink mirrorSink, ack bool, compact func() bool, meter *mirrorMeter) error {
 	ended := make(chan struct{})
 	var sinkReadErr error
 	acks := make(chan byte)
@@ -507,65 +629,9 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 		return fmt.Errorf("TomTom mirror receiver disconnected: %w", sinkReadErr)
 	}
 
-	// Always consume incoming deltas, even while the device is busy. Each delta
-	// depends on its predecessor, so reconstruct the latest image before dropping
-	// intermediate updates; the device receives a fresh delta from its last image.
-	var latestMu sync.Mutex
-	latest := make([]byte, mirrorPixelBytes)
-	var generation uint64
-	updates := make(chan struct{}, 1)
-	readDone := make(chan error, 1)
-	readerExited := make(chan struct{})
-	var deadlineMu sync.Mutex
-	stopping := false
-	go func() {
-		defer close(readerExited)
-		buffer := make([]byte, mirrorMaxPacket)
-		first := true
-		for {
-			deadlineMu.Lock()
-			if stopping {
-				deadlineMu.Unlock()
-				return
-			}
-			err := controller.SetReadDeadline(time.Now().Add(4 * time.Second))
-			deadlineMu.Unlock()
-			if err != nil {
-				readDone <- err
-				return
-			}
-			frame, err := readMirrorFrame(source, buffer, first)
-			if err != nil {
-				readDone <- err
-				return
-			}
-			latestMu.Lock()
-			applyMirrorFrame(latest, frame)
-			generation++
-			latestMu.Unlock()
-			select {
-			case updates <- struct{}{}:
-			default:
-			}
-			first = false
-		}
-	}()
-	defer func() {
-		// Interrupt a blocked upload and wait before returning the HTTP response.
-		deadlineMu.Lock()
-		stopping = true
-		_ = controller.SetReadDeadline(time.Now())
-		deadlineMu.Unlock()
-		_ = source.Close()
-		<-readerExited
-	}()
-
 	current, previous := make([]byte, mirrorPixelBytes), make([]byte, mirrorPixelBytes)
-	packetSize := mirrorMaxPacket
-	if rgb332 {
-		packetSize = mirrorRGB332MaxPacket
-	}
-	packet := make([]byte, packetSize)
+	packet := make([]byte, mirrorMaxPacket)
+	var lastCompact bool
 	var sentGeneration uint64
 	first := true
 	var inputErr error
@@ -576,9 +642,9 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 		interval = 500 * time.Millisecond
 	}
 	for {
-		latestMu.Lock()
-		pending := generation != sentGeneration
-		latestMu.Unlock()
+		latest.mu.Lock()
+		pending := latest.generation != sentGeneration
+		latest.mu.Unlock()
 		if !pending {
 			if inputEnded {
 				if errors.Is(inputErr, io.EOF) || ctx.Err() != nil {
@@ -587,7 +653,7 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 				return inputErr
 			}
 			select {
-			case <-updates:
+			case <-latest.updates:
 			case inputErr = <-readDone:
 				inputEnded = true
 			case <-ended:
@@ -609,14 +675,18 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 				return nil
 			}
 		}
-		latestMu.Lock()
-		copy(current, latest)
-		sentGeneration = generation
-		latestMu.Unlock()
+		latest.mu.Lock()
+		copy(current, latest.pixels)
+		sentGeneration = latest.generation
+		latest.mu.Unlock()
+		// A receiver that negotiated FRM2 can also accept FRM1. Refresh
+		// every tile after a format change, including stationary pixels.
+		rgb332 := compact != nil && compact()
+		keyframe := first || rgb332 != lastCompact
 		if rgb332 {
-			packet = encodeMirrorRGB332Frame(packet, current, previous, first)
+			packet = encodeMirrorRGB332Frame(packet, current, previous, keyframe)
 		} else {
-			packet = encodeMirrorFrame(packet, current, previous, first)
+			packet = encodeMirrorFrame(packet, current, previous, keyframe)
 		}
 		_ = sink.SetWriteDeadline(time.Now().Add(3 * time.Second))
 		sent := time.Now()
@@ -646,6 +716,7 @@ func relayMirror(ctx context.Context, w http.ResponseWriter, source io.ReadClose
 			}
 		}
 		meter.frame(len(packet), shown)
+		lastCompact = rgb332
 		current, previous = previous, current
 		next = sent.Add(interval)
 		first = false

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verified deployment of the 0.1.21.7 application environment, not firmware flashing."""
+"""Verified deployment of the 0.1.22.7 application environment, not firmware flashing."""
 import argparse
 import datetime
 import hashlib
@@ -14,7 +14,7 @@ from tomtom import TomTom
 
 ROOT = '/mnt/sdcard/fracture-v3'
 START = '/mnt/sdcard/opentom/start.sh'
-VERSION = 'v0.1.21.7'
+VERSION = 'v0.1.22.7'
 
 
 def control(device, cmd):
@@ -181,6 +181,13 @@ def main():
             payloads['themes/'+path.name] = path
         for path in sorted((args.package/'assets/ui').glob('*.bin')):
             payloads['ui/'+path.name] = path
+        # Developer packages carry the direct WinUSB kit; install it complete or not
+        # at all, so an update does not silently remove "Switch to WinUSB".
+        kit = {'usb-start.sh': args.package/'drivers/usb/usb-start.sh', 'usb-gadget.sh': args.package/'drivers/usb/usb-gadget.sh',
+               'usb-echo': args.package/'build/usb-beta/echo', 'usb-controller.ko': args.package/'build/usb-beta/controller.ko',
+               'usb-gadgetfs.ko': args.package/'build/usb-beta/gadgetfs.ko'}
+        if all(path.is_file() for path in kit.values()):
+            payloads.update(kit)
         for path in payloads.values():
             if not path.is_file(): raise RuntimeError('Missing release payload: ' + str(path))
         stage = '/tmp/fracture-install-' + secrets.token_hex(6)

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "fracture.calendar-glance",
+  "version": "0.1.0",
+  "name": "Calendar Glance",
+  "description": "Show upcoming events using the calendar already configured on the hub.",
+  "category": "integration",
+  "targets": ["device", "hub"],
+  "requires": ["hub.agenda.read"],
+  "settings": [
+    {
+      "key": "event_count",
+      "label": "Events to show",
+      "owner": "hub",
+      "location": "app-settings",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8,
+      "default": 3
+    },
+    {
+      "key": "calendar_detail",
+      "label": "Event detail",
+      "owner": "device",
+      "location": "app",
+      "type": "choice",
+      "choices": ["Time and title", "Time only"],
+      "default": "Time and title"
+    }
+  ]
+}

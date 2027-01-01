@@ -113,6 +113,15 @@ func TestMirrorRGB332TileEncoding(t *testing.T) {
 	if len(heartbeat) != mirrorHeaderSize || string(heartbeat[:4]) != "FRM2" {
 		t.Fatal("stationary compact frames should send an FRM2 heartbeat")
 	}
+	for bit := 0; bit < 16; bit++ {
+		binary.LittleEndian.PutUint16(current[at:], 1<<bit)
+		key := encodeMirrorRGB332Frame(dst, current, nil, true)
+		visible := key[mirrorHeaderSize+21*mirrorRGB332RecordBytes+2] != 0
+		delta := encodeMirrorRGB332Frame(dst, current, previous, false)
+		if visible != (len(delta) > mirrorHeaderSize) {
+			t.Fatalf("incorrect compact delta for RGB565 bit %d", bit)
+		}
+	}
 }
 
 func TestMirrorCaptureStartsOnlyAfterReceiverReady(t *testing.T) {
@@ -417,6 +426,65 @@ func TestMirrorRelayCoalescesDeltasWhileReceiverIsBusy(t *testing.T) {
 	}
 }
 
+func TestMirrorRelayLocalKeepsLatestWhileAwaitingAck(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	sink, device := net.Pipe()
+	defer device.Close()
+	firstRead, published := make(chan struct{}), make(chan struct{})
+	count := 0
+	capture := func(ctx context.Context, dest []byte) error {
+		count++
+		switch count {
+		case 2:
+			select {
+			case <-firstRead:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		case 5:
+			close(published)
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		dest[0] = byte(count)
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- relayLocalMirror(ctx, capture, sink, nil, &mirrorMeter{}) }()
+	buf, image := make([]byte, mirrorMaxPacket), make([]byte, mirrorPixelBytes)
+	for _, want := range []byte{1, 4} {
+		packet, err := readMirrorFrame(device, buf, want == 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		applyMirrorFrame(image, packet)
+		if image[0] != want {
+			t.Fatalf("received frame %d, want %d", image[0], want)
+		}
+		if want == 1 {
+			close(firstRead)
+			select {
+			case <-published:
+			case <-ctx.Done():
+				t.Fatal("local capture stalled while awaiting the first acknowledgement")
+			}
+		}
+		if _, err := io.WriteString(device, "F"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("local capture did not stop")
+	}
+}
+
 func TestMirrorRelayReportsReceiverDisconnect(t *testing.T) {
 	source, input := io.Pipe()
 	defer input.Close()
@@ -456,5 +524,49 @@ func TestMirrorRelayCancellationIsClean(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("relay did not stop after cancellation")
+	}
+}
+
+func TestMirrorRelayColorSwitchRepaintsStaticPixels(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	sink, device := net.Pipe()
+	defer device.Close()
+	latest := newMirrorLatest()
+	// Low RGB565 bits would be lost if the compact baseline were reused.
+	binary.LittleEndian.PutUint16(latest.pixels, 0x1807)
+	var compact atomic.Bool
+	done := make(chan error, 1)
+	go func() { done <- relayLatestMirror(ctx, latest, nil, sink, true, compact.Load, &mirrorMeter{}) }()
+	for _, small := range []bool{false, true, false} {
+		compact.Store(small)
+		latest.mu.Lock()
+		latest.publishLocked()
+		latest.mu.Unlock()
+		var header [mirrorHeaderSize]byte
+		if _, err := io.ReadFull(device, header[:]); err != nil {
+			t.Fatal(err)
+		}
+		magic, size := "FRM1", mirrorMaxPacket
+		if small {
+			magic, size = "FRM2", mirrorRGB332MaxPacket
+		}
+		if string(header[:4]) != magic || binary.BigEndian.Uint16(header[4:]) != mirrorTiles {
+			t.Fatalf("expected complete %s image, got %q", magic, header)
+		}
+		data := make([]byte, size-mirrorHeaderSize)
+		if _, err := io.ReadFull(device, data); err != nil {
+			t.Fatal(err)
+		}
+		if small && data[2] != 0 || !small && binary.LittleEndian.Uint16(data[2:]) != 0x1807 {
+			t.Fatal("pixel color did not match selected format")
+		}
+		if _, err := io.WriteString(device, "F"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

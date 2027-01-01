@@ -66,3 +66,20 @@ func TestDashboardNavigationAndPinnedPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestDashboardMenuFitsSmallMonitor(t *testing.T) {
+	for _, width := range []int{465, 520, 624, 640} {
+		if dashboardSidebar(width) != 0 || dashboardWorkspaceWidth(width) != width {
+			t.Fatalf("small window wastes space on a sidebar at %d", width)
+		}
+		for i := range dashboardNav {
+			b := dashboardMenuBounds(i, width)
+			if b.x < 0 || b.x+b.width > width || b.width < 130 || b.y+b.height >= dashboardMenuHeight {
+				t.Fatalf("section %d would be clipped at %d: %+v", i, width, b)
+			}
+		}
+	}
+	if dashboardSidebar(1140) != dashboardSidebarWidth {
+		t.Fatal("desktop sidebar disappeared")
+	}
+}

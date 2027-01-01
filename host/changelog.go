@@ -10,6 +10,84 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.7",
+		Status:  "Manual beta, not yet tried on a physical TomTom",
+		Changes: []string{
+			"Installing the TomTom update from the Windows app now keeps Switch to WinUSB. v0.1.22.6 dropped it.",
+			"The USB link can no longer hang if a request is cancelled while stream numbers are being recycled.",
+			"One unreadable add-on no longer discards the other installed add-ons.",
+			"Restore previous colours works with theme names containing an underscore.",
+		},
+	},
+	{
+		Version: "v0.1.22.6",
+		Status:  "Manual beta, not yet tried on a physical TomTom",
+		Changes: []string{
+			"Fixed the \"raw USB stream limit reached\" error: busy requests wait and stream numbers recycle.",
+			"Switch to WinUSB from the TomTom Developer menu, and keep it when updating the device from a developer package.",
+			"The TomTom logs each startup stage and restarts itself if no screen appears within 25 seconds.",
+			"Apps asks before replacing a running countdown, can restore previous colours and survives a damaged library file.",
+			"Apps now matches the web dashboard and has its own sidebar entry.",
+			"Easier-to-read TomTom text, and fixes for the overlapping date and cut-off messages.",
+		},
+	},
+	{
+		Version: "v0.1.22.5",
+		Status:  "Manual Add-ons beta",
+		Changes: []string{
+			"Browse, import and manage add-ons inside the Windows dashboard.",
+			"Cancel the TomTom countdown from a timer preset and review what continues after uninstalling.",
+			"Open the Add-ons catalog and its preview from the web dashboard.",
+		},
+	},
+	{
+		Version: "v0.1.22.4",
+		Status:  "Manual Add-ons beta",
+		Changes: []string{
+			"Browse, install and manage TomTom presets from Apps → Browse add-ons.",
+			"Import a shared timer or palette package after reviewing its author and action.",
+			"Try the redesigned TomTom app menu and Quick settings with the matching device update.",
+		},
+	},
+	{
+		Version: "v0.1.22.3",
+		Status:  "Manual Horizon beta",
+		Changes: []string{
+			"Browse one section at a time on a small Windows display, with a back button that stays visible.",
+			"Show advanced controls with Developer mode in Connection settings.",
+			"Watch the sun and moon move across the Horizon clock as the day passes.",
+		},
+	},
+	{
+		Version: "v0.1.22.2",
+		Status:  "Horizon dashboard follow-up",
+		Changes: []string{
+			"Both manual Windows editions can retrieve matching TomTom tools.",
+			"Use Forwarding for screen, audio and browser sharing.",
+			"Keep the same dashboard as you resize it to the virtual display.",
+		},
+	},
+	{
+		Version: "v0.1.22.1",
+		Status:  "Horizon dashboard follow-up",
+		Changes: []string{
+			"Scroll the regular dashboard on smaller displays without switching views.",
+			"Find Screen, Audio and Browser pairing together under Forwarding.",
+			"Install the bundled Virtual Display Driver or VB-CABLE from Forwarding.",
+			"The developer edition can connect to the timed WinUSB trial from Connection.",
+		},
+	},
+	{
+		Version: "v0.1.22",
+		Status:  "Developer beta · manual install",
+		Changes: []string{
+			"Horizon reflects local sunrise, sunset and weather across the clock and menus.",
+			"Resize the Windows dashboard for compact quick settings on a second screen.",
+			"Run a Windows hub or try an explicit WinUSB session with a prepared test device.",
+			"Prepare a ONE v6 installation or update offline with the separate developer kit.",
+		},
+	},
+	{
 		Version: "v0.1.21.7",
 		Status:  "Prerelease",
 		Changes: []string{

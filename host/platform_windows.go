@@ -217,7 +217,7 @@ func directHubSupervisor(ctx context.Context) {
 	defer ticker.Stop()
 	var hubCancel context.CancelFunc
 	var hubDone chan error
-	var activeListen, activeDevice, activeToken string
+	var active Config
 	stopHub := func() {
 		if hubCancel != nil {
 			hubCancel()
@@ -231,10 +231,10 @@ func directHubSupervisor(ctx context.Context) {
 		c, err := readConfig()
 		if err != nil || effectiveConnectionMode(c) != "direct" {
 			stopHub()
-			activeListen, activeDevice, activeToken = "", "", ""
+			active = Config{}
 			return
 		}
-		if hubCancel != nil && (activeListen != c.Listen || activeDevice != c.Device || activeToken != c.Token) {
+		if hubCancel != nil && (active.Listen != c.Listen || active.Device != c.Device || active.Token != c.Token || active.RawUSBVendor != c.RawUSBVendor || active.RawUSBProduct != c.RawUSBProduct) {
 			stopHub()
 		}
 		if hubCancel != nil {
@@ -247,9 +247,15 @@ func directHubSupervisor(ctx context.Context) {
 		}
 		hubCtx, cancel := context.WithCancel(ctx)
 		done := make(chan error, 1)
-		activeListen, activeDevice, activeToken = c.Listen, c.Device, c.Token
+		active = c
 		hubCancel, hubDone = cancel, done
-		go func() { done <- serveWithContext(hubCtx, false) }()
+		go func() {
+			if experimentalWinUSB(c) {
+				done <- serveWindowsRawUSBHub(hubCtx, c)
+			} else {
+				done <- serveWithContext(hubCtx, false)
+			}
+		}()
 	}
 	check()
 	for {

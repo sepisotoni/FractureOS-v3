@@ -16,9 +16,24 @@ class EchoGadgetTests(unittest.TestCase):
 #include <sys/socket.h>
 int main(void) {
     int sockets[2], out[2], in[2], status;
+    char vbus[] = "/tmp/fracture-vbus-XXXXXX";
+    int vfd, seen = 0;
     unsigned char bytes[256], got[256], request[8] = {0x80,6,0xee,3,0,0,18,0};
     unsigned i;
     pid_t pid;
+    if (vbus_status(NULL) != -1) return 16;
+    vfd = mkstemp(vbus);
+    if (vfd < 0 || write(vfd, "1\n", 2) != 2 || close(vfd)) return 17;
+    if (vbus_status(vbus) != 1) return 18;
+    vfd = open(vbus, O_WRONLY | O_TRUNC);
+    if (vfd < 0 || write(vfd, "0\n", 2) != 2 || close(vfd)) return 19;
+    if (vbus_status(vbus) != 0) return 20;
+    vfd = open(vbus, O_WRONLY | O_TRUNC);
+    if (vfd < 0 || write(vfd, "bad", 3) != 3 || close(vfd)) return 21;
+    if (vbus_status(vbus) != -1 || unlink(vbus) || vbus_status(vbus) != -1) return 22;
+    if (vbus_disconnected(0, 1, &seen) || vbus_disconnected(-1, 1, &seen) ||
+        vbus_disconnected(1, 1, &seen) || !seen || vbus_disconnected(-1, 1, &seen) ||
+        vbus_disconnected(0, 0, &seen) || !vbus_disconnected(0, 1, &seen)) return 23;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets)) return 1;
     if (serve_request(sockets[0], request)) return 2;
     if (read(sockets[1], got, 18) != 18 || got[0] != 18 || got[1] != 3 ||

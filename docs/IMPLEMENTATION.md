@@ -1,3 +1,18 @@
+# Implementation history
+
+## Current baseline
+
+| Scope | What is available | Evidence |
+| --- | --- | --- |
+| Stable v0.1.20.3 | Windows and Linux companions, the device clock and settings, screen and audio forwarding | [Installation and controls](../README.md) |
+| Prerelease v0.1.21.7 | Redesigned Windows dashboard, separate Chrome extension, and matching TomTom application updates | [Published upgrade checks](RELEASE-VALIDATION.md#development-validation--2026-12-19) |
+| Development | Experimental Windows WinUSB hub, [direct desktop preview](../drivers/usb/README.md#direct-desktop-preview-on-windows), recovery work and a separate ONE v6 power test slot | [Architecture](CODEBASE-ARCHITECTURE.md) and [open tests](../TASKS.md#usb-early-boot-and-recovery-investigation) |
+| Private ONE v6 firmware | Fracture logo and muted startup on bootloader 5.5003 | [Device-specific readback](BOOT-CHAIN.md#physical-mute-test) |
+
+Application updates select a release directory under `fracture-v3/releases`. They leave the bootloader and OpenTom kernel in place. The Windows installer updates the companion separately. See [release validation](RELEASE-VALIDATION.md) for which paths were exercised on hardware.
+
+The entries below retain the status known at the time of each change.
+
 # v0.1.21.3 release candidate — 2026-12-02
 
 Candidate `release/v0.1.21.3` includes the Chrome desktop picker signature

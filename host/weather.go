@@ -151,7 +151,7 @@ func fetchWeather(ctx context.Context, w WeatherConfig) (weatherCurrent, error) 
 		Daily   forecastArrays `json:"daily"`
 		Offset  int            `json:"utc_offset_seconds"`
 	}
-	q := url.Values{"latitude": {strconv.FormatFloat(w.Latitude, 'f', 4, 64)}, "longitude": {strconv.FormatFloat(w.Longitude, 'f', 4, 64)}, "current": {"temperature_2m,weather_code,wind_gusts_10m"}, "timeformat": {"unixtime"}, "forecast_days": {"7"}, "forecast_hours": {"24"}, "timezone": {"auto"}, "hourly": {"temperature_2m,weather_code,precipitation_probability"}, "daily": {"temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max"}}
+	q := url.Values{"latitude": {strconv.FormatFloat(w.Latitude, 'f', 4, 64)}, "longitude": {strconv.FormatFloat(w.Longitude, 'f', 4, 64)}, "current": {"temperature_2m,weather_code,wind_gusts_10m"}, "timeformat": {"unixtime"}, "forecast_days": {"7"}, "forecast_hours": {"24"}, "timezone": {"auto"}, "hourly": {"temperature_2m,weather_code,precipitation_probability"}, "daily": {"temperature_2m_min,temperature_2m_max,weather_code,precipitation_probability_max,sunrise,sunset"}}
 	req, e := http.NewRequestWithContext(ctx, "GET", weatherForecastURL+"?"+q.Encode(), nil)
 	if e != nil {
 		return body.Current, e
@@ -239,6 +239,13 @@ func weatherWorker() error {
 	var current weatherCurrent
 	var fetched time.Time
 	var lastError time.Time
+	needsSolarFetch := false
+	type weatherCache struct {
+		At             time.Time
+		Config         WeatherConfig
+		Current        weatherCurrent
+		SolarRequested bool
+	}
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -251,26 +258,20 @@ func weatherWorker() error {
 		}
 		// Disk cache prevents rapid menu open/close cycles from refetching the provider.
 		if fetched.IsZero() {
-			var cache struct {
-				At      time.Time
-				Config  WeatherConfig
-				Current weatherCurrent
-			}
+			var cache weatherCache
 			if data, err := os.ReadFile(filepathCache()); err == nil && len(data) < 8192 && json.Unmarshal(data, &cache) == nil && cache.Config == c.Weather && time.Since(cache.At) < 15*time.Minute && time.Since(cache.At) >= 0 && cache.Current.Forecast != nil && cache.Current.Temp != nil && cache.Current.Code != nil && cache.Current.Gust != nil {
 				current = cache.Current
 				fetched = cache.At
+				needsSolarFetch = !cache.SolarRequested
 			}
 		}
-		if time.Since(fetched) >= 15*time.Minute && time.Since(lastError) >= 2*time.Minute {
+		if (needsSolarFetch || time.Since(fetched) >= 15*time.Minute) && time.Since(lastError) >= 2*time.Minute {
 			v, err := fetchWeather(ctx, c.Weather)
 			if err == nil {
 				current = v
 				fetched = time.Now()
-				data, _ := json.Marshal(struct {
-					At      time.Time
-					Config  WeatherConfig
-					Current weatherCurrent
-				}{fetched, c.Weather, current})
+				needsSolarFetch = false
+				data, _ := json.Marshal(weatherCache{At: fetched, Config: c.Weather, Current: current, SolarRequested: true})
 				_ = os.WriteFile(filepathCache(), data, 0600)
 			} else {
 				lastError = time.Now()
@@ -291,9 +292,12 @@ func weatherWorker() error {
 			if current.Forecast != nil {
 				raw, err := hubCall(c, "status")
 				var status struct {
-					Saved int64 `json:"forecast_saved_at"`
+					Saved         int64 `json:"forecast_saved_at"`
+					Solar         bool  `json:"horizon_solar_cached"`
+					SupportsSolar bool  `json:"horizon_solar_supported"`
 				}
-				if err == nil && json.Unmarshal([]byte(raw), &status) == nil && status.Saved < current.Forecast.Saved {
+				if err == nil && json.Unmarshal([]byte(raw), &status) == nil &&
+					(status.Saved < current.Forecast.Saved || (status.SupportsSolar && !status.Solar && current.Forecast.hasSolar())) {
 					_, _ = hubRequest(c, "/api/forecast", current.Forecast)
 				}
 			}

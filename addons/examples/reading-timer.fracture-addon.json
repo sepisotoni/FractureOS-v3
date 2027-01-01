@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "example.reading-timer",
+  "name": "Reading Timer",
+  "author": "Example",
+  "version": "1.0.0",
+  "description": "A 40-minute reading preset with a 10-minute break.",
+  "kind": "timer-preset",
+  "focus_minutes": 40,
+  "break_minutes": 10
+}

@@ -18,6 +18,80 @@ static void select_item(const char *label){
  assert(!"Missing menu item");
 }
 
+static void test_horizon_brightness(void){
+ const time_t midnight=1797811200;
+ const int hours[]={0,5,8,17,20};
+ const int levels[]={18,65,100,55,18};
+ Settings before=cfg;
+ Face before_face=face;
+ time_t before_clock=wall_override;
+ int before_ready=face_ready;
+ char enable[]="dynamic-brightness 1",disable[]="dynamic-brightness 0",reply[32];
+
+ cfg.offset=0;
+ cfg.profile=1;
+ cfg.quiet_mode=0;
+ cfg.brightness=100;
+ strcpy(cfg.face,"horizon");
+ face_ready=1;
+ face.layout=face.studio_layout=0;
+ command(enable,reply,sizeof reply);
+ assert(!strcmp(reply,"OK\n"));
+ cfg.dynamic_brightness=0;
+ load();
+ assert(cfg.dynamic_brightness);
+ for(int i=0;i<5;i++){
+  wall_override=midnight+hours[i]*3600+HORIZON_FADE_SECONDS;
+  assert(brightness_target()==levels[i]);
+ }
+ wall_override=midnight+17*3600+2;
+ assert(brightness_target()==78);
+ cfg.brightness=50;
+ assert(brightness_target()==39);
+ cfg.brightness=1;
+ assert(brightness_target()==1);
+ cfg.quiet_mode=2;
+ cfg.quiet_start=16*60;
+ cfg.quiet_end=18*60;
+ assert(brightness_target()==cfg.bedside_brightness);
+ cfg.quiet_mode=0;
+ cfg.brightness=100;
+ command(disable,reply,sizeof reply);
+ assert(!strcmp(reply,"OK\n")&&brightness_target()==100);
+ {
+  const long rise=midnight+5*3600+17*60+23,set=midnight+18*3600+46*60+13;
+  const long events[]={rise,rise+45*60,set,set+45*60};
+  const int modes[]={HORIZON_NIGHT,HORIZON_DAWN,HORIZON_DAY,HORIZON_SUNSET,HORIZON_NIGHT};
+  struct tm clock;
+  time_t epoch;
+  unsigned int phase;
+  horizon_solar[0]=(HorizonSolarDay){midnight,rise,set};
+  horizon_solar_count=1;
+  assert(horizon_solar_valid(horizon_solar[0]));
+  cfg.offset=120;
+  for(int i=0;i<4;i++){
+   HorizonTiming timing;
+   wall_override=events[i]-1;
+   phase=horizon_clock(&clock,&epoch);
+   assert(horizon_timing(epoch,phase).scene==modes[i]);
+   wall_override++;
+   phase=horizon_clock(&clock,&epoch);
+   timing=horizon_timing(epoch,phase);
+   assert(timing.scene==modes[i+1]&&timing.previous==modes[i]&&timing.step==0);
+   wall_override+=2;
+   phase=horizon_clock(&clock,&epoch);
+   assert(horizon_timing(epoch,phase).step==2*HORIZON_FPS);
+  }
+  assert(!horizon_solar_at(midnight+86400));
+  horizon_solar_count=0;
+ }
+ cfg=before;
+ face=before_face;
+ face_ready=before_ready;
+ wall_override=before_clock;
+ assert(!save());
+}
+
 static void test_settings_groups(void){
  Settings before=cfg;
  char label[40];
@@ -126,6 +200,18 @@ static void test_settings_groups(void){
  assert(cfg.hold_indicator!=before.hold_indicator);
  select_item("Power");
  assert(menu==PAGE_POWER);
+ select_item("Shut down");
+ assert(menu==PAGE_CONFIRM&&selected==0&&page_count()==3);
+ select_item("Suspend instead");
+ assert(menu==PAGE_CONFIRM&&pending_power==1&&selected==0&&page_count()==2);
+ select_item("Cancel");
+ assert(menu==PAGE_POWER);
+ select_item("Shut down");
+ select_item("Shut down now");
+ assert(menu==PAGE_INFO&&strstr(info_text,"unavailable"));
+ event("power");
+ assert(menu==PAGE_CONFIRM&&selected==0);
+ select_item("Cancel");
  event("hold");event("hold");event("hold");
  assert(menu==PAGE_APPS&&selected==6);
 
@@ -137,6 +223,29 @@ static void test_settings_groups(void){
  event("home");
  cfg=before;
  assert(!save());
+}
+
+static void test_shutdown_guard(void){
+ unsigned int regs[0x58/4]={0};
+ int old_gpio=gpio;
+ const volatile unsigned int *old_regs=power_regs;
+ power_regs=regs;
+ gpio=42;
+ regs[0x50/4]=0x5560;
+ regs[0x54/4]=0xf9;
+ assert(strstr(shutdown_blocked(),"Unplug USB"));
+ regs[0x54/4]=0xfa;
+ assert(strstr(shutdown_blocked(),"Release Power"));
+ regs[0x54/4]=0xfb;
+ assert(!shutdown_blocked());
+ regs[0x50/4]|=4;
+ assert(shutdown_blocked());
+ regs[0x50/4]=0x5568;
+ assert(!shutdown_blocked());
+ gpio=-1;
+ assert(shutdown_blocked());
+ gpio=old_gpio;
+ power_regs=old_regs;
 }
 
 static void test_wallpaper_picker(void){
@@ -480,6 +589,8 @@ int main(void){static const char *preset_faces[]={"blue-outline","sunset","aqua"
  strcpy(line,"alarm 7 30");command(line,reply,sizeof reply);assert(cfg.alarm_hour==7&&cfg.alarm_minute==30);
  strcpy(line,"alarm off");command(line,reply,sizeof reply);assert(cfg.alarm_hour==-1);
  test_settings_groups();
+ test_horizon_brightness();
+ test_shutdown_guard();
  test_wallpaper_picker();
  test_lyrics_reentry();
  test_audio_peer_routing();
