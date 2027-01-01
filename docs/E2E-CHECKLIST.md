@@ -1,5 +1,14 @@
 # End-to-end checklist: host, web dashboard and device push
 
+## dev-v0.1.22.5 native Add-ons beta
+
+| Area | Result | Evidence and limits |
+|---|---|---|
+| Windows companion | PASS on x64 CI | [Developer](https://github.com/sepisotoni/FractureOS-v3/actions/runs/51862984813) and [standard](https://github.com/sepisotoni/FractureOS-v3/actions/runs/51862987789) built x64 and ARM64 installers. Native CI opened the catalog inside Apps and exercised the preview, disabled timer cancellation and control retention after timer actions. ARM64 runtime and physical timer and palette effects remain open. |
+| Web and host | PASS | Chromium rendered the authenticated catalog. Its preview exercised install, settings, cancel, palette retention, disable and uninstall at desktop and compact widths. Go vet, race suite, updater tests and four host cross-builds passed. The hub actions were tested against a simulated TomTom. |
+| Device build | PASS offline | ARM build, 21 renderer comparisons and 16 storage, deployment and release fixtures passed. Physical upgrades, WinUSB media and device recovery remain open. |
+| Distribution | PASS | All 12 public hashes matched. The Linux script installed into an isolated prefix. The manual tag is excluded from version selection. |
+
 ## dev-v0.1.22.4 manual Add-ons beta
 
 | Area | Result | Evidence and limits |

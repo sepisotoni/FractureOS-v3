@@ -33,7 +33,7 @@ Project-owned original software is available under the [MIT License](LICENSE). T
 
 ## Quick Install
 
-**Manual beta** · [Add-ons v0.1.22.4](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22.4) adds a catalog, a preview and imports for shared timer and palette presets. Open **Apps → Browse add-ons…** after installing. Both Windows editions include the optional display and audio drivers. The developer edition includes the standalone Windows hub and optional WinUSB trial tools. Read the [developer guide](docs/DEVELOPER-BETA.md) and [add-on author guide](docs/ADD-ONS.md). Normal update checks skip this manual beta.
+**Manual beta** · [Native Add-ons v0.1.22.5](https://github.com/sepisotoni/FractureOS-v3/releases/tag/dev-v0.1.22.5) brings the catalog, installed library, preview and imports into the Windows dashboard. Open **Apps → Browse add-ons…** after installing. Both Windows editions include the optional display and audio drivers. The developer edition includes the standalone Windows hub and optional WinUSB trial tools. Read the [developer guide](docs/DEVELOPER-BETA.md) and [add-on author guide](docs/ADD-ONS.md). Normal update checks skip this manual beta.
 
 These instructions target a TomTom ONE v6 already running a compatible OpenTom installation. See the [platform checks](docs/DEVICE-VALIDATION.md) before deploying to the device.
 
