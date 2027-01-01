@@ -3,7 +3,7 @@
 import hashlib,json,os,shutil,subprocess,tarfile,tempfile,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
-VERSION='v0.1.22.5'
+VERSION='v0.1.22.6'
 OUT=ROOT/'build/release'
 developer=os.environ.get('FRACTURE_CHANNEL')=='developer'
 if developer:
@@ -28,7 +28,7 @@ for system in ('linux','windows'):
    flags='-s -w'+(' -H=windowsgui' if system=='windows' else '')
    if developer:
     flags+=' -X main.releaseChannel=developer'
-    for file in ('tools/card_setup.py','tools/make-portable-image.py','tools/inspect-ttbl.py','docs/DEVELOPER-BETA.md','docs/PORTABLE-IMAGE.md','tools/usb_trial.py','drivers/usb/run-test-gadget.sh','build/usb-beta/echo','build/usb-beta/controller.ko','build/usb-beta/gadgetfs.ko','LICENSE'):
+    for file in ('tools/card_setup.py','tools/make-portable-image.py','tools/inspect-ttbl.py','docs/DEVELOPER-BETA.md','docs/PORTABLE-IMAGE.md','tools/usb_trial.py','drivers/usb/run-test-gadget.sh','drivers/usb/usb-start.sh','drivers/usb/usb-gadget.sh','build/usb-beta/echo','build/usb-beta/controller.ko','build/usb-beta/gadgetfs.ko','LICENSE'):
      target=staging/file;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/file,target)
     if system=='windows':
      shutil.copy2(ROOT/'install/one-v6.cmd',staging/'one-v6.cmd')
