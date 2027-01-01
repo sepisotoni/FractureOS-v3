@@ -2,6 +2,7 @@ build/
 .worktree/
 artifacts/
 /third_party/tomtom-kernel/ttsystem
+/vendor/tomtom-kernel/ttsystem
 __pycache__/
 *.pyc
 host/rsrc_windows_*.syso

@@ -289,6 +289,7 @@ func (s *rawUSBSession) recycleIDs(ctx context.Context) error {
 	s.resetting, s.resetNonce, s.resetDone = true, nonce, done
 	s.mu.Unlock()
 	if err := s.sendFrame(ctx, rawUSBFrame{Kind: rawUSBReset, Payload: nonce[:]}); err != nil {
+		s.shutdown(err) // never stay half reset: incoming frames would be discarded forever
 		return err
 	}
 	select {

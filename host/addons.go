@@ -118,7 +118,19 @@ func loadAddons(dir string) (map[string]installedAddon, error) {
 	}
 	// One bad entry (a newer version's add-on, a half-written file) must not
 	// lock the whole library. Keep what is valid and set the original aside.
-	damaged := len(data) > 256*1024 || json.Unmarshal(data, &state) != nil || state == nil || len(state) > 100
+	var entries map[string]json.RawMessage
+	damaged := len(data) > 256*1024 || json.Unmarshal(data, &entries) != nil || entries == nil || len(entries) > 100
+	if !damaged {
+		// Decode one at a time so one wrong field type cannot discard the rest.
+		for id, raw := range entries {
+			var item installedAddon
+			if json.Unmarshal(raw, &item) != nil {
+				damaged = true
+				continue
+			}
+			state[id] = item
+		}
+	}
 	if damaged {
 		state = map[string]installedAddon{}
 	}
@@ -308,7 +320,7 @@ func changeAddonLibrary(ctx context.Context, dir string, request addonRequest) (
 }
 
 // themeName limits what may be echoed back into a device command.
-var themeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
+var themeName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,30}$`)
 
 type countdownRunning int
 
