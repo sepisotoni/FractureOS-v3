@@ -10,6 +10,16 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.7",
+		Status:  "Manual beta, not yet tried on a physical TomTom",
+		Changes: []string{
+			"Installing the TomTom update from the Windows app now keeps Switch to WinUSB. v0.1.22.6 dropped it.",
+			"The USB link can no longer hang if a request is cancelled while stream numbers are being recycled.",
+			"One unreadable add-on no longer discards the other installed add-ons.",
+			"Restore previous colours works with theme names containing an underscore.",
+		},
+	},
+	{
 		Version: "v0.1.22.6",
 		Status:  "Manual beta, not yet tried on a physical TomTom",
 		Changes: []string{
