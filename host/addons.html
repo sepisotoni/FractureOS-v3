@@ -255,9 +255,9 @@ function demoOperation(q) {
     item.package.focus_minutes=q.focus_minutes;
     item.package.break_minutes=q.break_minutes;
   } else if (q.action==='run') {
-    if (!item.enabled&&q.run!=='cancel') throw Error('Enable this add-on first.');
+    if (!item.enabled&&q.run!=='cancel'&&q.run!=='revert') throw Error('Enable this add-on first.');
     if (q.run==='cancel') demoTimerEnd=0;
-    else if (q.run==='apply') { item.previous_theme=demoPalette||'teal'; demoPalette=item.package.palette; }
+    else if (q.run==='apply') { const was=demoPalette||'teal'; if (was!==item.package.palette) item.previous_theme=was; demoPalette=item.package.palette; }
     else if (q.run==='revert') { demoPalette=item.previous_theme; delete item.previous_theme; }
     else if (!q.replace&&demoTimerEnd>Date.now()) { const e=Error('A countdown is already running'); e.status=409; throw e; }
     else demoTimerEnd=Date.now()+60_000*(q.run==='focus'?item.package.focus_minutes:item.package.break_minutes);

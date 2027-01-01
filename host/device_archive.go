@@ -22,7 +22,8 @@ func extractDeviceTools(bundle, stage string) error {
 	for _, entry := range archive.File {
 		name := entry.Name
 		if !strings.HasPrefix(name, "tools/") && !strings.HasPrefix(name, "device/scripts/") &&
-			name != "drivers/usb/run-test-gadget.sh" && !strings.HasPrefix(name, "build/") && !strings.HasPrefix(name, "assets/faces/") &&
+			name != "drivers/usb/run-test-gadget.sh" && name != "drivers/usb/usb-start.sh" &&
+			name != "drivers/usb/usb-gadget.sh" && !strings.HasPrefix(name, "build/") && !strings.HasPrefix(name, "assets/faces/") &&
 			!strings.HasPrefix(name, "assets/themes/") && !strings.HasPrefix(name, "assets/ui/") &&
 			name != "assets/branding/fracture.ico" {
 			continue

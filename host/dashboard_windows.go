@@ -1487,9 +1487,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case "cancel":
 				demoTimerEnd = time.Time{}
 			case "apply":
-				item.PreviousTheme = demoPalette
-				if item.PreviousTheme == "" {
-					item.PreviousTheme = "teal"
+				was := demoPalette
+				if was == "" {
+					was = "teal"
+				}
+				if was != item.Package.Palette {
+					item.PreviousTheme = was
 				}
 				demoAddons[request.ID] = item
 				demoPalette = item.Package.Palette

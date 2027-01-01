@@ -598,7 +598,7 @@ static void navigation_draw(void){char s[96],a[24],b[24];int i,start=(selected/4
  if(menu==PAGE_EDIT&&brightness_editor_open()){brightness_editor_draw();return;}
  if(menu==PAGE_EDIT){if(edit_parent==PAGE_QUIET&&(edit_field==1||edit_field==2))snprintf(s,sizeof s,"%02d:%02d",edit_value/60,edit_value%60);else snprintf(s,sizeof s,"%d",edit_value);center(85,s,5,accent);center(160,"Tap + / double tap -",1,muted);center(191,"Power: apply / hold 1.5s: cancel",1,muted);return;}
  if(menu==PAGE_INFO){
-  rounded(8,66,304,124,12,menu_backdrop_panel(rgb(10,14,24)));
+  rounded(8,66,304,124,12,menu_backdrop_panel(theme_color(theme.background)));
   text_fit(16,90,info_text,288,1,fg);
   center(160,"Power to go back",1,fg);
   return;
