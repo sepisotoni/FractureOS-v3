@@ -42,6 +42,8 @@ type addonPackage struct {
 type installedAddon struct {
 	Package addonPackage `json:"package"`
 	Enabled bool         `json:"enabled"`
+	// Colours in use before this palette was applied, so it can be undone.
+	PreviousTheme string `json:"previous_theme,omitempty"`
 }
 
 var bundledAddons = []addonPackage{
@@ -114,12 +116,40 @@ func loadAddons(dir string) (map[string]installedAddon, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > 256*1024 || json.Unmarshal(data, &state) != nil || state == nil || len(state) > 100 {
-		return nil, errors.New("the installed add-ons file is invalid")
+	// One bad entry (a newer version's add-on, a half-written file) must not
+	// lock the whole library. Keep what is valid and set the original aside.
+	var entries map[string]json.RawMessage
+	damaged := len(data) > 256*1024 || json.Unmarshal(data, &entries) != nil || entries == nil || len(entries) > 100
+	if !damaged {
+		// Decode one at a time so one wrong field type cannot discard the rest.
+		for id, raw := range entries {
+			var item installedAddon
+			if json.Unmarshal(raw, &item) != nil {
+				damaged = true
+				continue
+			}
+			state[id] = item
+		}
 	}
 	for id, item := range state {
 		if id != item.Package.ID || item.Package.validate() != nil {
-			return nil, errors.New("the installed add-ons file contains invalid data")
+			delete(state, id)
+			damaged = true
+		}
+	}
+	for _, bundled := range bundledAddons {
+		if item, ok := state[bundled.ID]; ok && item.Package.Version != bundled.Version && item.Package.Kind == bundled.Kind {
+			focus, pause := item.Package.Focus, item.Package.Break
+			item.Package = bundled
+			if bundled.Kind == addonTimer {
+				item.Package.Focus, item.Package.Break = focus, pause
+			}
+			state[bundled.ID] = item
+		}
+	}
+	if damaged {
+		if err := os.WriteFile(filepath.Join(dir, "addons.json.bad"), data, 0600); err != nil {
+			return nil, errors.New("the installed add-ons file is invalid and could not be backed up")
 		}
 	}
 	return state, nil
@@ -152,6 +182,8 @@ type addonRequest struct {
 	Focus   int           `json:"focus_minutes,omitempty"`
 	Break   int           `json:"break_minutes,omitempty"`
 	Run     string        `json:"run,omitempty"`
+	// Replace confirms that a countdown already running may be overwritten.
+	Replace bool `json:"replace,omitempty"`
 }
 
 func updateAddons(state map[string]installedAddon, request addonRequest) error {
@@ -218,6 +250,12 @@ func addonCommand(item installedAddon, action string) (string, error) {
 	if item.Package.Kind == addonTimer && action == "cancel" {
 		return "timer 0", nil
 	}
+	if item.Package.Kind == addonTheme && action == "revert" {
+		if !themeName.MatchString(item.PreviousTheme) {
+			return "", errors.New("there are no earlier colours to restore")
+		}
+		return "theme " + item.PreviousTheme, nil
+	}
 	if !item.Enabled {
 		return "", errors.New("enable this add-on first")
 	}
@@ -278,16 +316,67 @@ func changeAddonLibrary(ctx context.Context, dir string, request addonRequest) (
 	return state, http.StatusOK, nil
 }
 
-func runAddon(ctx context.Context, c Config, item installedAddon, action string) error {
-	command, err := addonCommand(item, action)
+// themeName limits what may be echoed back into a device command.
+var themeName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,30}$`)
+
+type countdownRunning int
+
+func (c countdownRunning) Error() string {
+	return fmt.Sprintf("A countdown is already running (%d:%02d left)", int(c)/60, int(c)%60)
+}
+
+func runAddon(ctx context.Context, dir string, c Config, item installedAddon, request addonRequest) error {
+	command, err := addonCommand(item, request.Run)
 	if err != nil {
 		return err
 	}
-	_, err = hubCallContext(ctx, c, command)
-	if err != nil {
+	starts := request.Run == "focus" || request.Run == "break"
+	var before struct {
+		Theme string `json:"theme"`
+		Timer int    `json:"timer_seconds"`
+	}
+	if (starts && !request.Replace) || request.Run == "apply" {
+		raw, err := hubCallContext(ctx, c, "status")
+		if err != nil {
+			return fmt.Errorf("TomTom: %w", err)
+		}
+		// An unreadable reply only loses the extra safety, not the action.
+		_ = json.Unmarshal([]byte(strings.TrimSpace(raw)), &before)
+	}
+	if starts && !request.Replace && before.Timer > 0 {
+		return countdownRunning(before.Timer)
+	}
+	if _, err = hubCallContext(ctx, c, command); err != nil {
 		return fmt.Errorf("TomTom: %w", err)
 	}
+	switch {
+	case request.Run == "apply" && before.Theme != item.Package.Palette && themeName.MatchString(before.Theme):
+		return setPreviousTheme(ctx, dir, item.Package.ID, before.Theme)
+	case request.Run == "revert":
+		return setPreviousTheme(ctx, dir, item.Package.ID, "")
+	}
 	return nil
+}
+
+func setPreviousTheme(ctx context.Context, dir, id, theme string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	unlock, err := lockAddonLibrary(ctx, filepath.Join(dir, "addons.lock"))
+	if err != nil {
+		return errors.New("the add-on library is busy or unavailable")
+	}
+	defer unlock()
+	state, err := loadAddons(dir)
+	if err != nil {
+		return err
+	}
+	item, ok := state[id]
+	if !ok {
+		return nil
+	}
+	item.PreviousTheme = theme
+	state[id] = item
+	return saveAddons(dir, state)
 }
 
 func addonAPIRoute(w http.ResponseWriter, r *http.Request, c Config) {
@@ -325,8 +414,13 @@ func addonAPIRoute(w http.ResponseWriter, r *http.Request, c Config) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err = runAddon(r.Context(), c, item, request.Run); err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
+		if err = runAddon(r.Context(), dir, c, item, request); err != nil {
+			status := http.StatusBadGateway
+			var busy countdownRunning
+			if errors.As(err, &busy) {
+				status = http.StatusConflict
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 		// Read again so a concurrent install or removal is visible after a slow command.

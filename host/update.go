@@ -82,11 +82,19 @@ func updateAssetName(tag string) (string, error) {
 	}
 }
 
-func checkUpdate(ctx context.Context) (updateOffer, error) {
-	offer := updateOffer{Current: version, Version: "v" + version, Page: "https://github.com/sepisotoni/FractureOS-v3/releases"}
-	req, e := http.NewRequestWithContext(ctx, "GET", releaseListURL, nil)
+type listedRelease struct {
+	Tag    string `json:"tag_name"`
+	Draft  bool   `json:"draft"`
+	Assets []struct {
+		Name  string `json:"name"`
+		State string `json:"state"`
+	} `json:"assets"`
+}
+
+func readReleasePage(ctx context.Context, endpoint string) ([]listedRelease, error) {
+	req, e := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if e != nil {
-		return offer, e
+		return nil, e
 	}
 	req.Header.Set("User-Agent", "FractureOS/"+version)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -94,28 +102,30 @@ func checkUpdate(ctx context.Context) (updateOffer, error) {
 	defer client.CloseIdleConnections()
 	res, e := client.Do(req)
 	if e != nil {
-		return offer, e
+		return nil, e
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return offer, fmt.Errorf("release check returned HTTP %d", res.StatusCode)
+		return nil, fmt.Errorf("release check returned HTTP %d", res.StatusCode)
 	}
 	data, e := io.ReadAll(io.LimitReader(res.Body, 512*1024+1))
 	if e != nil {
-		return offer, e
+		return nil, e
 	}
 	if len(data) > 512*1024 {
-		return offer, errors.New("release list too large")
+		return nil, errors.New("release list too large")
 	}
-	var releases []struct {
-		Tag    string `json:"tag_name"`
-		Draft  bool   `json:"draft"`
-		Assets []struct {
-			Name  string `json:"name"`
-			State string `json:"state"`
-		} `json:"assets"`
+	var releases []listedRelease
+	if err := json.Unmarshal(data, &releases); err != nil {
+		return nil, err
 	}
-	if e = json.Unmarshal(data, &releases); e != nil {
+	return releases, nil
+}
+
+func checkUpdate(ctx context.Context) (updateOffer, error) {
+	offer := updateOffer{Current: version, Version: "v" + version, Page: "https://github.com/sepisotoni/FractureOS-v3/releases"}
+	releases, e := readReleasePage(ctx, releaseListURL)
+	if e != nil {
 		return offer, e
 	}
 	for _, r := range releases {
@@ -159,6 +169,11 @@ func downloadReleaseFile(ctx context.Context, tag, name string) (string, string,
 	if (!manual && !releaseTag.MatchString(tag)) || name == "" || name != filepath.Base(name) {
 		return "", "", errors.New("invalid release asset")
 	}
+	return downloadCheckedAsset(ctx, tag, name)
+}
+
+// Callers validate the tag and select a fixed asset name before downloading.
+func downloadCheckedAsset(ctx context.Context, tag, name string) (string, string, error) {
 	base := releaseDownloadURL + url.PathEscape(tag) + "/"
 	client := updateClient(90 * time.Second)
 	defer client.CloseIdleConnections()

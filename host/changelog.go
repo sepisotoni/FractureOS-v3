@@ -10,6 +10,18 @@ type releaseNote struct {
 
 var releaseNotes = []releaseNote{
 	{
+		Version: "v0.1.22.6",
+		Status:  "Manual beta, not yet tried on a physical TomTom",
+		Changes: []string{
+			"Fixed the \"raw USB stream limit reached\" error: busy requests wait and stream numbers recycle.",
+			"Switch to WinUSB from the TomTom Developer menu, and keep it when updating the device from a developer package.",
+			"The TomTom logs each startup stage and restarts itself if no screen appears within 25 seconds.",
+			"Apps asks before replacing a running countdown, can restore previous colours and survives a damaged library file.",
+			"Apps now matches the web dashboard and has its own sidebar entry.",
+			"Easier-to-read TomTom text, and fixes for the overlapping date and cut-off messages.",
+		},
+	},
+	{
 		Version: "v0.1.22.5",
 		Status:  "Manual Add-ons beta",
 		Changes: []string{

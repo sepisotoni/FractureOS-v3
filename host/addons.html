@@ -71,6 +71,7 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);bo
 .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 13px}
 .tools a{color:var(--accent);font-size:14px;margin-left:auto}
 .card{min-height:147px}
+.card-bottom button,.tabs button{white-space:nowrap}
 .card p{color:var(--muted)}
 .badges{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:4px}
 .tag{display:inline-block;padding:2px 6px;border:1px solid #484e5a;border-radius:5px;font-size:12px;color:var(--muted)}
@@ -82,15 +83,41 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);bo
 .dialog-actions{display:flex;gap:9px;justify-content:flex-end;margin-top:14px}
 .settings nav p{padding:8px}
 @media(max-width:760px){.tools a{margin-left:0}.tools button{font-size:14px}}
+/* In the browser this page is part of the web dashboard, so it uses the same
+   colours and sidebar. The Windows-style look stays for the offline preview. */
+body:not(.demo){--bg:#04070f;--panel:rgba(255,255,255,.042);--button:rgba(255,255,255,.055);--input:rgba(5,8,16,.66);--text:#eef4fc;--muted:#93a1b8;--accent:#66e5ff;--primary:#1685e6;--active:rgba(50,181,250,.14);--edge:rgba(255,255,255,.11);color:var(--text);background:radial-gradient(900px 600px at 70% 10%,rgba(115,66,232,.22),transparent 70%),radial-gradient(800px 600px at 20% 90%,rgba(22,133,230,.18),transparent 70%),#04070f fixed;font-family:"Plus Jakarta Sans","Segoe UI Variable","Segoe UI",system-ui,sans-serif;padding:16px}
+body:not(.demo) .titlebar{display:none}
+body:not(.demo) .window{max-width:1180px;min-height:calc(100vh - 32px);margin:0 auto;background:rgba(9,13,24,.56);border-color:rgba(255,255,255,.16);border-radius:20px;overflow:hidden}
+body:not(.demo) .shell{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:calc(100vh - 34px)}
+body:not(.demo) .card,body:not(.demo) .panel{border-radius:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+body:not(.demo) button,body:not(.demo) input:not([type=checkbox]){border-radius:10px}
+body:not(.demo) button.primary{background:linear-gradient(90deg,#1685e6,#7342e8);color:#fff}
+body:not(.demo) #dashboard-link{display:none}
+.webnav{background:rgba(6,9,18,.5);border-right:1px solid var(--edge);padding:20px 12px}
+body.demo .webnav{display:none}
+.webnav .brand{margin:0 8px 14px;font-weight:700}
+.webnav .label{padding:12px 12px 6px;color:#8190a9;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.webnav a{display:block;padding:9px 12px;border-radius:10px;color:var(--muted);text-decoration:none;font-size:14px;font-weight:600}
+.webnav a:hover{background:rgba(255,255,255,.06);color:var(--text)}
+.webnav a[aria-current=page]{background:linear-gradient(90deg,#1685e6,#7342e8);color:#fff}
+.webnav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:720px){body:not(.demo){padding:0}body:not(.demo) .window{border-radius:0;min-height:100vh}body:not(.demo) .shell{display:block}.webnav{display:flex;flex-wrap:wrap;gap:4px;padding:10px;border-right:0;border-bottom:1px solid var(--edge)}.webnav .brand{width:100%;margin:0 4px 4px}.webnav .label{display:none}}
 </style>
 </head>
 <body>
 <main class="window" aria-label="FractureOS Add-ons">
  <div class="titlebar"><img src="/favicon.ico" alt="">FractureOS — Dashboard <span class="preview">Add-ons</span></div>
  <div class="shell" id="shell">
+  <nav class="webnav" aria-label="Main navigation">
+   <div class="brand"><img src="/favicon.ico" alt="">FractureOS</div>
+   <div class="label">Main</div><a data-web="overview">Overview</a><a data-web="device">Device</a><a data-web="appearance">Appearance</a>
+   <div class="label">Connect</div><a data-web="integrations">Integrations</a><a aria-current="page" href="#" onclick="return false">Apps</a>
+   <div class="label">System</div><a data-web="system">System</a><a data-web="changelog">What’s new</a>
+  </nav>
+
   <aside class="sidebar">
    <div class="brand"><img src="/favicon.ico" alt="">FractureOS</div>
-   <p class="version">v0.1.22.5</p>
+   <p class="version">v0.1.22.6</p>
    <div class="group"><h2>TOMTOM</h2>
     <div class="destination"><span class="nav-icon" aria-hidden="true">⌂</span>Home</div>
     <div class="destination"><span class="nav-icon" aria-hidden="true">▣</span>My TomTom</div>
@@ -119,7 +146,7 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);bo
     <button id="import-button">Import add-on…</button>
     <button id="example-button">Download example</button>
     <input id="import-file" type="file" accept=".json,application/json" hidden>
-    <a href="https://github.com/sepisotoni/FractureOS-v3/blob/dev-v0.1.22.5/docs/ADD-ONS.md" target="_blank" rel="noreferrer">Create an add-on</a>
+    <a href="https://github.com/sepisotoni/FractureOS-v3/blob/dev-v0.1.22.6/docs/ADD-ONS.md" target="_blank" rel="noreferrer">Create an add-on</a>
     <a id="demo-link" href="/addons?preview=1">Open preview</a>
    </div>
    <section id="body" aria-label="Apps content"></section>
@@ -184,7 +211,7 @@ function settingsPanel() {
   if (p.kind==='timer-preset') {
     fields='<p>Timer durations are saved on this PC.</p><form id="timer-settings"><label class="setting">Focus minutes<input name="focus" type="number" required min="1" max="120" value="'+p.focus_minutes+'"></label><label class="setting">Break minutes<input name="rest" type="number" required min="1" max="60" value="'+p.break_minutes+'"></label><button type="submit">Save settings</button></form><fieldset><legend>TomTom countdown</legend><p>The TomTom has one shared countdown. Starting or cancelling a timer changes that countdown.</p><div class="actions">'+button('run-focus','Start focus',p.id,'primary')+button('run-break','Start break',p.id)+button('run-cancel','Cancel countdown',p.id)+'</div></fieldset>';
   } else {
-    fields='<p>The '+esc(p.palette)+' palette changes the TomTom’s built-in menu colours.</p><fieldset><legend>TomTom appearance</legend>'+button('run-apply','Apply palette',p.id,'primary')+'</fieldset>';
+    fields='<p>The '+esc(p.palette)+' palette changes the TomTom’s built-in menu colours.</p><fieldset><legend>TomTom appearance</legend>'+button('run-apply','Apply palette',p.id,'primary')+(installed(p.id)?.previous_theme?button('run-revert','Restore previous colours',p.id):'')+'</fieldset>';
   }
   return '<div class="settings"><nav aria-label="Installed apps">'+library.installed.map(a=>'<button type="button" data-action="manage" data-id="'+esc(a.package.id)+'" aria-pressed="'+(a.package.id===p.id)+'">'+esc(a.package.name)+'</button>').join('')+'</nav><article class="panel"><h2>'+esc(p.name)+'</h2><div class="badges">'+badge(kind(p),'blue')+badge(item.enabled?'Enabled':'Disabled',item.enabled?'on':'')+'</div>'+fields+'</article></div>';
 }
@@ -208,9 +235,11 @@ async function request(path, operation) {
     init.headers['Content-Type']='application/json';
     init.body=JSON.stringify(operation);
   }
-  const response=await fetch('/addons/'+path, init);
+  let response;
+  try { response=await fetch('/addons/'+path, init); }
+  catch { throw Error('FractureOS on this PC is not answering. Open Add-ons again from the app.'); }
   if (response.status===401) throw Error('This session expired. Open Add-ons again from the Windows app.');
-  if (!response.ok) throw Error(await response.text());
+  if (!response.ok) { const e=Error((await response.text()).trim()); e.status=response.status; throw e; }
   return response;
 }
 function demoOperation(q) {
@@ -226,9 +255,11 @@ function demoOperation(q) {
     item.package.focus_minutes=q.focus_minutes;
     item.package.break_minutes=q.break_minutes;
   } else if (q.action==='run') {
-    if (!item.enabled&&q.run!=='cancel') throw Error('Enable this add-on first.');
+    if (!item.enabled&&q.run!=='cancel'&&q.run!=='revert') throw Error('Enable this add-on first.');
     if (q.run==='cancel') demoTimerEnd=0;
-    else if (q.run==='apply') demoPalette=item.package.palette;
+    else if (q.run==='apply') { const was=demoPalette||'teal'; if (was!==item.package.palette) item.previous_theme=was; demoPalette=item.package.palette; }
+    else if (q.run==='revert') { demoPalette=item.previous_theme; delete item.previous_theme; }
+    else if (!q.replace&&demoTimerEnd>Date.now()) { const e=Error('A countdown is already running'); e.status=409; throw e; }
     else demoTimerEnd=Date.now()+60_000*(q.run==='focus'?item.package.focus_minutes:item.package.break_minutes);
     updatePreviewDevice();
   }
@@ -241,10 +272,11 @@ async function perform(q, message, nextView) {
     if (demo) demoOperation(q);
     else library=await (await request('api',q)).json();
     if (nextView) view=nextView;
-    if (q.action!=='run') render();
+    if (q.action!=='run'||q.run==='apply'||q.run==='revert') render();
     status(demo ? 'Preview · '+message : message);
   } catch (error) {
-    status(error.message,true);
+    if (error.status===409&&q.action==='run') review('Replace the running countdown?',error.message+'. Starting this one replaces it.','Replace',()=>perform({...q,replace:true},message,nextView));
+    else status(error.message,true);
   } finally {
     busy=false;
     el('body').setAttribute('aria-busy','false');
@@ -284,7 +316,7 @@ el('body').addEventListener('click', e=>{
         return;
       }
     }
-    perform({action:'run',id,run:action.slice(4)},action==='run-apply'?'Palette applied.':action==='run-cancel'?'Countdown cancelled.':'Timer started.');
+    perform({action:'run',id,run:action.slice(4)},action==='run-apply'?'Palette applied.':action==='run-revert'?'Previous colours restored.':action==='run-cancel'?'Countdown cancelled.':'Timer started.');
   }
 });
 el('body').addEventListener('submit', e=>{
@@ -320,6 +352,7 @@ el('example-button').onclick=async ()=>{
   if (token && location.protocol!=='file:') {
     el('dashboard-link').hidden=false;
     el('dashboard-link').href='/?page=integrations#'+encodeURIComponent(token);
+    for (const a of document.querySelectorAll('[data-web]')) a.href='/?page='+a.dataset.web+'#'+encodeURIComponent(token);
     el('demo-link').href='/addons?preview=1#'+encodeURIComponent(token);
     el('demo-link').rel='noopener';
     el('demo-link').target='_blank';
@@ -332,6 +365,8 @@ el('example-button').onclick=async ()=>{
   } else {
     try {library=await (await request('api')).json();}
     catch(error) {status(error.message,true);}
+    // The local settings server exits after 5 idle minutes; an open page is not idle.
+    setInterval(()=>request('api').catch(error=>status(error.message,true)),60_000);
   }
   render();
 })();

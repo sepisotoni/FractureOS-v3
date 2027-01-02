@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -215,6 +216,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 	type addonResult struct {
 		changed bool
 		message string
+		// replace holds a start request waiting for "replace the countdown?".
+		replace *addonRequest
+		done    string
 	}
 	var addonResponse addonResult
 	var appsLoaded, waitingForApps bool
@@ -404,6 +408,11 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			}
 			user32.NewProc("MoveWindow").Call(v, uintptr(bounds.x), uintptr(bounds.y-offsetY), uintptr(bounds.width), uintptr(bounds.height), 0)
 		}
+		// MoveWindow defers painting while sibling positions and clipping regions
+		// change. Queue one paint for the finished layout, including child
+		// borders. The dashboard's own paint excludes child windows.
+		const redrawLayout = 0x0001 | 0x0004 | 0x0080 | 0x0400 // INVALIDATE | ERASE | ALLCHILDREN | FRAME
+		user32.NewProc("RedrawWindow").Call(hwnd, 0, 0, redrawLayout)
 	}
 	scrollEditor := func(next int) {
 		editorScroll = max(0, min(next, appearanceRows-appearanceVisibleRows))
@@ -416,7 +425,6 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		var client winRect
 		user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 		layoutChildren(int(client.Right))
-		invalidate()
 	}
 	labelWide := func(s string, x, y, w int) {
 		captions = append(captions, dashboardCaption{s, x, y, w})
@@ -502,11 +510,17 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 		packet, err := nativeClockSample(choice)
 		previewHint = "Clock face and time format"
 		if settingsSample {
-			previewHint = "Menu colours and selection highlight"
+			previewHint = "Selected menu colours"
 			packet.Model = strings.Replace(packet.Model, "\nEND\n", "\npreview_settings=1\nEND\n", 1)
 		} else if changed == 2204 || hourOnly >= 0 {
 			packet.Model = onTheHourModel(packet.Model, packet.Received, offset)
 			previewHint = "How the clock looks on the hour"
+		}
+		// The preview buttons draw their selection from settingsSample.
+		for _, id := range []int{2213, 2214} {
+			if button := fields[id]; button != 0 {
+				user32.NewProc("InvalidateRect").Call(button, 0, 0)
+			}
 		}
 		clockPreview, clockPreviewError = packet, ""
 		if err != nil {
@@ -616,10 +630,12 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			page  int
 		}
 		var tabs []tab
+		tabWidth := 152
 		switch dashboardNav[dashboardNavIndex(pageIndex)].page {
 		case dashboardDevicePage:
 			tabs = []tab{{"General", dashboardDevicePage}, {"Quiet hours", dashboardQuietPage}, {"Timers & alarm", dashboardTimersPage}}
 		case 1:
+			tabWidth = 190
 			tabs = []tab{{"Clock & colours", 1}, {"Wallpaper", 25}}
 		case dashboardAppsPage:
 			if isAddonPage() {
@@ -637,7 +653,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			tabs = []tab{{"Software updates", 5}, {"What's new", dashboardNewsPage}}
 		}
 		for i, tab := range tabs {
-			button(3000+tab.page, tab.label, 25+i*166, 86, 152)
+			button(3000+tab.page, tab.label, 25+i*(tabWidth+14), 86, tabWidth)
 		}
 	}
 	sourceIndex := func(id int) int {
@@ -806,7 +822,6 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			user32.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client)))
 		}
 		layoutChildren(int(client.Right))
-		invalidate()
 	}
 	scrollViewport := func(request uintptr) {
 		position := &scrollY
@@ -1109,6 +1124,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			} else {
 				button(4548, "Apply palette", 53, 303, 223)
 				user32.NewProc("EnableWindow").Call(fields[4548], uintptr(boolNumber(item.Enabled)))
+				if item.PreviousTheme != "" {
+					button(4549, "Restore previous colours", 53, 359, 300)
+				}
 				if !addonPreview {
 					button(3001, "Choose another palette", 300, 303, 341)
 				}
@@ -1390,7 +1408,8 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				labelWide("Windows app updates verify downloads and reopen the app when ready.", 42, 261, 820)
 			}
 			button(272, "Update TomTom", 42, 322, 220)
-			labelWide("Install the TomTom software matching this Windows app. Keep your TomTom connected.", 42, 374, 820)
+			button(273, "Latest TomTom beta…", 42, 382, 244)
+			labelWide("Install a device beta over USB Ethernet, directly or through your hub.", 42, 425, 820)
 		}
 		syncViewport()
 		if sampleOnly {
@@ -1448,7 +1467,19 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				showAddonMessage("", err)
 				return
 			}
+			if (request.Run == "focus" || request.Run == "break") && !request.Replace && time.Until(demoTimerEnd) > 0 {
+				if !confirmAddon("Replace the running countdown?", "A countdown is already running. Starting this one replaces it.") {
+					return
+				}
+			}
 			switch request.Run {
+			case "revert":
+				demoPalette = item.PreviousTheme
+				item.PreviousTheme = ""
+				demoAddons[request.ID] = item
+				addonNote = note
+				buildPage()
+				return
 			case "focus":
 				demoTimerEnd = time.Now().Add(time.Duration(item.Package.Focus) * time.Minute)
 			case "break":
@@ -1456,7 +1487,18 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case "cancel":
 				demoTimerEnd = time.Time{}
 			case "apply":
+				was := demoPalette
+				if was == "" {
+					was = "teal"
+				}
+				if was != item.Package.Palette {
+					item.PreviousTheme = was
+				}
+				demoAddons[request.ID] = item
 				demoPalette = item.Package.Palette
+				addonNote = note
+				buildPage()
+				return
 			}
 			showAddonMessage(note, nil)
 			return
@@ -1476,17 +1518,25 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					if !ok {
 						err = fmt.Errorf("this add-on was removed. Reload the library.")
 					} else {
-						err = runAddon(windowCtx, conf, item, request.Run)
+						err = runAddon(windowCtx, configDir(), conf, item, request)
 					}
 				}
 			} else {
 				_, _, err = changeAddonLibrary(windowCtx, configDir(), request)
 			}
-			if err != nil {
+			result := addonResult{changed: err == nil && (request.Action != "run" || request.Run == "apply" || request.Run == "revert")}
+			var busy countdownRunning
+			if errors.As(err, &busy) {
+				again := request
+				again.Replace = true
+				result.replace, result.done = &again, note
+				note = busy.Error()
+			} else if err != nil {
 				note = err.Error()
 			}
+			result.message = note
 			mu.Lock()
-			addonResponse = addonResult{changed: err == nil && request.Action != "run", message: note}
+			addonResponse = result
 			ok := alive
 			mu.Unlock()
 			if ok {
@@ -2243,14 +2293,14 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 				focus, _ := strconv.Atoi(strings.TrimSpace(get(4542)))
 				rest, _ := strconv.Atoi(strings.TrimSpace(get(4543)))
 				performAddon(addonRequest{Action: "settings", ID: addonSelected, Focus: focus, Break: rest}, "Timer settings saved")
-			case 4545, 4546, 4547, 4548:
+			case 4545, 4546, 4547, 4548, 4549:
 				item := addonState[addonSelected]
 				if (id == 4545 || id == 4546) && (get(4542) != strconv.Itoa(item.Package.Focus) || get(4543) != strconv.Itoa(item.Package.Break)) {
 					showAddonMessage("Save the edited durations before starting.", nil)
 					return 0
 				}
-				actions := [...]string{"focus", "break", "cancel", "apply"}
-				notes := [...]string{"Focus countdown started", "Break countdown started", "Countdown cancelled", "Palette applied"}
+				actions := [...]string{"focus", "break", "cancel", "apply", "revert"}
+				notes := [...]string{"Focus countdown started", "Break countdown started", "Countdown cancelled", "Palette applied", "Previous colours restored"}
 				performAddon(addonRequest{Action: "run", ID: addonSelected, Run: actions[id-4545]}, notes[id-4545])
 			case 2203, 2205, 2490, 3318:
 				route := map[int]string{2203: "appearance/wallpaper", 2205: "appearance/studio", 2490: "integrations/agenda", 3318: "device/timers"}[id]
@@ -2365,7 +2415,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					}
 				}
 				async(func() (string, error) { return installUpdate(context.Background()) })
-			case 272:
+			case 272, 273:
 				if experimentalWinUSB(c) {
 					mu.Lock()
 					message = "Use USB Ethernet or your hub to update the TomTom."
@@ -2373,9 +2423,11 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					invalidate()
 					return 0
 				}
-				answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Install the TomTom software matching this Windows app? Keep the TomTom connected and leave FractureOS open until the update finishes."))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
-				if answer != 6 {
-					return 0
+				if id == 272 {
+					answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide("Install the TomTom software matching this Windows app? Keep the TomTom connected and leave FractureOS open until the update finishes."))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
+					if answer != 6 {
+						return 0
+					}
 				}
 				mu.Lock()
 				if busy {
@@ -2398,6 +2450,26 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					conf, err := readConfig()
 					if err != nil {
 						return "", err
+					}
+					if id == 273 {
+						ctx := context.Background()
+						offer, err := checkDeviceBetaViaHub(ctx, conf)
+						if err != nil {
+							return "", err
+						}
+						if !offer.Available {
+							return fmt.Sprintf("TomTom %s is up to date. Latest beta: %s.", offer.Current, offer.Version), nil
+						}
+						prompt := fmt.Sprintf("Install TomTom beta %s over %s? Stop sharing and keep the TomTom connected until it finishes.", offer.Version, offer.Current)
+						answer, _, _ := user32.NewProc("MessageBoxW").Call(wnd, uintptr(unsafe.Pointer(wide(prompt))), uintptr(unsafe.Pointer(wide("Update your TomTom?"))), 4|0x20|0x100)
+						if answer != 6 {
+							return "TomTom update canceled.", nil
+						}
+						err = deviceUpdateFromRelease(ctx, conf, reportProgress, hubRequestContext, time.Second, "start-beta", "dev-"+offer.Version)
+						if err != nil {
+							return "", err
+						}
+						return "TomTom beta " + offer.Version + " installed.", nil
 					}
 					if effectiveConnectionMode(conf) == "hub" {
 						if err := deviceUpdateViaHub(context.Background(), conf, reportProgress); err != nil {
@@ -2699,6 +2771,9 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 					buildPage()
 				} else {
 					invalidate()
+				}
+				if result.replace != nil && confirmAddon("Replace the running countdown?", result.message+". Starting this one replaces it.") {
+					performAddon(*result.replace, result.done)
 				}
 			}
 			return 0
@@ -3375,7 +3450,7 @@ func runDashboard(trayContext context.Context, forwarding *windowsForwarding) er
 			case 5, dashboardQuietPage, dashboardTimersPage:
 				height := 226
 				if pageIndex == 5 {
-					height = 300
+					height = 346
 				}
 				if pageIndex == dashboardQuietPage {
 					height = 340

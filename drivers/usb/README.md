@@ -35,7 +35,7 @@ fixture consistency check, not a kernel parser, USB compliance test, Microsoft
 OS descriptor implementation, binding test, or evidence of Windows operation.
 
 Source observations below refer to `drivers/usb/gadget/` in the archived
-`vendor/tomtom-kernel/linux-cc70c3ea.tar.gz`, also inspected in the matching
+`third_party/tomtom-kernel/linux-cc70c3ea.tar.gz`, also inspected in the matching
 local OpenTom source tree. They do not establish runtime behavior.
 
 - `inode.c:1756` requests a high-speed probe, but `s3c24xx_udc.c:345`

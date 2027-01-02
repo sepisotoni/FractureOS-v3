@@ -45,7 +45,7 @@
 #endif
 #endif /* device platform includes */
 #ifndef FRACTURE_VERSION
-#define FRACTURE_VERSION "0.1.22.5"
+#define FRACTURE_VERSION "0.1.22.6"
 #endif
 #define W 320
 #define H 240
@@ -272,6 +272,12 @@ static void load(void){char line[128],key[40];int n;FILE *f=fopen(config_path,"r
  else if(!strcmp(key,"last_alarm_day"))cfg.last_alarm_day=n;}}
  fclose(f);if(cfg.quiet_mode)cfg.quiet_action=cfg.quiet_mode;}
 #include "symbols.h"
+/* Secondary text: theme files keep their muted colour, drawn a third of the way
+ * toward the foreground so hints and unselected rows stay readable. */
+static uint16_t theme_muted(void){
+ uint16_t a=theme_color(theme.muted),b=theme_color(theme.foreground);
+ return (uint16_t)(((((a>>11)*2+(b>>11))/3)<<11)|(((((a>>5)&63)*2+((b>>5)&63))/3)<<5)|(((a&31)*2+(b&31))/3));
+}
 #include "dashboard.h"
 #include "weather.h"
 #include "media.h"
@@ -317,6 +323,7 @@ static int brightness_read(void){
 #include "mirror.h"
 #include "gps.h"
 #include "hub_settings.h"
+#include "developer.h"
 #include "navigation.h"
 #include "power.h"
 #include "startup.h"
@@ -339,7 +346,7 @@ static void render(void){char s[64];int height,horizon_face=!alert&&horizon_enab
  if(mirror_frame&&!alert){mirror_draw();power_draw();return;}
 #endif
  if(horizon_face&&t.tm_year>=120&&!menu){horizon_draw(&t,phase,epoch);power_draw();return;}
- bg=theme_color(theme.background);fg=theme_color(theme.foreground);muted=theme_color(theme.muted);accent=theme_color(theme.accent);
+ bg=theme_color(theme.background);fg=theme_color(theme.foreground);muted=theme_muted();accent=theme_color(theme.accent);
 #ifndef FRACTURE_RENDER_ONLY
  if(horizon_face&&t.tm_year>=120&&horizon_menu_uses_scene())
   horizon_menu_active=horizon_menu_frame(bg,epoch,phase);
@@ -511,7 +518,7 @@ static void command(char *line,char *reply,size_t cap){char *name,*a,*b,*extra;i
  }
  if(weather_command(name,a,b)||media_command(name,a,b)||agenda_command(name,a)){dirty=1;snprintf(reply,cap,"OK\n");return;}
  if(!strcmp(name,"status")&&!a){localtime_now(&t);for(i=0;i<FACE_WIDGET_COUNT;i++){if(face.widgets[i].kind==1){battery_refresh();break;}}snprintf(reply,cap,"{\"version\":\"%s\",\"profile\":\"%s\",\"theme\":\"%s\",\"face\":\"%s\",\"face_loaded\":%s,\"brightness\":%d,\"dynamic_brightness\":%s,\"backlight\":%d,\"offset\":%d,\"alarm_hour\":%d,\"alarm_minute\":%d,\"timer_seconds\":%d,\"menu\":%d,\"selection\":%d,\"frames\":%d,\"time_valid\":%s,\"hold_live\":%s,\"power_down\":%d,\"stopwatch_seconds\":%d,\"stopwatch_running\":%s,\"media_view\":%s,\"media_art_loaded\":%d,\"media_seq\":%u,\"media_action\":\"%s\",\"media_arg\":%d,\"media_pending\":%s}\n",FRACTURE_VERSION,profiles[effective_profile()],cfg.theme_name,cfg.face,face_ready?"true":"false",cfg.brightness,cfg.dynamic_brightness?"true":"false",brightness_read(),cfg.offset,cfg.alarm_hour,cfg.alarm_minute,timer_end>mono()?(int)(timer_end-mono()):0,menu,selected,frame_count,t.tm_year>=120?"true":"false",power_regs?"true":"false",power_down,(int)(watch_elapsed+(watch_start?mono()-watch_start:0)),watch_start?"true":"false",menu==PAGE_PLAYER||menu==PAGE_MEDIA_MORE||menu==PAGE_LYRICS||(menu==PAGE_EDIT&&edit_parent==PAGE_PLAYER)?"true":"false",media_art_loaded,media_sequence,media_action,media_argument,media_sequence!=media_ack&&mono()-media_action_at<10?"true":"false");
- {size_t used=strlen(reply);if(used>=2){snprintf(reply+used-2,cap-used+2,",\"telemetry\":%d,\"weather\":%d,\"notifications\":%d,\"media_enabled\":%d,\"appearance\":%d,\"cpu\":%d,\"ram\":%d,\"disk\":%d,\"traffic\":%d,\"weather_live\":%s,\"weather_code\":%d,\"temperature_tenths\":%d,\"weather_unusual\":%s,\"weather_visible\":%s,\"cpu_temp_tenths\":%d,\"cpu_temp_pc\":%s,\"notification_seconds\":%d,\"menu_timeout\":%d,\"notification_active\":%s,\"lyrics_view\":%s,\"lyrics_page\":%d,\"weather_view\":%s,\"agenda_view\":%s,\"lyrics_index\":%d,\"lyrics_buffer\":%d,\"forecast_saved_at\":%ld,\"horizon_solar_supported\":true,\"horizon_solar_cached\":%s}\n",cfg.telemetry,cfg.weather,cfg.notifications,cfg.media,cfg.appearance,metrics_live()?cpu:-1,metrics_live()?ram:-1,metrics_live()?disk_usage:-1,metrics_live()?(net_up>net_down?net_up:net_down):-1,weather_live()?"true":"false",weather_code,weather_temp,weather_unusual?"true":"false",weather_visible()?"true":"false",temperature_live()?cpu_temp:-1000,temp_pc?"true":"false",cfg.notice_seconds,cfg.menu_timeout,notice_live()?"true":"false",menu==PAGE_LYRICS?"true":"false",lyrics_page,weather_page(menu)?"true":"false",menu==PAGE_AGENDA?"true":"false",lyrics_index,lyrics_window?lyrics_window->count:0,forecast_saved,horizon_solar_count?"true":"false");used=strlen(reply);if(used>=2)snprintf(reply+used-2,cap-used+2,",\"audio_active\":%s,\"audio_blocked\":%s,\"wallpaper_active\":%s}\n",audio_pid>0?"true":"false",alert?"true":"false",wallpaper?"true":"false");used=strlen(reply);
+ {size_t used=strlen(reply);if(used>=2){snprintf(reply+used-2,cap-used+2,",\"telemetry\":%d,\"weather\":%d,\"notifications\":%d,\"media_enabled\":%d,\"appearance\":%d,\"cpu\":%d,\"ram\":%d,\"disk\":%d,\"traffic\":%d,\"weather_live\":%s,\"weather_code\":%d,\"temperature_tenths\":%d,\"weather_unusual\":%s,\"weather_visible\":%s,\"cpu_temp_tenths\":%d,\"cpu_temp_pc\":%s,\"notification_seconds\":%d,\"menu_timeout\":%d,\"notification_active\":%s,\"lyrics_view\":%s,\"lyrics_page\":%d,\"weather_view\":%s,\"agenda_view\":%s,\"lyrics_index\":%d,\"lyrics_buffer\":%d,\"forecast_saved_at\":%ld,\"horizon_solar_supported\":true,\"usb_menu_supported\":true,\"horizon_solar_cached\":%s}\n",cfg.telemetry,cfg.weather,cfg.notifications,cfg.media,cfg.appearance,metrics_live()?cpu:-1,metrics_live()?ram:-1,metrics_live()?disk_usage:-1,metrics_live()?(net_up>net_down?net_up:net_down):-1,weather_live()?"true":"false",weather_code,weather_temp,weather_unusual?"true":"false",weather_visible()?"true":"false",temperature_live()?cpu_temp:-1000,temp_pc?"true":"false",cfg.notice_seconds,cfg.menu_timeout,notice_live()?"true":"false",menu==PAGE_LYRICS?"true":"false",lyrics_page,weather_page(menu)?"true":"false",menu==PAGE_AGENDA?"true":"false",lyrics_index,lyrics_window?lyrics_window->count:0,forecast_saved,horizon_solar_count?"true":"false");used=strlen(reply);if(used>=2)snprintf(reply+used-2,cap-used+2,",\"audio_active\":%s,\"audio_blocked\":%s,\"wallpaper_active\":%s}\n",audio_pid>0?"true":"false",alert?"true":"false",wallpaper?"true":"false");used=strlen(reply);
  if(used>=2)snprintf(reply+used-2,cap-used+2,",\"configured_profile\":\"%s\",\"quiet_mode\":%d,\"quiet_action\":%d,\"quiet_start\":%d,\"quiet_end\":%d,\"muted\":%d,\"notifications_muted\":%s,\"bedside_brightness\":%d,\"weather_warning\":%d,\"weather_ahead\":%d,\"wallpaper_contrast\":%d,\"clock_format\":%d,\"notice_attach\":true,\"notice_push\":true,\"notice_icon_cache\":true,\"lyrics_generation\":%u,\"wallpaper_picker\":%s,\"wallpaper_request\":\"%s\",\"wallpaper_seq\":%u,\"wallpaper_gallery\":%u,\"wallpaper_hash\":%lu,\"mirror_remote\":true,\"mirror_view\":%s,\"mirror_active\":%s,\"hub_settings_view\":%s,\"hub_settings_seq\":%u,\"hub_settings_field\":%d,\"hub_settings_value\":%d,\"battery_state\":%d,\"link_live\":%s}\n",profiles[cfg.profile],cfg.quiet_mode,cfg.quiet_action,cfg.quiet_start,cfg.quiet_end,cfg.muted,notifications_muted()?"true":"false",cfg.bedside_brightness,weather_live()?weather_warning:0,weather_ahead,cfg.wallpaper_contrast,cfg.clock_format,lyrics_generation,menu==PAGE_WALLPAPER&&!wallpaper_options_ready?"true":"false",wallpaper_request,wallpaper_sequence,menu==PAGE_WALLPAPER&&!wallpaper_gallery?wallpaper_gallery_generation:0,wallpaper_hash,!alert?"true":"false",mirror_frame?"true":"false",hub_settings_open()?"true":"false",hub_pending,hub_pending_field,hub_pending_value,battery_state,link_live()?"true":"false");}}return;}
  if(!strcmp(name,"hub-settings")&&a&&!b){
   if(hub_settings_state(a))snprintf(reply,cap,"OK\n");
@@ -651,16 +658,30 @@ static void inputs(double now){struct input_event e;ssize_t n;
  if(tap_due&&now>=tap_due){tap_due=0;event("tap");}
  power_poll(now);
  if(power_due&&now>=power_due){power_due=0;event("power");}}
+/* Startup breadcrumbs on the card, plus a watchdog. Console output is lost at
+ * boot, so without these a unit stuck on the logo leaves no evidence. If no
+ * screen is drawn in time SIGALRM ends the process and boot.sh retries. */
+#define BOOT_WATCHDOG_SECONDS 25 /* under boot.sh's 30 s "healthy run" mark */
+static int boot_watching;
+static void boot_stage(const char *stage){
+ char path[640],old[650];const char *slash=strrchr(config_path,'/');struct stat info;FILE *f;
+ snprintf(path,sizeof path,"%.*s/boot.log",slash?(int)(slash-config_path):1,slash?config_path:".");
+ if(!stat(path,&info)&&info.st_size>8192){snprintf(old,sizeof old,"%s.old",path);rename(path,old);}
+ if(!(f=fopen(path,"a")))return;
+ fprintf(f,"%ld pid=%ld %s %s\n",(long)time(NULL),(long)getpid(),FRACTURE_VERSION,stage);
+ fflush(f);fsync(fileno(f));fclose(f);
+}
+static void boot_ready(void){if(!boot_watching)return;alarm(0);boot_watching=0;boot_stage("ready");}
 static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];double start=mono(),last_tick=-1,backlight_due=0;int count,client,last_bedside=-1,last_mute=-1,last_horizon_frame=-1;char line[CONTROL_LINE_SIZE],reply[20000];FILE *pid;struct tm t;
  lockfd=open("/tmp/fracture-v3.lock",O_CREAT|O_RDWR,0600);if(lockfd<0||flock(lockfd,LOCK_EX|LOCK_NB)){fprintf(stderr,"Already running\n");return 1;}
- if(framebuffer()){perror("framebuffer");return 1;}listener=socket(AF_UNIX,SOCK_STREAM,0);if(listener<0)return 1;memset(&addr,0,sizeof addr);addr.sun_family=AF_UNIX;strcpy(addr.sun_path,SOCK);unlink(SOCK);umask(077);
- if(bind(listener,(struct sockaddr*)&addr,sizeof addr)||listen(listener,4)){perror("control socket");return 1;}
+ if(framebuffer()){perror("framebuffer");boot_stage("FAILED to open screen");return 1;}boot_stage("screen open");listener=socket(AF_UNIX,SOCK_STREAM,0);if(listener<0)return 1;memset(&addr,0,sizeof addr);addr.sun_family=AF_UNIX;strcpy(addr.sun_path,SOCK);unlink(SOCK);umask(077);
+ if(bind(listener,(struct sockaddr*)&addr,sizeof addr)||listen(listener,4)){perror("control socket");boot_stage("FAILED to open control socket");return 1;}
  input=open("/dev/input/event0",O_RDONLY|O_NONBLOCK);
 #ifdef __arm__
  gpio=open("/dev/hwstatus",O_RDONLY|O_NONBLOCK);if(gpio>=0){GPIO_BUTTON_EVENT b;if(!ioctl(gpio,IOR_BUTTON_EVENT,&b))last_button=b.sequence;}
  light=open("/dev/pwm",O_RDONLY|O_NONBLOCK);if(light>=0)old_light=ioctl(light,IOR_BACKLIGHT_CURRENT,0);
 #endif
- power_open();brightness();signal(SIGTERM,stop);signal(SIGINT,stop);signal(SIGPIPE,SIG_IGN);pid=fopen("/tmp/fracture-v3.pid","w");if(pid){fprintf(pid,"%ld\n",(long)getpid());fclose(pid);}
+ power_open();brightness();boot_stage("hardware open");signal(SIGTERM,stop);signal(SIGINT,stop);signal(SIGPIPE,SIG_IGN);pid=fopen("/tmp/fracture-v3.pid","w");if(pid){fprintf(pid,"%ld\n",(long)getpid());fclose(pid);}
  fprintf(stderr,"FractureOS %s running\n",FRACTURE_VERSION);
  if(access("/tmp/fracture-started",F_OK)){int marker=open("/tmp/fracture-started",O_WRONLY|O_CREAT,0600);if(marker>=0)close(marker);startup_at=mono();}
  while(running){double now=mono();int wait_ms=50,scene_moving=0;if(seconds>0&&now-start>=seconds)break;inputs(now);menu_timeout_tick(now);if(link_at&&now-link_at>=15){link_at=0;dirty=1;}if(weather_at&&now-weather_at>=1800){weather_at=0;dirty=1;}if(stats_at&&now-stats_at>=7){stats_at=0;dirty=1;}if(notice_until&&now>=notice_until){notice_clear();dirty=1;}if(media_at&&now-media_at>=20){media_at=0;media_release_art();lyrics_reset("Windows media is offline");dirty=1;}if(menu_anim_start){dirty=1;if(now-menu_anim_start>=0.18)menu_anim_start=0;}
@@ -668,6 +689,7 @@ static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];do
  localtime_now(&t);
  {int scheduled=quiet_schedule_active(&t),bedside=cfg.profile==2||(scheduled&&cfg.quiet_mode==2),muted=cfg.muted||bedside||scheduled;
  reap_child(&chime_pid);
+ developer_usb_reap();
  if(bedside!=last_bedside){brightness();dirty=1;last_bedside=bedside;}
  if(muted!=last_mute){if(muted)notice_clear();dirty=1;last_mute=muted;}}
  if(cfg.dynamic_brightness&&now>=backlight_due){
@@ -690,12 +712,12 @@ static int daemon_run(int seconds){struct sockaddr_un addr;struct pollfd p[3];do
   scene_moving=t.tm_year>=120&&animate;
   if(scene_moving&&(int)phase!=last_horizon_frame){last_horizon_frame=(int)phase;dirty=1;}
  }else last_horizon_frame=-1;
- {double tick=(timer_end||watch_start||(cfg.profile==1&&!last_bedside)||menu==PAGE_PLAYER||menu==PAGE_GPS||(face_ready&&!menu&&!alert&&(face.show_seconds||(face.colon&&face.blink&&!(face.hour_only&&t.tm_min==0)))))?(double)time(NULL):(double)(time(NULL)/60);if(tick!=last_tick){dirty=1;last_tick=tick;}}
+ {double tick=(timer_end||watch_start||(cfg.profile==1&&!last_bedside)||menu==PAGE_PLAYER||menu==PAGE_GPS||menu==PAGE_DEVELOPER||(face_ready&&!menu&&!alert&&(face.show_seconds||(face.colon&&face.blink&&!(face.hour_only&&t.tm_min==0)))))?(double)time(NULL):(double)(time(NULL)/60);if(tick!=last_tick){dirty=1;last_tick=tick;}}
  if(gps_wanted||gps_pid>0||gps_fix.at)gps_step(now);
  if(hub_pending||hub_state_at)hub_settings_tick(now);
  if(menu==PAGE_LYRICS&&lyrics_sync())dirty=1;
  if(startup_at){double elapsed=now-startup_at;if(elapsed>=1.4||menu||touch_down||power_down||mirror_frame){startup_at=0;dirty=1;}else if((int)(elapsed*12)!=startup_frame){startup_frame=(int)(elapsed*12);startup_draw(elapsed);present();dirty=0;}}
- if(dirty&&!startup_at){render();present();dirty=0;if(mapped)mirror_presented();}
+ if(dirty&&!startup_at){render();present();dirty=0;if(mapped)mirror_presented();boot_ready();}
  /* Sleep only to the next animation boundary, accounting for render time.
   * Keep the 50 ms idle input ceiling and wake immediately for socket I/O. */
  if(scene_moving){
@@ -727,6 +749,7 @@ int main(int argc,char **argv){int i,seconds=0;char asset_directory[640];const c
  if(slash){snprintf(asset_directory,sizeof asset_directory,"%.*s/faces",(int)(slash-argv[0]),argv[0]);assets_path=asset_directory;}
  if(argc>1&&!strcmp(argv[1],"ctl")){alarm(5);return control(argc-2,argv+2);}
  for(i=1;i<argc;i++){if(!strcmp(argv[i],"--version")){puts(FRACTURE_VERSION);return 0;}else if(!strcmp(argv[i],"--config")&&i+1<argc)config_path=argv[++i];else if(!strcmp(argv[i],"--assets")&&i+1<argc)assets_path=argv[++i];else if(!strcmp(argv[i],"--seconds")&&i+1<argc)seconds=atoi(argv[++i]);else if(!strcmp(argv[i],"--preview")&&i+1<argc)preview=argv[++i];else if(!strcmp(argv[i],"--snapshot")&&i+1<argc)snapshot=argv[++i];else if(!strcmp(argv[i],"--at")&&i+1<argc)wall_override=(time_t)atol(argv[++i]);else{fprintf(stderr,"Unknown argument\n");return 2;}}
- load();theme_load();face_load();ui_font_load();wallpaper_load();forecast_header();if(preview){render();return ppm(preview)?1:0;}if(snapshot){int y;if(framebuffer())return 1;for(y=0;y<H;y++)memcpy(pixels+y*W,mapped+(y+var.yoffset)*fix.line_length+var.xoffset*2,W*2);return ppm(snapshot)?1:0;}return daemon_run(seconds);}
+ if(!preview&&!snapshot){signal(SIGALRM,SIG_DFL);alarm(BOOT_WATCHDOG_SECONDS);boot_watching=1;boot_stage("start");}
+ load();theme_load();face_load();ui_font_load();wallpaper_load();forecast_header();if(boot_watching)boot_stage("files loaded");if(preview){render();return ppm(preview)?1:0;}if(snapshot){int y;if(framebuffer())return 1;for(y=0;y<H;y++)memcpy(pixels+y*W,mapped+(y+var.yoffset)*fix.line_length+var.xoffset*2,W*2);return ppm(snapshot)?1:0;}return daemon_run(seconds);}
 
 #endif /* FRACTURE_RENDER_ONLY */

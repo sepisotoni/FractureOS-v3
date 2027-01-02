@@ -58,7 +58,7 @@ func TestDeviceUpdateStartFailureIsNotRetried(t *testing.T) {
 
 func TestDeviceUpdateLostStartReplyFindsOriginalJob(t *testing.T) {
 	finished := make(chan struct{})
-	manager := &deviceUpdateManager{run: func(io.Writer) error { close(finished); return nil }}
+	manager := &deviceUpdateManager{run: func(io.Writer, string) error { close(finished); return nil }}
 	handler := manager.handler("secret")
 	starts := 0
 	request := func(_ context.Context, _ Config, _ string, payload any) (string, error) {

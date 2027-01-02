@@ -1,0 +1,40 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Go vet (Linux and Windows)
+        run: |
+          go vet -mod=readonly ./...
+          GOOS=windows go vet -mod=readonly ./...
+      - name: Go tests with race detector
+        run: go test -mod=readonly -race ./...
+      - name: Python test dependency
+        run: sudo apt-get update && sudo apt-get install -y python3-pil
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Extension tests
+        run: node --test tests/*.mjs
+      - name: Device renderer tests
+        run: |
+          for t in core_test face_test; do
+            gcc -std=gnu99 -idirafter /usr/include "tests/$t.c" -o "/tmp/$t" -lm
+            "/tmp/$t"
+          done
+          sh tests/preview_drift.sh

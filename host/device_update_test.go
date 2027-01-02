@@ -13,7 +13,7 @@ import (
 
 func TestDeviceUpdateAuthorizationVersionAndProgress(t *testing.T) {
 	started, finish := make(chan struct{}), make(chan struct{})
-	m := &deviceUpdateManager{run: func(w io.Writer) error {
+	m := &deviceUpdateManager{run: func(w io.Writer, _ string) error {
 		_, _ = fmt.Fprintln(w, "FRACTURE_PROGRESS Verifying files 1/2")
 		close(started)
 		<-finish
@@ -73,7 +73,7 @@ func TestDeviceUpdateAuthorizationVersionAndProgress(t *testing.T) {
 }
 
 func TestDeviceUpdateRejectsMalformedAndReportsFailure(t *testing.T) {
-	m := &deviceUpdateManager{run: func(w io.Writer) error {
+	m := &deviceUpdateManager{run: func(w io.Writer, _ string) error {
 		_, _ = fmt.Fprintln(w, "RuntimeError: connection lost")
 		return fmt.Errorf("exit status 1")
 	}}
@@ -87,7 +87,7 @@ func TestDeviceUpdateRejectsMalformedAndReportsFailure(t *testing.T) {
 			t.Fatalf("malformed input returned %d", w.Code)
 		}
 	}
-	if _, err := m.start(""); err != nil {
+	if _, err := m.start("", ""); err != nil {
 		t.Fatalf("update did not start: %v", err)
 	}
 	deadline := time.Now().Add(time.Second)
@@ -164,21 +164,21 @@ func TestHubDeviceUpdateRefusesRawUSB(t *testing.T) {
 
 func TestDeviceUpdateClientIDIsIdempotent(t *testing.T) {
 	started, finish := make(chan struct{}), make(chan struct{})
-	m := &deviceUpdateManager{run: func(io.Writer) error { close(started); <-finish; return nil }}
+	m := &deviceUpdateManager{run: func(io.Writer, string) error { close(started); <-finish; return nil }}
 	id := strings.Repeat("a", 64)
-	first, err := m.start(id)
+	first, err := m.start(id, "")
 	if err != nil || first.ID != id {
 		t.Fatalf("start: %+v %v", first, err)
 	}
 	<-started
-	repeated, err := m.start(id)
+	repeated, err := m.start(id, "")
 	if err != nil || repeated.ID != id || !repeated.Running {
 		t.Fatalf("duplicate: %+v %v", repeated, err)
 	}
-	if _, err := m.start(strings.Repeat("b", 64)); err == nil {
+	if _, err := m.start(strings.Repeat("b", 64), ""); err == nil {
 		t.Fatal("started another update")
 	}
-	if _, err := m.start("invalid"); err == nil {
+	if _, err := m.start("invalid", ""); err == nil {
 		t.Fatal("accepted invalid update ID")
 	}
 	close(finish)
@@ -186,7 +186,7 @@ func TestDeviceUpdateClientIDIsIdempotent(t *testing.T) {
 	for !m.snapshot().Done && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	repeated, err = m.start(id)
+	repeated, err = m.start(id, "")
 	if err != nil || !repeated.Done {
 		t.Fatalf("completed duplicate: %+v %v", repeated, err)
 	}

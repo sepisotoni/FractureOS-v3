@@ -21,6 +21,6 @@ int main(void){char root[]="/tmp/fracture-face-test-XXXXXX",path[512],line[128],
  t.tm_sec=1;face_draw(&t);assert(memcmp(saved,pixels,sizeof saved));
  face.blink=0;face_draw(&t);assert(!memcmp(saved,pixels,sizeof saved));
  }
- menu=PAGE_CLOCK;selected=0;strcpy(line,"event tap");command(line,reply,sizeof reply);assert(menu==PAGE_QUICK);render();assert(lit_pixels(240,0,80,32)>20);assert(lit_pixels(0,35,65,32)==0);assert(lit_pixels(24,66,272,122)>1000);
+ menu=PAGE_CLOCK;selected=0;strcpy(line,"event tap");command(line,reply,sizeof reply);assert(menu==PAGE_QUICK);render();assert(lit_pixels(240,0,80,32)>20);assert(lit_pixels(0,35,65,19)==0); /* gap between title and tiles (tiles start at y=55) */assert(lit_pixels(24,66,272,122)>1000);
  strcpy(line,"event power");command(line,reply,sizeof reply);assert(menu==PAGE_EDIT&&edit_parent==PAGE_QUICK);
  free(face_pixels);unlink(config_path);snprintf(path,sizeof path,"%s/faces",root);rmdir(path);rmdir(root);puts("PASS ten face assets, date/seconds defaults, bounds, override persistence, reset, missing face recovery, stacked/horizontal hour-only, colon blinking, and Quick settings navigation");return 0;}
